@@ -1539,6 +1539,56 @@ html, body {
   transform: scale(0.85);
 }
 
+/* 音乐库歌单置顶角标、管理触发点与自定义封面色板 */
+.playlist-pin-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffffff;
+  background: rgba(250, 35, 59, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+.playlist-more-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  background: rgba(12, 14, 20, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+.playlist-more-dot:active {
+  transform: scale(0.86);
+  background: rgba(250, 35, 59, 0.82);
+}
+.playlist-cover-swatch {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 2px solid transparent;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+.playlist-cover-swatch.active {
+  border-color: #fa233b;
+  transform: scale(1.06);
+}
+
 /* 飞行共享黑胶层（FLIP 动画专用） */
 #heroVinylFloater {
   position: absolute;

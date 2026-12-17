@@ -88,6 +88,7 @@ public class CodaMediaPlugin extends Plugin {
     private static long lastDurationMs = 204000L;
     private static boolean lastPlaying = false;
     private static long lastOverlayTickMs = 0L;
+    private static int lastSmartTransitionSec = 0;
 
     @Override
     public void load() {
@@ -114,7 +115,18 @@ public class CodaMediaPlugin extends Plugin {
         inst.notifyListeners("mediaAction", payload, true);
     }
 
-    public static void dispatchPlaybackTick(String trackId, boolean isPlaying, long positionMs, long durationMs, boolean ended, String errorMsg) {
+    public static void dispatchPlaybackTick(
+            String trackId,
+            boolean isPlaying,
+            long positionMs,
+            long durationMs,
+            boolean ended,
+            String errorMsg,
+            int audioBitrate,
+            int sampleRate,
+            String audioMime,
+            String crossfadedToId
+    ) {
         CodaMediaPlugin inst = activeInstance;
         if (inst == null) return;
         JSObject payload = new JSObject();
@@ -123,6 +135,10 @@ public class CodaMediaPlugin extends Plugin {
         payload.put("positionMs", positionMs);
         payload.put("durationMs", durationMs);
         payload.put("ended", ended);
+        if (audioBitrate > 0) payload.put("audioBitrate", audioBitrate);
+        if (sampleRate > 0) payload.put("sampleRate", sampleRate);
+        if (audioMime != null && !audioMime.isEmpty()) payload.put("audioMime", audioMime);
+        if (crossfadedToId != null && !crossfadedToId.isEmpty()) payload.put("crossfadedToId", crossfadedToId);
         if (errorMsg != null && !errorMsg.isEmpty()) {
             payload.put("error", errorMsg);
         }
@@ -166,6 +182,7 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
             i.putExtra("durationMs", lastDurationMs);
             i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
+            i.putExtra("smartTransitionSec", lastSmartTransitionSec);
             ctx.startService(i);
             serviceStarted = true;
             syncOverlayIfNeeded(ctx);
@@ -173,6 +190,52 @@ public class CodaMediaPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("nativePlayTrack failed: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void nativePreloadNextTrack(PluginCall call) {
+        try {
+            if (!serviceStarted) {
+                call.resolve();
+                return;
+            }
+            String url = call.getString("url", "");
+            if (url == null || !url.startsWith("http")) {
+                call.resolve();
+                return;
+            }
+            Context ctx = getContext();
+            Intent i = new Intent(ctx, CodaPlaybackService.class);
+            i.setAction(CodaPlaybackService.ACTION_PRELOAD_NEXT);
+            i.putExtra("id", call.getString("id", ""));
+            i.putExtra("title", call.getString("title", "JoeFree"));
+            i.putExtra("artist", call.getString("artist", ""));
+            i.putExtra("album", call.getString("album", "JoeFree Music"));
+            i.putExtra("url", url);
+            i.putExtra("artwork", call.getString("artwork", ""));
+            Integer durMs = call.getInt("durationMs", 210000);
+            i.putExtra("durationMs", durMs != null ? durMs.longValue() : 210000L);
+            ctx.startService(i);
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setSmartTransition(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            Integer sec = call.getInt("durationSec", 0);
+            lastSmartTransitionSec = sec != null ? Math.max(0, Math.min(12, sec)) : 0;
+            Intent i = new Intent(ctx, CodaPlaybackService.class);
+            i.setAction(CodaPlaybackService.ACTION_SET_SMART_TRANSITION);
+            i.putExtra("durationSec", lastSmartTransitionSec);
+            if (serviceStarted) {
+                ctx.startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
     }
 
     @PluginMethod
@@ -1130,21 +1193,22 @@ public class CodaMediaPlugin extends Plugin {
         lastPositionMs = posMs;
         if (durMs > 1000L) lastDurationMs = durMs;
         lastPlaying = playing;
-        if (!floatingIslandEnabled || !overlayRunning) return;
+        if (!floatingIslandEnabled) return;
         long now = System.currentTimeMillis();
-        if (now - lastOverlayTickMs < 950L) return;
+        if (now - lastOverlayTickMs < 900L) return;
         lastOverlayTickMs = now;
         try {
             if (!Settings.canDrawOverlays(ctx)) return;
-            Intent showIntent = new Intent(ctx, FloatingIslandOverlayService.class);
-            showIntent.setAction(FloatingIslandOverlayService.ACTION_UPDATE);
-            showIntent.putExtra("title", title != null ? title : lastTitle);
-            showIntent.putExtra("artist", artist != null ? artist : lastArtist);
-            showIntent.putExtra("artwork", artwork != null ? artwork : lastArtworkUrl);
-            showIntent.putExtra("isPlaying", playing);
-            showIntent.putExtra("positionMs", posMs);
-            showIntent.putExtra("durationMs", lastDurationMs);
-            ctx.startService(showIntent);
+            overlayRunning = true;
+            FloatingIslandOverlayService.showOrUpdateDirect(
+                    ctx,
+                    title != null ? title : lastTitle,
+                    artist != null ? artist : lastArtist,
+                    artwork != null ? artwork : lastArtworkUrl,
+                    playing,
+                    posMs,
+                    lastDurationMs
+            );
         } catch (Exception ignored) {
         }
     }
@@ -1153,21 +1217,21 @@ public class CodaMediaPlugin extends Plugin {
         try {
             if (!floatingIslandEnabled || !Settings.canDrawOverlays(ctx)) {
                 if (overlayRunning) {
-                    ctx.stopService(new Intent(ctx, FloatingIslandOverlayService.class));
+                    FloatingIslandOverlayService.hideDirect();
                     overlayRunning = false;
                 }
                 return;
             }
-            Intent showIntent = new Intent(ctx, FloatingIslandOverlayService.class);
-            showIntent.setAction(FloatingIslandOverlayService.ACTION_UPDATE);
-            showIntent.putExtra("title", lastTitle);
-            showIntent.putExtra("artist", lastArtist);
-            showIntent.putExtra("artwork", lastArtworkUrl);
-            showIntent.putExtra("isPlaying", lastPlaying);
-            showIntent.putExtra("positionMs", lastPositionMs);
-            showIntent.putExtra("durationMs", lastDurationMs);
-            ctx.startService(showIntent);
             overlayRunning = true;
+            FloatingIslandOverlayService.showOrUpdateDirect(
+                    ctx,
+                    lastTitle,
+                    lastArtist,
+                    lastArtworkUrl,
+                    lastPlaying,
+                    lastPositionMs,
+                    lastDurationMs
+            );
         } catch (Exception ignored) {
             overlayRunning = false;
         }

@@ -1,6 +1,7 @@
 package com.coda.musicplayer;
 
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -13,6 +14,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -38,92 +40,120 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Android 10–16 系统级全局悬浮灵动岛（旗舰级挖孔药丸 + 点击展开原子岛大卡 + 实时进度条 + 居中控制键 + 拖拽微调位置）
- * - 无需 Root / Shizuku，在 vivo OriginOS / 小米 / OPPO / 三星任意应用上方全局悬浮上岛
+ * Android 10–16 系统级全局悬浮灵动岛（V1.0.15）：
+ * - 彻底改用 applicationContext + mainHandler 直接维护 WindowManager 悬浮窗，
+ *   绕过 Android 12–16 后台 startService 抛 BackgroundServiceStartNotAllowedException 导致的切后台不显示问题
+ * - 适配挖孔屏 LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES + FLAG_LAYOUT_NO_LIMITS，贴合顶部居中挖孔
+ * - 轻触展开完整灵动岛卡片（封面 + 实时进度条 + 100% 居中控制键），支持手指拖拽微调位置
  */
 public class FloatingIslandOverlayService extends Service {
     public static final String ACTION_UPDATE = "com.coda.musicplayer.ISLAND_UPDATE";
     public static final String ACTION_HIDE = "com.coda.musicplayer.ISLAND_HIDE";
 
     private static final ExecutorService ART_EXECUTOR = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
-    private WindowManager windowManager;
-    private WindowManager.LayoutParams layoutParams;
-    private LinearLayout rootCard;
-    private LinearLayout compactRow;
-    private LinearLayout expandedBox;
+    private static WindowManager windowManager;
+    private static WindowManager.LayoutParams layoutParams;
+    private static LinearLayout rootCard;
+    private static LinearLayout compactRow;
+    private static LinearLayout expandedBox;
 
-    private ImageView compactCoverView;
-    private TextView compactTitleView;
-    private ImageView compactToggleView;
+    private static ImageView compactCoverView;
+    private static TextView compactTitleView;
+    private static ImageView compactToggleView;
 
-    private ImageView expCoverView;
-    private TextView expTitleView;
-    private TextView expArtistView;
-    private TextView expTimeView;
-    private ProgressBar expProgressBar;
-    private ImageView expToggleView;
+    private static ImageView expCoverView;
+    private static TextView expTitleView;
+    private static TextView expArtistView;
+    private static TextView expTimeView;
+    private static ProgressBar expProgressBar;
+    private static ImageView expToggleView;
 
-    private boolean isExpanded = false;
-    private String lastArtUrl = "";
-    private Bitmap cachedCircleArt = null;
-    private Bitmap cachedRoundArt = null;
+    private static boolean isExpanded = false;
+    private static String lastArtUrl = "";
+    private static Bitmap cachedCircleArt = null;
+    private static Bitmap cachedRoundArt = null;
 
-    private final Runnable autoCollapseRunnable = () -> {
+    private static final Runnable autoCollapseRunnable = () -> {
         if (isExpanded) {
             setExpandedState(false);
         }
     };
 
+    /**
+     * 进程内零异常直接显示/刷新灵动岛（不受 Android 12–16 后台 startService 限制！）
+     */
+    public static void showOrUpdateDirect(
+            final Context ctx,
+            final String title,
+            final String artist,
+            final String artwork,
+            final boolean isPlaying,
+            final long posMs,
+            final long durMs
+    ) {
+        if (ctx == null) return;
+        final Context appCtx = ctx.getApplicationContext();
+        MAIN_HANDLER.post(() -> {
+            try {
+                if (!Settings.canDrawOverlays(appCtx)) {
+                    removeOverlayInternal();
+                    return;
+                }
+                ensureOverlayCreated(appCtx);
+                if (rootCard == null) return;
+
+                if (title != null && !title.isEmpty()) {
+                    compactTitleView.setText(title);
+                    expTitleView.setText(title);
+                }
+                if (artist != null) {
+                    expArtistView.setText(artist.isEmpty() ? "JoeFree 无损音乐" : artist);
+                }
+                int playRes = isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play;
+                compactToggleView.setImageResource(playRes);
+                expToggleView.setImageResource(playRes);
+
+                long safeDur = Math.max(1000L, durMs);
+                int prog = (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / safeDur));
+                expProgressBar.setProgress(prog);
+                expTimeView.setText(formatMs(posMs) + " / " + formatMs(safeDur));
+
+                if (artwork != null && artwork.startsWith("http") && !artwork.equals(lastArtUrl)) {
+                    loadIslandArtwork(artwork);
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
+    public static void hideDirect() {
+        MAIN_HANDLER.post(FloatingIslandOverlayService::removeOverlayInternal);
+    }
+
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_HIDE.equals(intent.getAction())) {
-            removeOverlay();
+            hideDirect();
             stopSelf();
             return START_NOT_STICKY;
         }
-
-        if (!Settings.canDrawOverlays(this)) {
-            removeOverlay();
-            stopSelf();
-            return START_NOT_STICKY;
-        }
-
-        ensureOverlayCreated();
-
-        if (intent != null && rootCard != null) {
-            String title = intent.getStringExtra("title");
-            String artist = intent.getStringExtra("artist");
-            String artwork = intent.getStringExtra("artwork");
-            boolean isPlaying = intent.getBooleanExtra("isPlaying", false);
-            long posMs = intent.getLongExtra("positionMs", 0L);
-            long durMs = intent.getLongExtra("durationMs", 210000L);
-
-            if (title != null && !title.isEmpty()) {
-                compactTitleView.setText(title);
-                expTitleView.setText(title);
-            }
-            if (artist != null) {
-                expArtistView.setText(artist.isEmpty() ? "JoeFree 无损音乐" : artist);
-            }
-            int playRes = isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play;
-            compactToggleView.setImageResource(playRes);
-            expToggleView.setImageResource(playRes);
-
-            long safeDur = Math.max(1000L, durMs);
-            int prog = (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / safeDur));
-            expProgressBar.setProgress(prog);
-            expTimeView.setText(formatMs(posMs) + " / " + formatMs(safeDur));
-
-            if (artwork != null && artwork.startsWith("http") && !artwork.equals(lastArtUrl)) {
-                loadIslandArtwork(artwork);
-            }
+        if (intent != null) {
+            showOrUpdateDirect(
+                    this,
+                    intent.getStringExtra("title"),
+                    intent.getStringExtra("artist"),
+                    intent.getStringExtra("artwork"),
+                    intent.getBooleanExtra("isPlaying", false),
+                    intent.getLongExtra("positionMs", 0L),
+                    intent.getLongExtra("durationMs", 210000L)
+            );
         }
         return START_NOT_STICKY;
     }
 
-    private void loadIslandArtwork(final String url) {
+    private static void loadIslandArtwork(final String url) {
         lastArtUrl = url;
         ART_EXECUTOR.execute(() -> {
             HttpURLConnection conn = null;
@@ -143,7 +173,7 @@ public class FloatingIslandOverlayService extends Service {
                             raw.recycle();
                             cachedCircleArt = circle;
                             cachedRoundArt = rounded;
-                            mainHandler.post(() -> {
+                            MAIN_HANDLER.post(() -> {
                                 if (compactCoverView != null && cachedCircleArt != null) {
                                     compactCoverView.setImageBitmap(cachedCircleArt);
                                 }
@@ -177,22 +207,23 @@ public class FloatingIslandOverlayService extends Service {
         return out;
     }
 
-    private void setExpandedState(boolean expand) {
+    private static void setExpandedState(boolean expand) {
         isExpanded = expand;
         if (rootCard == null) return;
-        mainHandler.removeCallbacks(autoCollapseRunnable);
+        MAIN_HANDLER.removeCallbacks(autoCollapseRunnable);
 
+        Context ctx = rootCard.getContext();
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.parseColor("#F5090A0F"));
-        bg.setCornerRadius(dp(expand ? 26 : 999));
-        bg.setStroke(dp(1), Color.parseColor(expand ? "#38FFFFFF" : "#2EFFFFFF"));
+        bg.setCornerRadius(dp(ctx, expand ? 26 : 999));
+        bg.setStroke(dp(ctx, 1), Color.parseColor(expand ? "#38FFFFFF" : "#2EFFFFFF"));
         rootCard.setBackground(bg);
 
         compactRow.setVisibility(expand ? View.GONE : View.VISIBLE);
         expandedBox.setVisibility(expand ? View.VISIBLE : View.GONE);
 
         if (expand) {
-            mainHandler.postDelayed(autoCollapseRunnable, 4200L);
+            MAIN_HANDLER.postDelayed(autoCollapseRunnable, 4200L);
         }
         try {
             if (windowManager != null && layoutParams != null) {
@@ -202,97 +233,99 @@ public class FloatingIslandOverlayService extends Service {
         }
     }
 
-    private void openMainApp() {
+    private static void openMainApp(Context ctx) {
         try {
-            Intent openApp = new Intent(this, MainActivity.class);
+            Intent openApp = new Intent(ctx, MainActivity.class);
             openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(openApp);
+            ctx.startActivity(openApp);
         } catch (Exception ignored) {
         }
     }
 
-    private void ensureOverlayCreated() {
+    private static void ensureOverlayCreated(final Context appCtx) {
         if (rootCard != null) return;
-        windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        windowManager = (WindowManager) appCtx.getSystemService(WINDOW_SERVICE);
         if (windowManager == null) return;
 
-        rootCard = new LinearLayout(this);
+        rootCard = new LinearLayout(appCtx);
         rootCard.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(Color.parseColor("#F5090A0F"));
-        bg.setCornerRadius(dp(999));
-        bg.setStroke(dp(1), Color.parseColor("#2EFFFFFF"));
+        bg.setCornerRadius(dp(appCtx, 999));
+        bg.setStroke(dp(appCtx, 1), Color.parseColor("#2EFFFFFF"));
         rootCard.setBackground(bg);
-        rootCard.setElevation(dp(12));
+        rootCard.setElevation(dp(appCtx, 12));
 
-        // 1. 折叠胶囊态（居中贴合屏幕顶部挖孔）
-        compactRow = new LinearLayout(this);
+        // 1. 折叠胶囊态（贴合顶部挖孔居中）
+        compactRow = new LinearLayout(appCtx);
         compactRow.setOrientation(LinearLayout.HORIZONTAL);
         compactRow.setGravity(Gravity.CENTER_VERTICAL);
-        compactRow.setPadding(dp(8), dp(6), dp(10), dp(6));
+        compactRow.setPadding(dp(appCtx, 8), dp(appCtx, 6), dp(appCtx, 10), dp(appCtx, 6));
 
-        compactCoverView = new ImageView(this);
+        compactCoverView = new ImageView(appCtx);
         compactCoverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable discPlaceholder = new GradientDrawable();
         discPlaceholder.setShape(GradientDrawable.OVAL);
         discPlaceholder.setColor(Color.parseColor("#232736"));
         compactCoverView.setBackground(discPlaceholder);
-        compactRow.addView(compactCoverView, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        if (cachedCircleArt != null) compactCoverView.setImageBitmap(cachedCircleArt);
+        compactRow.addView(compactCoverView, new LinearLayout.LayoutParams(dp(appCtx, 24), dp(appCtx, 24)));
 
-        compactTitleView = new TextView(this);
+        compactTitleView = new TextView(appCtx);
         compactTitleView.setText("JoeFree");
         compactTitleView.setTextColor(Color.WHITE);
         compactTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         compactTitleView.setTypeface(Typeface.DEFAULT_BOLD);
         compactTitleView.setSingleLine(true);
         compactTitleView.setEllipsize(TextUtils.TruncateAt.END);
-        compactTitleView.setMaxWidth(dp(132));
+        compactTitleView.setMaxWidth(dp(appCtx, 132));
         LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        titleLp.setMargins(dp(8), 0, dp(8), 0);
+        titleLp.setMargins(dp(appCtx, 8), 0, dp(appCtx, 8), 0);
         compactRow.addView(compactTitleView, titleLp);
 
-        compactToggleView = new ImageView(this);
+        compactToggleView = new ImageView(appCtx);
         compactToggleView.setImageResource(R.drawable.ic_media_pause);
         compactToggleView.setColorFilter(Color.WHITE);
         compactToggleView.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        compactToggleView.setPadding(dp(4), dp(4), dp(4), dp(4));
-        compactToggleView.setOnClickListener(v -> sendServiceAction(CodaPlaybackService.ACTION_NOTIF_TOGGLE));
-        compactRow.addView(compactToggleView, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        compactToggleView.setPadding(dp(appCtx, 4), dp(appCtx, 4), dp(appCtx, 4), dp(appCtx, 4));
+        compactToggleView.setOnClickListener(v -> sendServiceAction(appCtx, CodaPlaybackService.ACTION_NOTIF_TOGGLE));
+        compactRow.addView(compactToggleView, new LinearLayout.LayoutParams(dp(appCtx, 24), dp(appCtx, 24)));
 
         rootCard.addView(compactRow);
 
-        // 2. 展开灵动岛大卡片（封面 + 歌名歌手 + 进度条 + 100% 居中控制键）
-        expandedBox = new LinearLayout(this);
+        // 2. 展开灵动岛大卡片（封面 + 实时进度条 + 100% 居中控制键）
+        expandedBox = new LinearLayout(appCtx);
         expandedBox.setOrientation(LinearLayout.VERTICAL);
-        expandedBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        expandedBox.setPadding(dp(appCtx, 14), dp(appCtx, 12), dp(appCtx, 14), dp(appCtx, 12));
         expandedBox.setVisibility(View.GONE);
-        LinearLayout.LayoutParams expRootLp = new LinearLayout.LayoutParams(dp(286), LinearLayout.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams expRootLp = new LinearLayout.LayoutParams(dp(appCtx, 286), LinearLayout.LayoutParams.WRAP_CONTENT);
 
-        LinearLayout header = new LinearLayout(this);
+        LinearLayout header = new LinearLayout(appCtx);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
-        expCoverView = new ImageView(this);
+        expCoverView = new ImageView(appCtx);
         expCoverView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         GradientDrawable roundPh = new GradientDrawable();
-        roundPh.setCornerRadius(dp(10));
+        roundPh.setCornerRadius(dp(appCtx, 10));
         roundPh.setColor(Color.parseColor("#232736"));
         expCoverView.setBackground(roundPh);
+        if (cachedRoundArt != null) expCoverView.setImageBitmap(cachedRoundArt);
         expCoverView.setOnClickListener(v -> {
             setExpandedState(false);
-            openMainApp();
+            openMainApp(appCtx);
         });
-        header.addView(expCoverView, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        header.addView(expCoverView, new LinearLayout.LayoutParams(dp(appCtx, 44), dp(appCtx, 44)));
 
-        LinearLayout metaCol = new LinearLayout(this);
+        LinearLayout metaCol = new LinearLayout(appCtx);
         metaCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        metaLp.setMargins(dp(10), 0, dp(6), 0);
+        metaLp.setMargins(dp(appCtx, 10), 0, dp(appCtx, 6), 0);
 
-        expTitleView = new TextView(this);
+        expTitleView = new TextView(appCtx);
         expTitleView.setText("JoeFree");
         expTitleView.setTextColor(Color.WHITE);
         expTitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -301,7 +334,7 @@ public class FloatingIslandOverlayService extends Service {
         expTitleView.setEllipsize(TextUtils.TruncateAt.END);
         metaCol.addView(expTitleView);
 
-        expArtistView = new TextView(this);
+        expArtistView = new TextView(appCtx);
         expArtistView.setText("无损音乐");
         expArtistView.setTextColor(Color.parseColor("#A6AEBF"));
         expArtistView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
@@ -311,76 +344,76 @@ public class FloatingIslandOverlayService extends Service {
 
         metaCol.setOnClickListener(v -> {
             setExpandedState(false);
-            openMainApp();
+            openMainApp(appCtx);
         });
         header.addView(metaCol, metaLp);
 
-        TextView collapseBtn = new TextView(this);
+        TextView collapseBtn = new TextView(appCtx);
         collapseBtn.setText("✕");
         collapseBtn.setTextColor(Color.parseColor("#99FFFFFF"));
         collapseBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        collapseBtn.setPadding(dp(6), dp(4), dp(4), dp(4));
+        collapseBtn.setPadding(dp(appCtx, 6), dp(appCtx, 4), dp(appCtx, 4), dp(appCtx, 4));
         collapseBtn.setOnClickListener(v -> setExpandedState(false));
         header.addView(collapseBtn);
 
         expandedBox.addView(header);
 
-        expProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        expProgressBar = new ProgressBar(appCtx, null, android.R.attr.progressBarStyleHorizontal);
         expProgressBar.setMax(1000);
         expProgressBar.setProgress(0);
-        expProgressBar.setProgressDrawable(getDrawable(R.drawable.notif_progress_drawable));
-        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4));
-        progLp.setMargins(0, dp(10), 0, dp(4));
+        expProgressBar.setProgressDrawable(appCtx.getDrawable(R.drawable.notif_progress_drawable));
+        LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(appCtx, 4));
+        progLp.setMargins(0, dp(appCtx, 10), 0, dp(appCtx, 4));
         expandedBox.addView(expProgressBar, progLp);
 
-        expTimeView = new TextView(this);
+        expTimeView = new TextView(appCtx);
         expTimeView.setText("00:00 / 03:30");
         expTimeView.setTextColor(Color.parseColor("#88FFFFFF"));
         expTimeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         expTimeView.setGravity(Gravity.END);
         expandedBox.addView(expTimeView);
 
-        LinearLayout controls = new LinearLayout(this);
+        LinearLayout controls = new LinearLayout(appCtx);
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams ctrlLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        ctrlLp.setMargins(0, dp(4), 0, 0);
+        ctrlLp.setMargins(0, dp(appCtx, 4), 0, 0);
 
-        ImageView prevBtn = new ImageView(this);
+        ImageView prevBtn = new ImageView(appCtx);
         prevBtn.setImageResource(R.drawable.ic_media_prev);
         prevBtn.setColorFilter(Color.WHITE);
-        prevBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        prevBtn.setPadding(dp(appCtx, 8), dp(appCtx, 8), dp(appCtx, 8), dp(appCtx, 8));
         prevBtn.setOnClickListener(v -> {
             resetAutoCollapse();
-            sendServiceAction(CodaPlaybackService.ACTION_NOTIF_PREV);
+            sendServiceAction(appCtx, CodaPlaybackService.ACTION_NOTIF_PREV);
         });
-        controls.addView(prevBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        controls.addView(prevBtn, new LinearLayout.LayoutParams(dp(appCtx, 38), dp(appCtx, 38)));
 
-        expToggleView = new ImageView(this);
+        expToggleView = new ImageView(appCtx);
         expToggleView.setImageResource(R.drawable.ic_media_pause);
         expToggleView.setColorFilter(Color.parseColor("#11131A"));
         GradientDrawable playCircle = new GradientDrawable();
         playCircle.setShape(GradientDrawable.OVAL);
         playCircle.setColor(Color.WHITE);
         expToggleView.setBackground(playCircle);
-        expToggleView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        expToggleView.setPadding(dp(appCtx, 10), dp(appCtx, 10), dp(appCtx, 10), dp(appCtx, 10));
         expToggleView.setOnClickListener(v -> {
             resetAutoCollapse();
-            sendServiceAction(CodaPlaybackService.ACTION_NOTIF_TOGGLE);
+            sendServiceAction(appCtx, CodaPlaybackService.ACTION_NOTIF_TOGGLE);
         });
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(42), dp(42));
-        playLp.setMargins(dp(24), 0, dp(24), 0);
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(appCtx, 42), dp(appCtx, 42));
+        playLp.setMargins(dp(appCtx, 24), 0, dp(appCtx, 24), 0);
         controls.addView(expToggleView, playLp);
 
-        ImageView nextBtn = new ImageView(this);
+        ImageView nextBtn = new ImageView(appCtx);
         nextBtn.setImageResource(R.drawable.ic_media_next);
         nextBtn.setColorFilter(Color.WHITE);
-        nextBtn.setPadding(dp(8), dp(8), dp(8), dp(8));
+        nextBtn.setPadding(dp(appCtx, 8), dp(appCtx, 8), dp(appCtx, 8), dp(appCtx, 8));
         nextBtn.setOnClickListener(v -> {
             resetAutoCollapse();
-            sendServiceAction(CodaPlaybackService.ACTION_NOTIF_NEXT);
+            sendServiceAction(appCtx, CodaPlaybackService.ACTION_NOTIF_NEXT);
         });
-        controls.addView(nextBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        controls.addView(nextBtn, new LinearLayout.LayoutParams(dp(appCtx, 38), dp(appCtx, 38)));
 
         expandedBox.addView(controls, ctrlLp);
         rootCard.addView(expandedBox, expRootLp);
@@ -390,13 +423,16 @@ public class FloatingIslandOverlayService extends Service {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT
         );
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            layoutParams.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
         layoutParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        layoutParams.y = dp(8);
+        layoutParams.y = dp(appCtx, 6);
 
-        // 支持轻触展开大胶囊 + 拖动微调上岛位置
         compactRow.setOnTouchListener(new View.OnTouchListener() {
             private float downRawX, downRawY;
             private int startX, startY;
@@ -415,10 +451,10 @@ public class FloatingIslandOverlayService extends Service {
                     case MotionEvent.ACTION_MOVE:
                         float dx = event.getRawX() - downRawX;
                         float dy = event.getRawY() - downRawY;
-                        if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) {
+                        if (Math.abs(dx) > dp(appCtx, 6) || Math.abs(dy) > dp(appCtx, 6)) {
                             moved = true;
                             layoutParams.x = startX + Math.round(dx);
-                            layoutParams.y = Math.max(dp(4), startY + Math.round(dy));
+                            layoutParams.y = Math.max(dp(appCtx, 2), startY + Math.round(dy));
                             try { windowManager.updateViewLayout(rootCard, layoutParams); } catch (Exception ignored) {}
                         }
                         return true;
@@ -440,19 +476,28 @@ public class FloatingIslandOverlayService extends Service {
         }
     }
 
-    private void resetAutoCollapse() {
-        mainHandler.removeCallbacks(autoCollapseRunnable);
+    private static void resetAutoCollapse() {
+        MAIN_HANDLER.removeCallbacks(autoCollapseRunnable);
         if (isExpanded) {
-            mainHandler.postDelayed(autoCollapseRunnable, 4200L);
+            MAIN_HANDLER.postDelayed(autoCollapseRunnable, 4200L);
         }
     }
 
-    private void sendServiceAction(String action) {
+    private static void sendServiceAction(Context appCtx, String action) {
         try {
-            Intent i = new Intent(this, CodaPlaybackService.class);
+            if (CodaPlaybackService.ACTION_NOTIF_PREV.equals(action)) {
+                CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                return;
+            }
+            if (CodaPlaybackService.ACTION_NOTIF_NEXT.equals(action)) {
+                CodaMediaPlugin.dispatchMediaAction("next", -1);
+                return;
+            }
+            Intent i = new Intent(appCtx, CodaPlaybackService.class);
             i.setAction(action);
-            startService(i);
+            appCtx.startService(i);
         } catch (Exception ignored) {
+            CodaMediaPlugin.dispatchMediaAction("toggle", -1);
         }
     }
 
@@ -461,8 +506,9 @@ public class FloatingIslandOverlayService extends Service {
         return String.format(Locale.US, "%02d:%02d", sec / 60L, sec % 60L);
     }
 
-    private void removeOverlay() {
-        mainHandler.removeCallbacks(autoCollapseRunnable);
+    private static void removeOverlayInternal() {
+        MAIN_HANDLER.removeCallbacks(autoCollapseRunnable);
+        isExpanded = false;
         if (windowManager != null && rootCard != null) {
             try {
                 windowManager.removeView(rootCard);
@@ -472,17 +518,17 @@ public class FloatingIslandOverlayService extends Service {
         }
     }
 
-    private int dp(int val) {
+    private static int dp(Context ctx, int val) {
         return Math.round(TypedValue.applyDimension(
                 TypedValue.COMPLEX_UNIT_DIP,
                 val,
-                getResources().getDisplayMetrics()
+                ctx.getResources().getDisplayMetrics()
         ));
     }
 
     @Override
     public void onDestroy() {
-        removeOverlay();
+        hideDirect();
         super.onDestroy();
     }
 

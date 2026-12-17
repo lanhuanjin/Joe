@@ -200,6 +200,9 @@ assert(srcJs.includes('LYRICS_IMMERSIVE_DELAY_MS = 1500') && srcJs.includes('wak
 assert(srcJs.includes('ensureTrackLyricTranslation') && srcJs.includes('translateLinesViaYoudao') && html.includes('id="lyricTranslateBtn"') && html.includes('id="lyricLangPopover"'), 'Missing Apple Music multi-language lyric translation');
 assert(srcJs.includes('joefreeMd5') && srcJs.includes('pollKugouQrStatus') && srcJs.includes('syncRealKugouUserPlaylists') && srcJs.includes('fetchKugouByGlobalCollectionId'), 'Missing Kugou Concept official QR login or 6-path playlist importer');
 assert(srcJs.includes('fetchNeteaseSimilarGraphTracks') && srcJs.includes('fetchDeezerRelatedGraphTracks') && srcJs.includes('sampleBanditScore') && srcJs.includes('dislikeDiscoverTrack'), 'Missing JoeRec V2 collaborative graph & Thompson Bandit recommendation engine');
+assert(playbackSvc.includes('completeCrossfadeSwap') && playbackSvc.includes('isPlayerEffectivelyPlaying') && playbackSvc.includes('exoPlayer.getAudioFormat()'), 'Missing V1.0.15 crossfade smart transition, play-state fix, or real hardware bitrate reporting');
+assert(srcJs.includes('setSmartTransition') && srcJs.includes('openCreatePlaylistDrawer') && srcJs.includes('openAddToPlaylistDrawer') && srcJs.includes('openPlaylistManageDrawer') && srcJs.includes('detectLineLangCode') && srcJs.includes('tryHydrateOfficialNeteaseTlyric') && srcJs.includes('trackNeedsRealCover'), 'Missing V1.0.15 smart transition, custom playlists, long-press pin/reorder, smart same-lang skip translation, or cover hydration fix');
+assert(html.includes('id="createPlaylistDrawer"') && html.includes('id="addToPlaylistDrawer"') && html.includes('id="playlistManageDrawer"') && html.includes('智能过渡'), 'Missing V1.0.15 custom playlist, add-to-playlist, playlist manage drawers, or smart transition UI');
 
 if (errors.length > 0) {
   console.error('Verification FAILED with', errors.length, 'error(s):');
