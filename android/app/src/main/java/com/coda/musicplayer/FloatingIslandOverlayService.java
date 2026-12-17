@@ -5,7 +5,6 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
 import android.os.IBinder;
 import android.provider.Settings;
 import android.text.TextUtils;
@@ -19,7 +18,7 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 
 /**
- * 可选系统级安卓悬浮灵动岛窗口服务（需用户主动授权 SYSTEM_ALERT_WINDOW）
+ * Android 10+ 系统级全局悬浮灵动岛窗口服务（需用户主动授权 SYSTEM_ALERT_WINDOW）
  */
 public class FloatingIslandOverlayService extends Service {
     public static final String ACTION_UPDATE = "com.coda.musicplayer.ISLAND_UPDATE";
@@ -38,7 +37,8 @@ public class FloatingIslandOverlayService extends Service {
             return START_NOT_STICKY;
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+        if (!Settings.canDrawOverlays(this)) {
+            removeOverlay();
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -54,7 +54,7 @@ public class FloatingIslandOverlayService extends Service {
             }
             toggleBtnView.setText(isPlaying ? "❚❚" : "▶");
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
     private void ensureOverlayCreated() {
@@ -82,7 +82,7 @@ public class FloatingIslandOverlayService extends Service {
         pill.addView(discDot);
 
         titleView = new TextView(this);
-        titleView.setText("Coda 正在播放");
+        titleView.setText("JoeFree 正在播放");
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         titleView.setSingleLine(true);
@@ -112,19 +112,18 @@ public class FloatingIslandOverlayService extends Service {
         pill.addView(nextBtn);
 
         pill.setOnClickListener(v -> {
-            Intent openApp = new Intent(this, MainActivity.class);
-            openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(openApp);
+            try {
+                Intent openApp = new Intent(this, MainActivity.class);
+                openApp.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(openApp);
+            } catch (Exception ignored) {
+            }
         });
-
-        int layoutType = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                : WindowManager.LayoutParams.TYPE_PHONE;
 
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                layoutType,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT

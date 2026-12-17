@@ -35,100 +35,6 @@
       <!-- 轻量业务通知胶囊（仅下载/插件导入/账号操作时提示，绝不用于设置切换） -->
       <div id="miniNotice" class="mini-notice" role="status" aria-live="polite"></div>
 
-      <!-- 全机型兼容内置悬浮灵动岛胶囊（紧凑态旋转黑胶/歌名/音律条 <-> 展开态封面/切歌/暂停/进度） -->
-      <div id="dynamicIslandCapsule" class="dynamic-island-shell" aria-label="悬浮灵动岛胶囊">
-        <div id="islandCompactView" class="island-compact-row" onclick="toggleDynamicIslandExpanded(event)">
-          <div class="vinyl-disc-shell w-6 h-6 p-[3px] shrink-0">
-            <div id="islandVinylRotor" class="w-full h-full rounded-full overflow-hidden">
-              <img id="islandMiniCover" src="" alt="" class="w-full h-full object-cover rounded-full" />
-            </div>
-          </div>
-          <div id="islandCompactTitle" class="flex-1 min-w-0 text-[11.5px] font-semibold truncate text-white/95">Black</div>
-          <div id="islandEqBars" class="flex items-end gap-[2px] h-3 shrink-0 paused">
-            <span class="island-eq-bar"></span>
-            <span class="island-eq-bar"></span>
-            <span class="island-eq-bar"></span>
-          </div>
-        </div>
-
-        <div id="islandExpandedView" class="island-expanded-body" onclick="event.stopPropagation()">
-          <div class="flex items-center gap-3">
-            <button
-              type="button"
-              onclick="collapseDynamicIsland(); openFullPlayer()"
-              class="w-12 h-12 rounded-2xl overflow-hidden shrink-0 shadow-lg active:scale-95 transition-transform"
-              aria-label="打开全屏播放页"
-            >
-              <img id="islandExpandedCover" src="" alt="专辑封面" class="w-full h-full object-cover" />
-            </button>
-            <div class="flex-1 min-w-0" onclick="collapseDynamicIsland(); openFullPlayer()">
-              <div class="flex items-center gap-1.5">
-                <span id="islandExpandedTitle" class="text-[13.5px] font-bold truncate text-white">Black</span>
-              </div>
-              <div id="islandExpandedArtist" class="text-[11px] text-white/65 truncate mt-0.5">G-DRAGON/JENNIE</div>
-              <div id="islandExpandedSource" class="text-[10px] text-amber-300/90 truncate mt-0.5">酷狗概念无损源</div>
-            </div>
-            <button
-              type="button"
-              onclick="collapseDynamicIsland()"
-              aria-label="收起灵动岛"
-              class="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center text-white/75 shrink-0 active:scale-90 transition-transform"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-                <polyline points="18 15 12 9 6 15"></polyline>
-              </svg>
-            </button>
-          </div>
-
-          <div class="mt-3">
-            <div class="island-progress-track">
-              <div id="islandProgressFill" class="island-progress-fill"></div>
-            </div>
-            <div class="flex items-center justify-between text-[10px] text-white/50 mt-1 tabular-nums">
-              <span id="islandCurTime">00:00</span>
-              <span id="islandTotTime">00:30</span>
-            </div>
-          </div>
-
-          <div class="mt-2 flex items-center justify-center gap-7">
-            <button
-              type="button"
-              onclick="playPrevTrack()"
-              aria-label="上一首"
-              class="w-9 h-9 rounded-full flex items-center justify-center text-white/90 active:scale-90 transition-transform"
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="4.5" y="5" width="2.4" height="14" rx="1.1"></rect>
-                <path d="M18.8 5.4c.7-.45 1.6.05 1.6.88v11.44c0 .83-.9 1.33-1.6.88l-9.1-5.72a1.04 1.04 0 0 1 0-1.76l9.1-5.72z"></path>
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              onclick="togglePlayPause()"
-              aria-label="播放或暂停"
-              class="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-md active:scale-90 transition-transform"
-            >
-              <svg id="islandPlayPauseSvg" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <polygon points="7 5 19 12 7 19 7 5"></polygon>
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              onclick="playNextTrack(true)"
-              aria-label="下一首"
-              class="w-9 h-9 rounded-full flex items-center justify-center text-white/90 active:scale-90 transition-transform"
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                <rect x="17.1" y="5" width="2.4" height="14" rx="1.1"></rect>
-                <path d="M5.2 5.4c-.7-.45-1.6.05-1.6.88v11.44c0 .83.9 1.33 1.6.88l9.1-5.72a1.04 1.04 0 0 0 0-1.76L5.2 5.4z"></path>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div>
-
       <!-- 主滚动内容区（已移除全局顶部品牌栏，仅在「我的」内展示品牌与设置） -->
       <main id="mainScrollArea" class="main-scroll-area relative z-10 flex-1 overflow-y-auto no-scrollbar">
         <!-- Tab 0: 推荐 (内置 Spotify 本地混合推荐算法) -->
@@ -143,7 +49,7 @@
             >
               <span class="text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-white/90">全球热歌榜</span>
               <h3 class="text-[14px] font-bold mt-2">Global Top 50</h3>
-              <p class="text-[10px] text-white/75 mt-0.5">欧美 / 韩流 / 热门单曲</p>
+              <p class="text-[10px] text-white/75 mt-0.5">美国 / 日本 / 韩流 / 全球全曲</p>
             </button>
             <button
               type="button"
@@ -153,16 +59,17 @@
             >
               <span class="text-[10px] px-2 py-0.5 rounded-full bg-black/25 text-white/90">华语聚合榜</span>
               <h3 class="text-[14px] font-bold mt-2">华语全音源热榜</h3>
-              <p class="text-[10px] text-white/75 mt-0.5">酷狗概念 / 网易云 / QQ</p>
+              <p class="text-[10px] text-white/75 mt-0.5">网易云 / JOOX / QQ 完整版</p>
             </button>
           </div>
 
           <!-- 语种快捷胶囊 -->
           <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            <button type="button" onclick="loadQuickChart('global')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">精选混合</button>
-            <button type="button" onclick="loadQuickChart('ukus')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">欧美流行</button>
+            <button type="button" onclick="loadQuickChart('global')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">全球热歌</button>
+            <button type="button" onclick="loadQuickChart('chinese')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">全华语</button>
+            <button type="button" onclick="loadQuickChart('jpop')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">日本 J-Pop</button>
+            <button type="button" onclick="loadQuickChart('ukus')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">美国 / 欧美</button>
             <button type="button" onclick="loadQuickChart('kpop')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">韩流 K-Pop</button>
-            <button type="button" onclick="loadQuickChart('jpop')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">日音 J-Pop</button>
             <button type="button" onclick="loadQuickChart('chill')" class="px-3 py-1 rounded-full coda-card text-[11px] font-medium shrink-0 active:scale-95 transition-transform">深夜轻柔</button>
           </div>
 
@@ -1185,35 +1092,21 @@
           </div>
         </div>
 
-        <!-- 新增项：全机型兼容「悬浮灵动岛胶囊」开关 -->
+        <!-- 保留：安卓全局系统悬浮岛权限（已移除应用内悬浮灵动岛胶囊，适配 Android 10+） -->
         <div class="rounded-2xl coda-card p-2.5 shrink-0 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-[12.5px] font-semibold">悬浮灵动岛胶囊</div>
-              <div class="text-[10px] mt-0.5" style="color: var(--text-muted);">全机型兼容 · 点击可展开控播</div>
-            </div>
-            <button
-              id="dynamicIslandToggleBtn"
-              type="button"
-              role="switch"
-              aria-checked="false"
-              onclick="toggleDynamicIslandSetting()"
-              class="w-10 rounded-full p-0.5 transition-colors shrink-0 flex items-center bg-white/15 justify-start"
-              style="height: 22px;"
-            >
-              <span class="w-4 h-4 rounded-full bg-white shadow"></span>
-            </button>
-          </div>
           <button
             id="nativeIslandPermBtn"
             type="button"
             onclick="requestNativeOverlayIsland()"
-            class="hidden w-full py-1.5 px-2.5 rounded-xl text-[10.5px] font-medium flex items-center justify-between"
-            style="background: var(--input-bg); color: var(--text-sub);"
+            class="w-full py-2 px-2.5 rounded-xl text-[11.5px] font-medium flex items-center justify-between active:scale-[0.98] transition-transform"
+            style="background: var(--input-bg); color: var(--text-main);"
           >
             <span>安卓全局系统悬浮岛权限</span>
-            <span id="nativeIslandPermStatus" class="text-sky-400">去开启</span>
+            <span id="nativeIslandPermStatus" class="text-sky-500 font-semibold shrink-0 ml-2">去开启</span>
           </button>
+          <p id="nativeIslandHintText" class="text-[10px] px-1" style="color: var(--text-muted);">
+            适配 Android 10+ · 授权后点击可切换系统级全局悬浮岛显示
+          </p>
         </div>
 
         <!-- 方案 B：开发者的话（点击右箭头推入全屏二级阅读页） -->

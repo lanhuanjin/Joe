@@ -23,20 +23,38 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
+/**
+ * JoeFree 原生桥接插件（Android 10+）：
+ * - 原生无 CORS HTTP 请求（用于聚合全球完整音源 API）
+ * - 后台媒体保活与锁屏通知栏同步
+ * - 安卓全局系统悬浮岛权限与开关控制
+ * - 原生 MediaStore 音频下载落盘
+ */
 @CapacitorPlugin(name = "CodaMedia")
 public class CodaMediaPlugin extends Plugin {
     private static final int REQ_POST_NOTIFICATIONS = 1001;
+    private static final ExecutorService HTTP_EXECUTOR = Executors.newFixedThreadPool(4);
+
     private static CodaMediaPlugin activeInstance;
     private static boolean floatingIslandEnabled = false;
+    private static boolean overlayRunning = false;
     private static boolean serviceStarted = false;
-    private static String lastId = "coda-track";
+    private static boolean notificationPermAsked = false;
+
+    private static String lastId = "joefree-track";
     private static String lastTitle = "Black";
     private static String lastArtist = "G-DRAGON/JENNIE";
-    private static String lastAlbum = "Coda Music";
+    private static String lastAlbum = "JoeFree Music";
     private static String lastAudioUrl = "";
     private static boolean lastPlaying = false;
 
@@ -65,23 +83,116 @@ public class CodaMediaPlugin extends Plugin {
         inst.notifyListeners("mediaAction", payload, true);
     }
 
+    /**
+     * 原生 HTTP GET（后台线程执行，100% 绕过 WebView CORS 限制，支持自定义请求头）
+     */
+    @PluginMethod
+    public void httpGet(PluginCall call) {
+        final String targetUrl = call.getString("url", "");
+        if (targetUrl == null || (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://"))) {
+            call.reject("Invalid URL");
+            return;
+        }
+        final int timeoutMs = Math.max(2000, Math.min(20000, call.getInt("timeoutMs", 9000)));
+        final JSObject headersObj = call.getObject("headers");
+
+        HTTP_EXECUTOR.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String currentUrl = targetUrl;
+                int redirects = 0;
+                int status = 0;
+
+                while (redirects < 4) {
+                    URL u = new URL(currentUrl);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(timeoutMs);
+                    conn.setReadTimeout(timeoutMs);
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestProperty(
+                            "User-Agent",
+                            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+                    );
+                    conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+
+                    if (headersObj != null) {
+                        Iterator<String> it = headersObj.keys();
+                        while (it.hasNext()) {
+                            String k = it.next();
+                            String v = headersObj.getString(k);
+                            if (v != null) {
+                                conn.setRequestProperty(k, v);
+                            }
+                        }
+                    }
+
+                    status = conn.getResponseCode();
+                    if (status == HttpURLConnection.HTTP_MOVED_TEMP
+                            || status == HttpURLConnection.HTTP_MOVED_PERM
+                            || status == HttpURLConnection.HTTP_SEE_OTHER
+                            || status == 307
+                            || status == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) break;
+                        currentUrl = new URL(u, loc).toString();
+                        redirects++;
+                        continue;
+                    }
+                    break;
+                }
+
+                InputStream is = (status >= 200 && status < 400) ? conn.getInputStream() : conn.getErrorStream();
+                String body = "";
+                if (is != null) {
+                    try (InputStream stream = is; ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        int total = 0;
+                        int maxBytes = 2 * 1024 * 1024;
+                        while ((n = stream.read(buf)) != -1) {
+                            total += n;
+                            if (total > maxBytes) break;
+                            baos.write(buf, 0, n);
+                        }
+                        body = new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                    }
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("status", status);
+                ret.put("ok", status >= 200 && status < 300);
+                ret.put("body", body);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("HTTP request failed: " + e.getMessage());
+            } finally {
+                if (conn != null) {
+                    try {
+                        conn.disconnect();
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        });
+    }
+
     @PluginMethod
     public void syncTrack(PluginCall call) {
         try {
             Context ctx = getContext();
-            lastId = call.getString("id", "coda-track");
-            lastTitle = call.getString("title", "Coda");
+            lastId = call.getString("id", "joefree-track");
+            lastTitle = call.getString("title", "JoeFree");
             lastArtist = call.getString("artist", "");
-            lastAlbum = call.getString("album", "Coda Music");
+            lastAlbum = call.getString("album", "JoeFree Music");
             lastAudioUrl = call.getString("audioUrl", "");
             String artwork = call.getString("artwork", "");
 
-            // 封面存入静态内存，严禁把大体积 Base64 塞进 Intent.putExtra 导致 Binder 异常
             CodaPlaybackService.setPendingArtwork(artwork);
 
-            // 仅在服务已启动或正在播放时更新前台服务，冷启动绝不抢占 UI 线程或触发 Android 14 限制
             if (serviceStarted || lastPlaying) {
-                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_TRACK);
+                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_ALL);
             }
             syncOverlayIfNeeded(ctx);
         } catch (Exception ignored) {
@@ -96,10 +207,10 @@ public class CodaMediaPlugin extends Plugin {
             lastPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
 
             if (lastPlaying) {
-                requestNotificationPermissionIfNeeded();
+                requestNotificationPermissionOnce();
                 serviceStarted = true;
-                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_TRACK);
-                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_STATE);
+                // 合并为单次同步，防止 Android 13/14 连发两次 startForegroundService 引发异常闪退
+                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_ALL);
             } else if (serviceStarted) {
                 startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_STATE);
             }
@@ -111,23 +222,13 @@ public class CodaMediaPlugin extends Plugin {
 
     @PluginMethod
     public void setVolume(PluginCall call) {
-        try {
-            if (serviceStarted) {
-                Context ctx = getContext();
-                Double vol = call.getDouble("volume", 1.0);
-                Intent serviceIntent = new Intent(ctx, CodaPlaybackService.class);
-                serviceIntent.setAction(CodaPlaybackService.ACTION_SET_VOLUME);
-                serviceIntent.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
-                ctx.startService(serviceIntent);
-            }
-        } catch (Exception ignored) {
-        }
+        // 音频播放与音量统一由前端 WebView <audio> 控制，避免原生侧干扰
         call.resolve();
     }
 
     @PluginMethod
     public void saveAudioFile(PluginCall call) {
-        String filename = call.getString("filename", "coda-track.mp3");
+        String filename = call.getString("filename", "joefree-track.mp3");
         String mimeType = call.getString("mimeType", "audio/mpeg");
         String base64Data = call.getString("base64", "");
         if (base64Data == null || base64Data.isEmpty()) {
@@ -137,37 +238,24 @@ public class CodaMediaPlugin extends Plugin {
         try {
             byte[] bytes = Base64.decode(base64Data, Base64.DEFAULT);
             Context ctx = getContext();
-            String savedPath;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ContentResolver resolver = ctx.getContentResolver();
-                ContentValues values = new ContentValues();
-                values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-                values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
-                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/JoeFree");
-                Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-                if (uri == null) {
-                    call.reject("Failed to create download entry");
-                    return;
+            ContentResolver resolver = ctx.getContentResolver();
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+            values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/JoeFree");
+            Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) {
+                call.reject("Failed to create download entry");
+                return;
+            }
+            try (OutputStream os = resolver.openOutputStream(uri)) {
+                if (os != null) {
+                    os.write(bytes);
+                    os.flush();
                 }
-                try (OutputStream os = resolver.openOutputStream(uri)) {
-                    if (os != null) {
-                        os.write(bytes);
-                        os.flush();
-                    }
-                }
-                savedPath = "Download/JoeFree/" + filename;
-            } else {
-                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "JoeFree");
-                if (!dir.exists()) dir.mkdirs();
-                File outFile = new File(dir, filename);
-                try (FileOutputStream fos = new FileOutputStream(outFile)) {
-                    fos.write(bytes);
-                    fos.flush();
-                }
-                savedPath = outFile.getAbsolutePath();
             }
             JSObject ret = new JSObject();
-            ret.put("savedPath", savedPath);
+            ret.put("savedPath", "Download/JoeFree/" + filename);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Save failed: " + e.getMessage());
@@ -187,9 +275,14 @@ public class CodaMediaPlugin extends Plugin {
 
     @PluginMethod
     public void checkOverlayPermission(PluginCall call) {
-        boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(getContext());
+        boolean granted = false;
+        try {
+            granted = Settings.canDrawOverlays(getContext());
+        } catch (Exception ignored) {
+        }
         JSObject ret = new JSObject();
         ret.put("granted", granted);
+        ret.put("enabled", floatingIslandEnabled && granted);
         call.resolve(ret);
     }
 
@@ -197,7 +290,7 @@ public class CodaMediaPlugin extends Plugin {
     public void requestOverlayPermission(PluginCall call) {
         try {
             Context ctx = getContext();
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) {
+            if (!Settings.canDrawOverlays(ctx)) {
                 Intent intent = new Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + ctx.getPackageName())
@@ -210,47 +303,60 @@ public class CodaMediaPlugin extends Plugin {
         call.resolve();
     }
 
-    private void requestNotificationPermissionIfNeeded() {
+    private void requestNotificationPermissionOnce() {
+        if (notificationPermAsked) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Activity activity = getActivity();
             if (activity != null && ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS)
                     != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(
-                        activity,
-                        new String[]{Manifest.permission.POST_NOTIFICATIONS},
-                        REQ_POST_NOTIFICATIONS
-                );
+                notificationPermAsked = true;
+                try {
+                    ActivityCompat.requestPermissions(
+                            activity,
+                            new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            REQ_POST_NOTIFICATIONS
+                    );
+                } catch (Exception ignored) {
+                }
             }
         }
     }
 
     private void startOrUpdatePlaybackService(Context ctx, String action) {
-        Intent serviceIntent = new Intent(ctx, CodaPlaybackService.class);
-        serviceIntent.setAction(action);
-        serviceIntent.putExtra("id", lastId);
-        serviceIntent.putExtra("title", lastTitle);
-        serviceIntent.putExtra("artist", lastArtist);
-        serviceIntent.putExtra("album", lastAlbum);
-        serviceIntent.putExtra("audioUrl", lastAudioUrl);
-        serviceIntent.putExtra("isPlaying", lastPlaying);
-        ContextCompat.startForegroundService(ctx, serviceIntent);
+        try {
+            Intent serviceIntent = new Intent(ctx, CodaPlaybackService.class);
+            serviceIntent.setAction(action);
+            serviceIntent.putExtra("id", lastId);
+            serviceIntent.putExtra("title", lastTitle);
+            serviceIntent.putExtra("artist", lastArtist);
+            serviceIntent.putExtra("album", lastAlbum);
+            serviceIntent.putExtra("audioUrl", lastAudioUrl);
+            serviceIntent.putExtra("isPlaying", lastPlaying);
+            ContextCompat.startForegroundService(ctx, serviceIntent);
+        } catch (Exception ignored) {
+            // 若在后台切换瞬间被 Android 12+ 拦截，安全降级不闪退
+        }
     }
 
     private void syncOverlayIfNeeded(Context ctx) {
-        if (!floatingIslandEnabled) {
-            Intent hideIntent = new Intent(ctx, FloatingIslandOverlayService.class);
-            hideIntent.setAction(FloatingIslandOverlayService.ACTION_HIDE);
-            ctx.startService(hideIntent);
-            return;
+        try {
+            if (!floatingIslandEnabled || !Settings.canDrawOverlays(ctx)) {
+                // 仅在服务真正启动过时才 stopService，绝不在关闭状态调用 startService 引发后台限制崩溃
+                if (overlayRunning) {
+                    ctx.stopService(new Intent(ctx, FloatingIslandOverlayService.class));
+                    overlayRunning = false;
+                }
+                return;
+            }
+            Intent showIntent = new Intent(ctx, FloatingIslandOverlayService.class);
+            showIntent.setAction(FloatingIslandOverlayService.ACTION_UPDATE);
+            showIntent.putExtra("title", lastTitle);
+            showIntent.putExtra("artist", lastArtist);
+            showIntent.putExtra("isPlaying", lastPlaying);
+            ctx.startService(showIntent);
+            overlayRunning = true;
+        } catch (Exception ignored) {
+            overlayRunning = false;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(ctx)) {
-            return;
-        }
-        Intent showIntent = new Intent(ctx, FloatingIslandOverlayService.class);
-        showIntent.setAction(FloatingIslandOverlayService.ACTION_UPDATE);
-        showIntent.putExtra("title", lastTitle);
-        showIntent.putExtra("artist", lastArtist);
-        showIntent.putExtra("isPlaying", lastPlaying);
-        ctx.startService(showIntent);
     }
 }

@@ -128,16 +128,25 @@ for (const id of jsIdRefs) {
 }
 
 // 6. Feature-specific requirement checks
-assert(!/\basync\s+function\b/.test(js), 'Compiled www/app.js must be ES5 (no async function)');
+const varsGradle = fs.readFileSync(path.join(root, 'android/variables.gradle'), 'utf8');
+const playbackSvc = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/CodaPlaybackService.java'), 'utf8');
+const mediaPlugin = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/CodaMediaPlugin.java'), 'utf8');
+
+assert(varsGradle.includes('minSdkVersion = 29'), 'Android minSdkVersion must target Android 10+ (API 29)');
+assert(!/\?\./.test(js) && !/\?\?/.test(js), 'Compiled www/app.js must remain compatible with Android 10 WebView (Chrome 74+, no ?. or ??)');
+assert(!playbackSvc.includes('requestAudioFocus'), 'CodaPlaybackService must NOT steal AudioFocus from WebView audio');
+assert(mediaPlugin.includes('public void httpGet('), 'CodaMediaPlugin missing native httpGet for CORS-free music sources');
 assert(html.includes('viewport-fit=cover'), 'Missing viewport-fit=cover');
 assert(css.includes('safe-area-inset-top') && css.includes('safe-area-inset-bottom'), 'Missing safe-area-inset-* CSS');
 assert(css.includes('border-radius: 9999px'), 'Missing 9999px floating capsule bottom nav');
 assert(srcJs.includes('首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。'), 'Verbatim developer notes text missing');
 assert(html.includes('id="subReaderPage"'), 'Missing Plan B full-screen sub-reader page');
 assert(html.includes('id="playlistDetailPage"'), 'Missing playlist detail page');
-assert(html.includes('id="dynamicIslandCapsule"'), 'Missing Dynamic Island capsule');
+assert(!html.includes('id="dynamicIslandCapsule"'), 'In-app floating Dynamic Island capsule must be removed');
+assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局系统悬浮岛权限'), 'Native Android global floating island permission button must be preserved');
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('V1.0.0'), 'Missing static About V1.0.0');
+assert(srcJs.includes('music-api.gdstudio.xyz') && srcJs.includes('api.vkeys.cn') && srcJs.includes('discoveryprovider.audius.co'), 'Missing updated global/Chinese/JP/US full-track music sources');
 
 const accBlock = srcJs.slice(srcJs.indexOf('const DEFAULT_ACCOUNTS = ['), srcJs.indexOf('];', srcJs.indexOf('const DEFAULT_ACCOUNTS = [')));
 for (const id of ['kugou_concept', 'netease', 'qqmusic', 'kugou', 'soda', 'spotify']) {

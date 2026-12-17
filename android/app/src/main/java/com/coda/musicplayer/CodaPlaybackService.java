@@ -12,8 +12,8 @@ import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioManager;
-import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 import android.util.Base64;
 
 import androidx.annotation.Nullable;
@@ -31,11 +31,17 @@ import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.MediaStyleNotificationHelper;
 
+/**
+ * Android 10+ 前台媒体保活与 MediaSession 控播服务。
+ * 重要：本服务仅负责 MediaSession / 锁屏通知栏 / 蓝牙切歌 / 拔耳机暂停与息屏保活，
+ * 绝不向系统抢占 AudioFocus，防止与 WebView <audio> 发生焦点互杀导致声音响一下就断。
+ */
 @OptIn(markerClass = UnstableApi.class)
 public class CodaPlaybackService extends MediaSessionService {
-    public static final String CHANNEL_ID = "coda_media_playback_channel";
+    public static final String CHANNEL_ID = "joefree_media_playback_channel";
     public static final int NOTIFICATION_ID = 4102;
 
+    public static final String ACTION_SYNC_ALL = "com.coda.musicplayer.ACTION_SYNC_ALL";
     public static final String ACTION_SYNC_TRACK = "com.coda.musicplayer.ACTION_SYNC_TRACK";
     public static final String ACTION_SYNC_STATE = "com.coda.musicplayer.ACTION_SYNC_STATE";
     public static final String ACTION_SET_VOLUME = "com.coda.musicplayer.ACTION_SET_VOLUME";
@@ -51,38 +57,24 @@ public class CodaPlaybackService extends MediaSessionService {
 
     private ExoPlayer exoPlayer;
     private MediaSession mediaSession;
-    private AudioManager audioManager;
+    private PowerManager.WakeLock wakeLock;
 
     private String currentTitle = "Black";
     private String currentArtist = "G-DRAGON/JENNIE";
-    private String currentAlbum = "Coda Music";
+    private String currentAlbum = "JoeFree Music";
     private boolean currentIsPlaying = false;
     private Bitmap currentArtworkBitmap = null;
+    private boolean isInForeground = false;
 
     private final BroadcastReceiver becomingNoisyReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
-                // 拔出耳机或蓝牙断开时自动暂停，防止公放尴尬
                 currentIsPlaying = false;
-                if (exoPlayer != null && exoPlayer.isPlaying()) {
-                    exoPlayer.pause();
-                }
+                updateWakeLock(false);
                 CodaMediaPlugin.dispatchMediaAction("pause", -1);
                 refreshForegroundNotification();
             }
-        }
-    };
-
-    private final AudioManager.OnAudioFocusChangeListener focusChangeListener = focusChange -> {
-        if (focusChange == AudioManager.AUDIOFOCUS_LOSS
-                || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            currentIsPlaying = false;
-            if (exoPlayer != null && exoPlayer.isPlaying()) {
-                exoPlayer.pause();
-            }
-            CodaMediaPlugin.dispatchMediaAction("pause", -1);
-            refreshForegroundNotification();
         }
     };
 
@@ -90,26 +82,32 @@ public class CodaPlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
-        audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
 
-        // 配置 Media3 ExoPlayer：AudioFocus 自动管理 + 拔耳机暂停 + 网络/唤醒锁防息屏断播
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JoeFree::PlaybackWakeLock");
+                wakeLock.setReferenceCounted(false);
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 关键修复：handleAudioFocus 必须设为 false，避免抢占 WebView <audio> 的音频焦点导致瞬间静音
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .build();
 
         exoPlayer = new ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, true)
-                .setHandleAudioBecomingNoisy(true)
-                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .setAudioAttributes(audioAttributes, false)
+                .setHandleAudioBecomingNoisy(false)
                 .build();
 
-        // 转发媒体按钮事件到前端 WebView（统一通知栏 / 锁屏 / 蓝牙 / 原生灵动岛控制）
         ForwardingPlayer bridgePlayer = new ForwardingPlayer(exoPlayer) {
             @Override
             public void play() {
                 currentIsPlaying = true;
-                requestBasicAudioFocus();
+                updateWakeLock(true);
                 CodaMediaPlugin.dispatchMediaAction("play", -1);
                 refreshForegroundNotification();
             }
@@ -117,6 +115,7 @@ public class CodaPlaybackService extends MediaSessionService {
             @Override
             public void pause() {
                 currentIsPlaying = false;
+                updateWakeLock(false);
                 CodaMediaPlugin.dispatchMediaAction("pause", -1);
                 refreshForegroundNotification();
             }
@@ -161,41 +160,53 @@ public class CodaPlaybackService extends MediaSessionService {
                 .build();
 
         IntentFilter noisyFilter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED);
-        } else {
-            registerReceiver(becomingNoisyReceiver, noisyFilter);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(becomingNoisyReceiver, noisyFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(becomingNoisyReceiver, noisyFilter);
+            }
+        } catch (Exception ignored) {
         }
 
-        startMediaForeground(buildPlaybackNotification());
+        if (!startMediaForegroundSafe(buildPlaybackNotification())) {
+            stopSelf();
+        }
     }
 
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         super.onStartCommand(intent, flags, startId);
+
+        if (!isInForeground) {
+            if (!startMediaForegroundSafe(buildPlaybackNotification())) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+        }
+
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
-            if (ACTION_SYNC_TRACK.equals(action)) {
+            if (ACTION_SYNC_ALL.equals(action) || ACTION_SYNC_TRACK.equals(action)) {
                 currentTitle = safeStr(intent.getStringExtra("title"), currentTitle);
                 currentArtist = safeStr(intent.getStringExtra("artist"), currentArtist);
-                currentAlbum = safeStr(intent.getStringExtra("album"), "Coda Music");
+                currentAlbum = safeStr(intent.getStringExtra("album"), "JoeFree Music");
+                if (intent.hasExtra("isPlaying")) {
+                    currentIsPlaying = intent.getBooleanExtra("isPlaying", currentIsPlaying);
+                    updateWakeLock(currentIsPlaying);
+                }
                 String artworkData = pendingArtworkDataUrl;
-                String audioUrl = intent.getStringExtra("audioUrl");
-                String trackId = safeStr(intent.getStringExtra("id"), "coda-track");
-                currentArtworkBitmap = decodeDataUrlBitmap(artworkData);
-                updateExoMediaItem(trackId, currentTitle, currentArtist, currentAlbum, audioUrl, artworkData);
+                String trackId = safeStr(intent.getStringExtra("id"), "joefree-track");
+                Bitmap decoded = decodeDataUrlBitmap(artworkData);
+                if (decoded != null) {
+                    currentArtworkBitmap = decoded;
+                }
+                updateSessionMetadata(trackId, currentTitle, currentArtist, currentAlbum, artworkData);
                 refreshForegroundNotification();
             } else if (ACTION_SYNC_STATE.equals(action)) {
                 currentIsPlaying = intent.getBooleanExtra("isPlaying", false);
-                if (currentIsPlaying) {
-                    requestBasicAudioFocus();
-                }
+                updateWakeLock(currentIsPlaying);
                 refreshForegroundNotification();
-            } else if (ACTION_SET_VOLUME.equals(action)) {
-                float vol = intent.getFloatExtra("volume", 1.0f);
-                if (exoPlayer != null) {
-                    exoPlayer.setVolume(Math.max(0f, Math.min(1f, vol)));
-                }
             } else if (ACTION_CMD_PREV.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("prev", -1);
             } else if (ACTION_CMD_TOGGLE.equals(action)) {
@@ -204,65 +215,72 @@ public class CodaPlaybackService extends MediaSessionService {
                 CodaMediaPlugin.dispatchMediaAction("next", -1);
             }
         }
-        return START_STICKY;
+        return START_NOT_STICKY;
     }
 
-    private void updateExoMediaItem(String id, String title, String artist, String album,
-                                    @Nullable String audioUrl, @Nullable String artworkDataUrl) {
+    private void updateSessionMetadata(String id, String title, String artist, String album,
+                                       @Nullable String artworkDataUrl) {
         if (exoPlayer == null) return;
-        MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album);
+        try {
+            MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                    .setTitle(title)
+                    .setArtist(artist)
+                    .setAlbumTitle(album);
 
-        byte[] artworkBytes = decodeDataUrlBytes(artworkDataUrl);
-        if (artworkBytes != null && artworkBytes.length > 0) {
-            metaBuilder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
-        }
+            byte[] artworkBytes = decodeDataUrlBytes(artworkDataUrl);
+            if (artworkBytes != null && artworkBytes.length > 0) {
+                metaBuilder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+            }
 
-        MediaItem.Builder itemBuilder = new MediaItem.Builder()
-                .setMediaId(id)
-                .setMediaMetadata(metaBuilder.build());
-        if (audioUrl != null && !audioUrl.isEmpty() && audioUrl.startsWith("http")) {
-            itemBuilder.setUri(Uri.parse(audioUrl));
+            MediaItem item = new MediaItem.Builder()
+                    .setMediaId(id)
+                    .setMediaMetadata(metaBuilder.build())
+                    .build();
+            exoPlayer.setMediaItem(item);
+        } catch (Exception ignored) {
         }
-        exoPlayer.setMediaItem(itemBuilder.build());
     }
 
-    @SuppressWarnings("deprecation")
-    private void requestBasicAudioFocus() {
-        if (audioManager == null) return;
+    private void updateWakeLock(boolean playing) {
+        if (wakeLock == null) return;
         try {
-            audioManager.requestAudioFocus(
-                    focusChangeListener,
-                    AudioManager.STREAM_MUSIC,
-                    AudioManager.AUDIOFOCUS_GAIN
-            );
+            if (playing && !wakeLock.isHeld()) {
+                wakeLock.acquire(30 * 60 * 1000L);
+            } else if (!playing && wakeLock.isHeld()) {
+                wakeLock.release();
+            }
         } catch (Exception ignored) {
         }
     }
 
     private void refreshForegroundNotification() {
         Notification notification = buildPlaybackNotification();
-        startMediaForeground(notification);
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm != null) {
-            nm.notify(NOTIFICATION_ID, notification);
+        if (!isInForeground) {
+            if (!startMediaForegroundSafe(notification)) {
+                return;
+            }
+        }
+        try {
+            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.notify(NOTIFICATION_ID, notification);
+            }
+        } catch (Exception ignored) {
         }
     }
 
-    private void startMediaForeground(Notification notification) {
+    private boolean startMediaForegroundSafe(Notification notification) {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-                );
-            } else {
-                startForeground(NOTIFICATION_ID, notification);
-            }
+            startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            );
+            isInForeground = true;
+            return true;
         } catch (Exception ignored) {
+            isInForeground = false;
+            return false;
         }
     }
 
@@ -301,8 +319,11 @@ public class CodaPlaybackService extends MediaSessionService {
             builder.setLargeIcon(currentArtworkBitmap);
         }
         if (mediaSession != null) {
-            builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(mediaSession)
-                    .setShowActionsInCompactView(0, 1, 2));
+            try {
+                builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(mediaSession)
+                        .setShowActionsInCompactView(0, 1, 2));
+            } catch (Exception ignored) {
+            }
         }
 
         return builder.build();
@@ -320,25 +341,24 @@ public class CodaPlaybackService extends MediaSessionService {
     }
 
     private void createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "Coda 后台音乐播放",
-                    NotificationManager.IMPORTANCE_LOW
-            );
-            channel.setDescription("提供锁屏控播、通知栏切歌与系统灵动岛歌曲信息");
-            channel.setShowBadge(false);
-            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-            NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) {
-                nm.createNotificationChannel(channel);
-            }
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "JoeFree 后台音乐播放",
+                NotificationManager.IMPORTANCE_LOW
+        );
+        channel.setDescription("提供锁屏控播、通知栏切歌与息屏后台保活");
+        channel.setShowBadge(false);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) {
+            nm.createNotificationChannel(channel);
         }
     }
 
     @Nullable
     private byte[] decodeDataUrlBytes(@Nullable String dataUrl) {
         if (dataUrl == null || !dataUrl.startsWith("data:image/")) return null;
+        if (dataUrl.startsWith("data:image/svg")) return null;
         int commaIdx = dataUrl.indexOf(',');
         if (commaIdx < 0) return null;
         try {
@@ -371,16 +391,24 @@ public class CodaPlaybackService extends MediaSessionService {
 
     @Override
     public void onDestroy() {
+        updateWakeLock(false);
+        isInForeground = false;
         try {
             unregisterReceiver(becomingNoisyReceiver);
         } catch (Exception ignored) {
         }
         if (mediaSession != null) {
-            mediaSession.release();
+            try {
+                mediaSession.release();
+            } catch (Exception ignored) {
+            }
             mediaSession = null;
         }
         if (exoPlayer != null) {
-            exoPlayer.release();
+            try {
+                exoPlayer.release();
+            } catch (Exception ignored) {
+            }
             exoPlayer = null;
         }
         super.onDestroy();

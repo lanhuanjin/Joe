@@ -159,10 +159,6 @@ html, body {
   padding-left: calc(16px + var(--safe-left));
   padding-right: calc(16px + var(--safe-right));
   padding-bottom: calc(152px + var(--safe-bottom));
-  transition: padding-top 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.android-frame.island-active .main-scroll-area {
-  padding-top: calc(54px + var(--safe-top));
 }
 
 /* View Transitions 圆形扩散零闪烁切主题 */
@@ -232,106 +228,6 @@ html, body {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-
-/* =========================================================================
-   内置悬浮灵动岛胶囊（全机型兼容：紧凑态 <-> 展开态丝滑形变）
-   ========================================================================= */
-.dynamic-island-shell {
-  position: absolute;
-  top: max(10px, calc(var(--safe-top) + 4px));
-  left: 50%;
-  transform: translate3d(-50%, -26px, 0) scale(0.84);
-  z-index: 49;
-  width: 204px;
-  min-height: 36px;
-  border-radius: 9999px;
-  background: rgba(8, 9, 13, 0.94);
-  color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 12px 30px rgba(0, 0, 0, 0.56),
-    inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(22px) saturate(165%);
-  -webkit-backdrop-filter: blur(22px) saturate(165%);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  overflow: hidden;
-  will-change: transform, width, border-radius, opacity;
-  transition:
-    opacity 0.28s ease,
-    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.32s ease,
-    visibility 0s linear 0.28s;
-}
-.dynamic-island-shell.visible {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: translate3d(-50%, 0, 0) scale(1);
-  transition:
-    opacity 0.28s ease,
-    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.32s ease,
-    visibility 0s linear 0s;
-}
-.dynamic-island-shell.expanded {
-  width: calc(100% - 28px);
-  max-width: 360px;
-  border-radius: 28px;
-  background:
-    radial-gradient(120% 160% at 18% 12%, color-mix(in srgb, var(--cover-tint) 38%, rgba(16, 18, 26, 0.96)) 0%, rgba(10, 11, 16, 0.97) 68%);
-  box-shadow:
-    0 20px 48px rgba(0, 0, 0, 0.68),
-    0 0 0 1px rgba(255, 255, 255, 0.12),
-    inset 0 1px 0 rgba(255, 255, 255, 0.18);
-}
-.island-compact-row {
-  height: 36px;
-  padding: 0 11px 0 6px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-}
-.dynamic-island-shell.expanded .island-compact-row {
-  display: none;
-}
-.island-expanded-body {
-  display: none;
-  padding: 13px 14px 12px;
-}
-.dynamic-island-shell.expanded .island-expanded-body {
-  display: block;
-}
-.island-progress-track {
-  width: 100%;
-  height: 3.5px;
-  border-radius: 9999px;
-  background: rgba(255, 255, 255, 0.18);
-  overflow: hidden;
-}
-.island-progress-fill {
-  height: 100%;
-  width: 0%;
-  border-radius: 9999px;
-  background: linear-gradient(90deg, #ffffff, color-mix(in srgb, var(--cover-tint) 55%, #ffffff));
-}
-.island-eq-bar {
-  width: 2.4px;
-  height: 11px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--cover-tint) 52%, #ffffff);
-  transform-origin: bottom;
-}
-.playing .island-eq-bar:nth-child(1) { animation: eqBarBounce 0.52s ease-in-out infinite; }
-.playing .island-eq-bar:nth-child(2) { animation: eqBarBounce 0.52s ease-in-out 0.15s infinite; }
-.playing .island-eq-bar:nth-child(3) { animation: eqBarBounce 0.52s ease-in-out 0.28s infinite; }
-.paused .island-eq-bar { transform: scaleY(0.32); }
 
 /* 主页面方向性丝滑切页动画 */
 .tab-page {
@@ -600,9 +496,6 @@ html, body {
   padding-right: calc(14px + var(--safe-right));
   padding-bottom: 10px;
 }
-.android-frame.island-active .playlist-detail-header {
-  padding-top: calc(52px + var(--safe-top));
-}
 .playlist-detail-scroll {
   padding-left: calc(16px + var(--safe-left));
   padding-right: calc(16px + var(--safe-right));
@@ -647,6 +540,7 @@ html, body {
   padding-right: calc(14px + var(--safe-right));
   padding-bottom: 12px;
   border-bottom: 0.5px solid var(--divider);
+  background-color: var(--app-bg);
   background: color-mix(in srgb, var(--app-bg) 82%, transparent);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -1114,11 +1008,16 @@ html, body {
   border-top-right-radius: 26px;
   box-shadow: 0 -14px 42px rgba(0, 0, 0, 0.48);
   transform: translate3d(0, 104%, 0);
+  visibility: hidden;
+  pointer-events: none;
   will-change: transform;
-  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 0.38s;
 }
 .bottom-sheet-drawer.open {
   transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 0s;
 }
 
 /* 右侧半屏设置抽屉 */
@@ -1141,14 +1040,19 @@ html, body {
   border-left: 1px solid var(--divider);
   box-shadow: -16px 0 42px rgba(0, 0, 0, 0.45);
   transform: translate3d(104%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
   will-change: transform;
-  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 0.36s;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
 }
 .right-half-drawer.open {
   transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1), visibility 0s linear 0s;
 }
 
 /* 设置折叠下拉面板 */
