@@ -1,5 +1,6 @@
 package com.coda.musicplayer;
 
+import android.content.ComponentName;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -11,15 +12,19 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import com.google.common.util.concurrent.ListenableFuture;
 
 public class MainActivity extends BridgeActivity {
     private volatile int lastTopDp = 0;
     private volatile int lastBottomDp = 0;
     private volatile int lastLeftDp = 0;
     private volatile int lastRightDp = 0;
+    private ListenableFuture<MediaController> controllerFuture;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -30,7 +35,6 @@ public class MainActivity extends BridgeActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
-        // 拦截 Android 10+ 物理返回键与全面屏边缘侧滑返回，交由前端分层导航栈逐级返回上一级
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -40,7 +44,6 @@ public class MainActivity extends BridgeActivity {
                             "(function(){try{return window.__handleHardwareBack ? window.__handleHardwareBack() : 'exit';}catch(e){return 'exit';}})()",
                             value -> {
                                 if (value != null && value.contains("exit")) {
-                                    // 根首页二次返回时退至后台保活，不断开音乐播放
                                     moveTaskToBack(true);
                                 }
                             }
@@ -88,6 +91,29 @@ public class MainActivity extends BridgeActivity {
             });
             ViewCompat.requestApplyInsets(rootView);
         }
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        // 按 Media3 官方最佳实践绑定 MediaController，双保险确保 MediaSessionService 与系统通知/原子岛稳定在线
+        try {
+            SessionToken sessionToken = new SessionToken(this, new ComponentName(this, CodaPlaybackService.class));
+            controllerFuture = new MediaController.Builder(this, sessionToken).buildAsync();
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
+    public void onStop() {
+        if (controllerFuture != null) {
+            try {
+                MediaController.releaseFuture(controllerFuture);
+            } catch (Exception ignored) {
+            }
+            controllerFuture = null;
+        }
+        super.onStop();
     }
 
     private void applySafeInsetsToWebView(WebView webView) {

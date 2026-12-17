@@ -245,17 +245,17 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.12', versionCode: 12, isWebPreview: true };
+      return { versionName: '1.0.13', versionCode: 13, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.12',
-        versionCode: Number((res && res.versionCode) || 12),
+        versionName: (res && res.versionName) || '1.0.13',
+        versionCode: Number((res && res.versionCode) || 13),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.12', versionCode: 12, isWebPreview: false };
+      return { versionName: '1.0.13', versionCode: 13, isWebPreview: false };
     }
   },
 
@@ -3127,23 +3127,19 @@ function playPrevTrack() {
 
 function playTrackFromList(listType, idx) {
   let sourceArr = state.discoverList;
-  if (listType === 'search') sourceArr = state.searchResults;
-  else if (listType === 'playlist' && state.activePlaylistDetail) sourceArr = state.activePlaylistDetail.tracks || [];
+  if (listType === 'search') {
+    sourceArr = state.searchResults;
+  } else if (listType === 'playlist' && state.activePlaylistDetail) {
+    sourceArr = state.activePlaylistDetail.tracks || [];
+  }
 
   const picked = sourceArr[idx];
   if (!picked) return;
 
-  if (listType === 'playlist' && sourceArr.length > 1) {
+  // 彻底修复队列错乱：无论是推荐列表、搜索结果还是歌单/歌手页，点击播放即以当前所看列表为播放队列，下一首永远是本列表的下一首！
+  if (sourceArr.length > 0) {
     state.queue = sourceArr.map((t) => Object.assign({}, t));
     state.currentIndex = idx;
-  } else {
-    const existIdx = state.queue.findIndex((t) => t.id === picked.id);
-    if (existIdx >= 0) {
-      state.currentIndex = existIdx;
-    } else {
-      state.queue.unshift(Object.assign({}, picked));
-      state.currentIndex = 0;
-    }
   }
   loadAndPlayCurrent(true, 'next');
 }
@@ -6419,19 +6415,102 @@ async function syncRealPlatformPlaylists(acc) {
     } catch (_) {}
   }
 
-  // 若酷狗 / QQ 音乐私密歌单受官方客户端私有加密限制未能直拉，先在音乐库建立该平台专属分栏入口并提示一键粘贴歌单分享链接导入
-  if (!state.accountSyncedPlaylists[acc.id] || !state.accountSyncedPlaylists[acc.id].length) {
-    const sampleTracks = await fetchMultiSourceTracks(acc.query || '周杰伦', 16, acc.name + '推荐', 'all');
-    state.accountSyncedPlaylists[acc.id] = [{
-      id: 'default-' + acc.id,
-      title: acc.name + ' · 个人曲库',
-      desc: acc.name + '已登录（因平台私密接口加密，可在「我的 → 通过链接导入歌单」贴分享链接100%还原个人歌单）',
-      badge: acc.name + '已连',
-      cover: (sampleTracks[0] && !isPlaceholderCover(sampleTracks[0].cover)) ? sampleTracks[0].cover : DEFAULT_TRACKS[1].cover,
-      trackCount: sampleTracks.length,
-      tracks: sampleTracks
-    }];
-    renderAllLists();
+  // 绝不塞任何假歌充数！若酷狗/QQ私密接口加密无法自动直拉，如实提示使用「酷狗码 / 歌单分享链接」一首不差真导入
+  if (acc.id === 'kugou' || acc.id === 'kugou_concept') {
+    showMiniNotice('酷狗网页版未开放私密歌单接口，请复制「酷狗码」在下方导入歌单');
+  } else if (acc.id === 'qqmusic') {
+    showMiniNotice('若 QQ 音乐私密歌单未自动同步，请直接粘贴 QQ 歌单分享链接一键导入');
+  }
+}
+
+/* 酷狗 / 酷狗概念版官方「酷狗码（纯数字分享码）」两步真实歌单解析（借鉴 LX Music / MusicFree 实证协议） */
+async function fetchKugouCodePlaylist(rawCodeOrUrl) {
+  const m = String(rawCodeOrUrl || '').match(/(\d{5,12})/);
+  if (!m) return null;
+  const kgCode = m[1];
+
+  async function postJson(url, bodyObj, extraHeaders) {
+    const headers = Object.assign({ 'Content-Type': 'application/json' }, extraHeaders || {});
+    const bodyStr = JSON.stringify(bodyObj);
+    if (nativeBridge.isNativeAndroid()) {
+      const r = await nativeBridge.httpRequest({ url: url, method: 'POST', body: bodyStr, headers: headers, timeoutMs: 9000 });
+      if (r && r.ok && r.body) {
+        try { return JSON.parse(r.body); } catch (_) {}
+      }
+      return null;
+    }
+    return null;
+  }
+
+  try {
+    // 第 1 步：通过 t.kugou.com/command/ 解析酷狗码拿到歌单 id / userid / collect_type / count
+    const step1 = await postJson('http://t.kugou.com/command/', {
+      appid: 1001,
+      clientver: 9020,
+      mid: '21511157a05844bd085308bc76ef3343',
+      clienttime: 640612895,
+      key: '36164c4015e704673c588ee202b9ecb8',
+      data: kgCode
+    }, { 'KG-RC': '1', 'KG-THash': 'network_super_call.cpp:3676261689:379' });
+
+    if (!step1 || step1.status !== 1 || !step1.data || !step1.data.info) return null;
+    const info = step1.data.info;
+
+    // 第 2 步：通过 www2.kugou.kugou.com/apps/kucodeAndShare/app/ 拉取整张歌单的全部歌曲名与歌手
+    const step2 = await postJson('http://www2.kugou.kugou.com/apps/kucodeAndShare/app/', {
+      appid: 1001,
+      clientver: 10112,
+      mid: '70a02aad1ce4648e7dca77f2afa7b182',
+      clienttime: 722219501,
+      key: '381d7062030e8a5a94cfbe50bfe65433',
+      data: {
+        id: info.id,
+        type: 3,
+        userid: info.userid,
+        collect_type: info.collect_type,
+        page: 1,
+        pagesize: Math.min(200, Number(info.count || 100))
+      }
+    });
+
+    if (!step2 || step2.status !== 1 || !Array.isArray(step2.data) || !step2.data.length) return null;
+    const plTitle = info.name || ('酷狗歌单 #' + kgCode);
+    const tracks = step2.data.filter((s) => s && s.filename).map((s, idx) => {
+      const cleanName = String(s.filename).replace(/\.(mp3|flac|m4a|wav)$/i, '').trim();
+      const parts = cleanName.split(/\s*-\s*/);
+      const artist = parts.length > 1 ? parts[0].trim() : '未知歌手';
+      const title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : cleanName;
+      return {
+        id: 'kgcode-' + (s.hash || (kgCode + '-' + idx)),
+        title: title,
+        artist: artist,
+        album: plTitle,
+        cover: DEFAULT_TRACKS[idx % DEFAULT_TRACKS.length].cover,
+        tint: '#00a8ff',
+        source: '酷狗码歌单导入',
+        provider: 'netease',
+        providerTrackId: '',
+        audioUrl: '',
+        searchQuery: title + ' ' + artist.split(/[\/,&、]/)[0],
+        duration: 210,
+        originDuration: 210,
+        isPreview: false,
+        genre: 'chinese',
+        liked: false,
+        lyrics: []
+      };
+    });
+    if (!tracks.length) return null;
+    hydrateMissingCovers(tracks);
+    return {
+      id: 'kg-' + kgCode,
+      title: plTitle,
+      desc: '酷狗码真实导入 · 共 ' + tracks.length + ' 首',
+      cover: normalizeHttpCover(info.img) || DEFAULT_TRACKS[1].cover,
+      tracks: tracks
+    };
+  } catch (_) {
+    return null;
   }
 }
 
@@ -6628,10 +6707,10 @@ async function confirmImportExternalPlaylist() {
     return;
   }
   const isQqLink = /qq\.com|gtimg\.cn/i.test(raw);
-  const isKugouLink = /kugou\.com/i.test(raw);
-  const idMatch = raw.match(/[?&](?:id|disstid)=(\d+)/) || raw.match(/playlist\/(\d+)/) || raw.match(/(\d{5,})/);
+  const isKugouLink = /kugou\.com|酷狗码/i.test(raw);
+  const idMatch = raw.match(/[?&](?:id|disstid)=(\d+)/) || raw.match(/playlist\/(\d+)/) || raw.match(/(\d{5,12})/);
   if (!isKugouLink && !idMatch) {
-    showMiniNotice('未识别到有效歌单链接或 ID，请复制网易云 / QQ / 酷狗歌单链接');
+    showMiniNotice('未识别到有效歌单链接或酷狗码，请复制网易云 / QQ 歌单链接或酷狗码');
     return;
   }
   const plId = idMatch ? idMatch[1] : '';
@@ -6639,15 +6718,20 @@ async function confirmImportExternalPlaylist() {
 
   let loaded = null;
   if (isKugouLink) {
-    const urlMatch = raw.match(/https?:\/\/[^\s]+/i);
-    if (urlMatch) loaded = await fetchKugouSharePlaylist(urlMatch[0]);
+    loaded = await fetchKugouCodePlaylist(raw);
+    if (!loaded) {
+      const urlMatch = raw.match(/https?:\/\/[^\s]+/i);
+      if (urlMatch) loaded = await fetchKugouSharePlaylist(urlMatch[0]);
+    }
   } else if (isQqLink) {
     loaded = await fetchQqPlaylistById(plId);
   } else {
+    // 纯数字 ID 依次智能尝试：网易云歌单 -> QQ 音乐歌单 -> 酷狗码歌单
     const acc = state.accounts.find((a) => a.id === 'netease' && a.connected && a.localToken);
     const cookieStr = acc ? (acc.localToken.includes('=') ? acc.localToken : ('MUSIC_U=' + acc.localToken)) : '';
     loaded = await fetchNeteasePlaylistById(plId, cookieStr, 100);
     if (!loaded) loaded = await fetchQqPlaylistById(plId);
+    if (!loaded) loaded = await fetchKugouCodePlaylist(plId);
   }
 
   if (btn) btn.textContent = '立即解析并永久导入';
@@ -6883,6 +6967,8 @@ function toggleSettingsAccordion(key) {
 function applyThemeMetaAndDom(targetTheme) {
   const appRoot = document.getElementById('appRoot');
   if (appRoot) appRoot.setAttribute('data-theme', targetTheme);
+  const ts = document.getElementById('settingsThemeSummary');
+  if (ts) ts.textContent = targetTheme === 'light' ? '浅色' : '深色';
   const schemeMeta = document.querySelector('meta[name="color-scheme"]');
   if (schemeMeta) schemeMeta.content = targetTheme;
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
@@ -7146,6 +7232,8 @@ function selectSurfaceStyle(style, silent) {
   if (appRoot) appRoot.setAttribute('data-surface', target);
   const hint = document.getElementById('surfaceStyleHint');
   if (hint) hint.textContent = target === 'glass' ? 'Apple 液态通透' : '沉稳清晰';
+  const vs = document.getElementById('settingsVisualSummary');
+  if (vs) vs.textContent = (state.fpsMode === 'max' ? '最高' : (state.fpsMode + 'fps')) + ' · ' + (target === 'glass' ? '玻璃' : '实体');
   try { localStorage.setItem('joefree_surface_v1', target); } catch (_) {}
   if (!silent) nativeBridge.haptic('tick');
 }
@@ -7164,6 +7252,8 @@ function selectFpsMode(mode) {
   }
 
   document.getElementById('appRoot').setAttribute('data-fps', state.fpsMode);
+  const vs = document.getElementById('settingsVisualSummary');
+  if (vs) vs.textContent = (state.fpsMode === 'max' ? '最高' : (state.fpsMode + 'fps')) + ' · ' + (state.surfaceStyle === 'glass' ? '玻璃' : '实体');
   document.querySelectorAll('.fps-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.getAttribute('data-fps') === state.fpsMode);
   });

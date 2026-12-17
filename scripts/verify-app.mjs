@@ -131,6 +131,7 @@ for (const id of jsIdRefs) {
 const varsGradle = fs.readFileSync(path.join(root, 'android/variables.gradle'), 'utf8');
 const playbackSvc = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/CodaPlaybackService.java'), 'utf8');
 const mediaPlugin = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/CodaMediaPlugin.java'), 'utf8');
+const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 
 assert(varsGradle.includes('minSdkVersion = 29'), 'Android minSdkVersion must target Android 10+ (API 29)');
 assert(!/\?\./.test(js) && !/\?\?/.test(js), 'Compiled www/app.js must remain compatible with Android 10 WebView (Chrome 74+, no ?. or ??)');
@@ -147,7 +148,10 @@ assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局�
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('id="aboutUpdateDrawer"'), 'Missing About & GitHub Auto-Update drawer');
 assert(html.includes('floating-settings-btn') && html.includes('>JoeFree<'), 'Missing fixed top-right settings button or JoeFree brand title');
-assert(playbackSvc.includes('extends MediaSessionService') && playbackSvc.includes('DefaultMediaNotificationProvider') && playbackSvc.includes('ExoPlayer'), 'CodaPlaybackService must use real Media3 ExoPlayer + MediaSessionService + DefaultMediaNotificationProvider for Android 13-16 & vivo Origin Island');
+assert(playbackSvc.includes('extends MediaSessionService') && playbackSvc.includes('addSession(mediaSession)') && playbackSvc.includes('onUpdateNotification(mediaSession') && playbackSvc.includes('DefaultMediaNotificationProvider') && playbackSvc.includes('ExoPlayer'), 'CodaPlaybackService must call addSession() + onUpdateNotification() so Media3 posts lock-screen & Origin Island media card');
+assert(mainAct.includes('MediaController.Builder'), 'MainActivity must bind MediaController to CodaPlaybackService');
+assert(html.includes('id="accBody-theme" class="accordion-body"') && html.includes('id="accBody-fps" class="accordion-body"'), 'Settings accordions must default to collapsed on boot');
+assert(srcJs.includes('fetchKugouCodePlaylist') && !srcJs.includes('个人曲库'), 'Must use real Kugou Code playlist parser and never inject fake filler playlists');
 assert(mediaPlugin.includes('public void nativePlayTrack(') && mediaPlugin.includes('dispatchPlaybackTick('), 'CodaMediaPlugin missing native ExoPlayer playback bridge');
 assert(varsGradle.includes('compileSdkVersion = 35') && varsGradle.includes('targetSdkVersion = 35'), 'Android SDK must target API 35 for Android 15/16 compatibility');
 assert(css.includes('.mini-progress-ring-svg') && css.includes('data-surface="glass"') && html.includes('selectSurfaceStyle('), 'Missing decoupled mini progress ring or solid/glass surface style switcher');
@@ -174,7 +178,6 @@ assert(css.includes('touch-action: pan-y;') && css.includes('.floating-settings-
 assert(manifest.includes('<queries>') && manifest.includes('com.kugou.android.lite') && manifest.includes('androidx.media3.session.MediaSessionService'), 'Missing Android 11+ <queries> package visibility or MediaSessionService declaration');
 assert(srcJs.includes('runSmoothGpuVinylFlight') && srcJs.includes('openCurrentArtistPage') && srcJs.includes('updateLyricSweepProgress') && srcJs.includes('https://m.kugou.com/'), 'Missing smooth GPU vinyl flight, artist discography page, karaoke lyric sweep, or valid Kugou mobile URL');
 assert(!html.includes('免 VPN'), 'Local APK update label must not contain 免 VPN');
-const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');
 assert(srcJs.includes("qrcode(0, 'H')") && js.includes('var qrcode = function()'), 'Missing ISO/IEC 18004 standard QR encoder');

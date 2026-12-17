@@ -161,16 +161,63 @@ html, body {
 .android-frame[data-theme="light"][data-surface="glass"] {
   --card-bg: rgba(255, 255, 255, 0.44);
   --card-hover: rgba(255, 255, 255, 0.66);
-  --card-border: rgba(255, 255, 255, 0.78);
-  --drawer-bg: rgba(248, 250, 255, 0.68);
-  --side-drawer-bg: rgba(248, 250, 255, 0.7);
-  --nav-bg: rgba(255, 255, 255, 0.42);
-  --nav-border: rgba(255, 255, 255, 0.85);
+  --card-border: rgba(255, 255, 255, 0.82);
+  --drawer-bg: rgba(248, 250, 255, 0.64);
+  --side-drawer-bg: rgba(248, 250, 255, 0.68);
+  --nav-bg: rgba(255, 255, 255, 0.4);
+  --nav-border: rgba(255, 255, 255, 0.88);
   --nav-highlight: rgba(255, 255, 255, 1);
   --nav-pill: rgba(255, 255, 255, 0.72);
-  --nav-pill-border: rgba(255, 255, 255, 0.96);
-  --input-bg: rgba(255, 255, 255, 0.5);
-  --input-border: rgba(15, 23, 42, 0.12);
+  --nav-pill-border: rgba(255, 255, 255, 0.98);
+  --input-bg: rgba(255, 255, 255, 0.52);
+  --input-border: rgba(15, 23, 42, 0.14);
+  --text-sub: rgba(15, 23, 42, 0.76);
+  --text-muted: rgba(15, 23, 42, 0.54);
+}
+/* 玻璃模式下强化底层多点环境色彩弥散，让 Apple iOS 26 液态玻璃真正透出柔和色光折射 */
+.android-frame[data-surface="glass"] .ambient-glow {
+  background:
+    radial-gradient(95% 48% at 24% 8%, color-mix(in srgb, var(--cover-tint) 36%, transparent) 0%, transparent 72%),
+    radial-gradient(85% 46% at 86% 82%, color-mix(in srgb, var(--cover-secondary) 32%, transparent) 0%, transparent 74%);
+}
+.android-frame[data-surface="glass"] .bottom-sheet-drawer,
+.android-frame[data-surface="glass"] .right-half-drawer,
+.android-frame[data-surface="glass"] .floating-settings-btn,
+.android-frame[data-surface="glass"] .search-morph-input,
+.android-frame[data-surface="glass"] .search-morph-back-btn {
+  backdrop-filter: blur(36px) saturate(220%);
+  -webkit-backdrop-filter: blur(36px) saturate(220%);
+  border-color: var(--nav-border);
+  box-shadow:
+    0 14px 38px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 var(--nav-highlight),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+}
+.android-frame[data-surface="glass"] .ios-nav-glider {
+  background:
+    radial-gradient(120% 150% at 30% 15%, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.12) 60%, rgba(255, 255, 255, 0.2) 100%);
+  border-color: rgba(255, 255, 255, 0.46);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1px 3px rgba(255, 255, 255, 0.16);
+}
+.android-frame[data-theme="light"][data-surface="glass"] .ios-nav-glider {
+  background:
+    radial-gradient(120% 150% at 30% 15%, rgba(255, 255, 255, 0.98) 0%, rgba(242, 246, 255, 0.72) 100%);
+  border-color: rgba(255, 255, 255, 1);
+  box-shadow:
+    0 6px 16px rgba(15, 23, 42, 0.12),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+/* 底栏 SF Symbols 级选中态柔和填充反馈 */
+.ios-tab-btn .nav-icon-fill {
+  fill: transparent;
+  transition: fill 0.22s ease;
+}
+.ios-tab-btn.active .nav-icon-fill {
+  fill: currentColor;
+  fill-opacity: 0.14;
 }
 .android-frame[data-surface="glass"] .coda-card,
 .android-frame[data-surface="glass"] .am-grouped-card,

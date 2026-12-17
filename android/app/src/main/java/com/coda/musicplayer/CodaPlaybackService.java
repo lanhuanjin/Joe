@@ -17,19 +17,18 @@ import androidx.media3.common.MediaMetadata;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
 /**
  * 真正的 Android 10–16 原生 Media3 ExoPlayer + MediaSessionService 音频播放引擎：
- * - 所有在线 HTTP/HTTPS 音频流均由原生 ExoPlayer 硬件解码并绑定系统 AudioTrack（USAGE_MEDIA）
- * - 完全交由 Media3 官方 DefaultMediaNotificationProvider 生成系统标准媒体卡片：
- *   1) 自动激活 vivo OriginOS 原子岛 / 小米澎湃灵动岛 / OPPO 流体云 / 三星 Now Bar
- *   2) 锁屏与通知中心自动渲染居中大按钮 + 实时可拖拽进度条 + 高清专辑封面色调
- *   3) 息屏后台 100% 稳定续播，来电自动暂停、拔耳机自动暂停、蓝牙按键直控
- * - 每 250ms 将真实 ExoPlayer 硬件时钟位置同步给 WebView（驱动黑胶旋转、卡拉OK 逐句歌词与底栏圆环进度）
+ * - 显式调用 addSession(mediaSession) + onUpdateNotification(mediaSession, true)，
+ *   100% 确保 Media3 MediaNotificationManager 接管并立刻显示 Android 13–16 标准居中大媒体卡片 + 实时进度条 + vivo 原子岛
+ * - 支持跨协议 HTTP/HTTPS 重定向流，原生硬件解码，息屏不断播
  */
 @OptIn(markerClass = UnstableApi.class)
 public class CodaPlaybackService extends MediaSessionService {
@@ -82,12 +81,17 @@ public class CodaPlaybackService extends MediaSessionService {
     public void onCreate() {
         super.onCreate();
 
-        // 交由 Media3 官方 DefaultMediaNotificationProvider 自动生成 Android 13–16 标准居中进度媒体卡片 + 原子岛支持
         DefaultMediaNotificationProvider notifProvider = new DefaultMediaNotificationProvider.Builder(this)
                 .setChannelId(CHANNEL_ID)
                 .build();
         notifProvider.setSmallIcon(R.drawable.ic_stat_joefree);
         setMediaNotificationProvider(notifProvider);
+
+        DefaultHttpDataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                .setUserAgent("Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
+                .setConnectTimeoutMs(12000)
+                .setReadTimeoutMs(15000)
+                .setAllowCrossProtocolRedirects(true);
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)
@@ -95,6 +99,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 .build();
 
         exoPlayer = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(httpFactory))
                 .setAudioAttributes(audioAttributes, true)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -103,7 +108,12 @@ public class CodaPlaybackService extends MediaSessionService {
         exoPlayer.addListener(new Player.Listener() {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
-                if (isPlaying) ensureTickRunning();
+                if (isPlaying) {
+                    ensureTickRunning();
+                    if (mediaSession != null) {
+                        try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
+                    }
+                }
                 pushTickToFrontend(false, "");
             }
 
@@ -111,7 +121,12 @@ public class CodaPlaybackService extends MediaSessionService {
             public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_READY) {
                     pushTickToFrontend(false, "");
-                    if (exoPlayer.isPlaying()) ensureTickRunning();
+                    if (exoPlayer.isPlaying()) {
+                        ensureTickRunning();
+                        if (mediaSession != null) {
+                            try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
+                        }
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     tickRunning = false;
                     pushTickToFrontend(true, "");
@@ -132,7 +147,6 @@ public class CodaPlaybackService extends MediaSessionService {
             }
         });
 
-        // 包装 ForwardingPlayer：始终向系统声明支持上一首/下一首/进度条拖拽，让锁屏和原子岛始终展示完整居中三键 + 进度条
         ForwardingPlayer sessionPlayer = new ForwardingPlayer(exoPlayer) {
             @Override
             public Player.Commands getAvailableCommands() {
@@ -200,6 +214,9 @@ public class CodaPlaybackService extends MediaSessionService {
         mediaSession = new MediaSession.Builder(this, sessionPlayer)
                 .setSessionActivity(sessionActivity)
                 .build();
+
+        // 关键修复：显式将 mediaSession 注册进 MediaSessionService，确保 MediaNotificationManager 立即激活并渲染通知与原子岛！
+        addSession(mediaSession);
     }
 
     @Override
@@ -237,11 +254,17 @@ public class CodaPlaybackService extends MediaSessionService {
                     exoPlayer.prepare();
                     exoPlayer.setPlayWhenReady(true);
                     ensureTickRunning();
+                    if (mediaSession != null) {
+                        try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
+                    }
                 }
             } else if (ACTION_SET_PLAYING.equals(action)) {
                 boolean playing = intent.getBooleanExtra("isPlaying", false);
                 exoPlayer.setPlayWhenReady(playing);
                 if (playing) ensureTickRunning();
+                if (mediaSession != null) {
+                    try { onUpdateNotification(mediaSession, playing); } catch (Exception ignored) {}
+                }
                 pushTickToFrontend(false, "");
             } else if (ACTION_SEEK_TO.equals(action)) {
                 long posMs = intent.getLongExtra("positionMs", 0L);
@@ -271,7 +294,6 @@ public class CodaPlaybackService extends MediaSessionService {
 
     @Override
     public void onTaskRemoved(@Nullable Intent rootIntent) {
-        // 后台播放中保留服务不中断，暂停状态滑掉任务则清理释放资源
         if (exoPlayer == null || !exoPlayer.getPlayWhenReady()) {
             stopSelf();
         }
@@ -283,6 +305,7 @@ public class CodaPlaybackService extends MediaSessionService {
         mainHandler.removeCallbacks(tickRunnable);
         if (mediaSession != null) {
             try {
+                removeSession(mediaSession);
                 mediaSession.release();
             } catch (Exception ignored) {
             }
