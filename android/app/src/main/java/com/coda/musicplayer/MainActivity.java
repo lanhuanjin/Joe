@@ -6,6 +6,7 @@ import android.view.View;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -29,6 +30,27 @@ public class MainActivity extends BridgeActivity {
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
+        // 拦截 Android 10+ 物理返回键与全面屏边缘侧滑返回，交由前端分层导航栈逐级返回上一级
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (bridge != null && bridge.getWebView() != null) {
+                    WebView wv = bridge.getWebView();
+                    wv.evaluateJavascript(
+                            "(function(){try{return window.__handleHardwareBack ? window.__handleHardwareBack() : 'exit';}catch(e){return 'exit';}})()",
+                            value -> {
+                                if (value != null && value.contains("exit")) {
+                                    // 根首页二次返回时退至后台保活，不断开音乐播放
+                                    moveTaskToBack(true);
+                                }
+                            }
+                    );
+                } else {
+                    moveTaskToBack(true);
+                }
+            }
+        });
+
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
             webView.setClickable(true);
@@ -43,7 +65,6 @@ public class MainActivity extends BridgeActivity {
             settings.setAllowContentAccess(true);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
-            // 页面加载完成后补发一次系统安全区变量，防止冷启动早于页面加载导致安全区失效
             this.bridge.addWebViewListener(new WebViewListener() {
                 @Override
                 public void onPageLoaded(WebView wv) {

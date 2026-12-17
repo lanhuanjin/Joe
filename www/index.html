@@ -124,14 +124,13 @@
           <!-- 插件源通道筛选栏 -->
           <div id="searchPluginFilterBar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
 
-          <!-- 热门搜索快捷词 -->
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" onclick="quickSearch('G-DRAGON')" class="px-2.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">G-DRAGON</button>
-            <button type="button" onclick="quickSearch('周杰伦')" class="px-2.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">周杰伦</button>
-            <button type="button" onclick="quickSearch('Taylor Swift')" class="px-2.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">Taylor Swift</button>
-            <button type="button" onclick="quickSearch('ROSÉ')" class="px-2.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">ROSÉ</button>
-            <button type="button" onclick="quickSearch('YOASOBI')" class="px-2.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">YOASOBI</button>
-            <button type="button" onclick="quickSearch('陈粒')" class="px-2.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">陈粒</button>
+          <!-- 用户真实搜索记录（新安装为空，仅在用户实际搜索后自动记录，支持单条删除与一键清空） -->
+          <div id="searchHistorySection" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between px-0.5">
+              <span class="text-[11px] font-medium" style="color: var(--text-muted);">最近搜索</span>
+              <button type="button" onclick="clearSearchHistory()" class="text-[11px] active:opacity-70" style="color: var(--text-muted);">清空</button>
+            </div>
+            <div id="searchHistoryTags" class="flex flex-wrap gap-1.5"></div>
           </div>
 
           <div id="searchResultList" class="space-y-2"></div>
@@ -884,15 +883,16 @@
                 <div class="qr-aurora-ring"></div>
                 <div class="qr-inner-card">
                   <div class="qr-scan-beam"></div>
-                  <svg id="accountQrSvg" width="146" height="146" viewBox="0 0 29 29" shape-rendering="crispEdges"></svg>
+                  <svg id="accountQrSvg" width="148" height="148" viewBox="0 0 37 37" shape-rendering="crispEdges"></svg>
+                  <img id="accountQrImg" src="" alt="官方扫码二维码" class="hidden w-[148px] h-[148px] object-contain rounded-lg" />
                   <div id="qrCenterBadge" class="qr-center-badge">
-                    <span id="qrCenterLabel" class="text-[11px] font-extrabold text-sky-600">概念</span>
+                    <span id="qrCenterLabel" class="text-[9.5px] font-extrabold text-sky-600">概念</span>
                   </div>
                 </div>
               </div>
 
               <div class="mt-3 flex items-center gap-2">
-                <span id="qrStatusPill" class="text-[11px] px-2.5 py-0.5 rounded-full font-medium" style="background: rgba(0, 212, 255, 0.14); color: #38bdf8;">等待手机 App 扫描二维码</span>
+                <span id="qrStatusPill" class="text-[11px] px-2.5 py-0.5 rounded-full font-medium" style="background: rgba(0, 212, 255, 0.14); color: #38bdf8;">正在获取官方标准二维码...</span>
                 <button
                   type="button"
                   onclick="refreshAccountQr()"
@@ -902,24 +902,32 @@
                   刷新 (<span id="qrCountdownText">120s</span>)
                 </button>
               </div>
-              <p id="qrAppGuideText" class="text-[11px] text-center mt-1.5" style="color: var(--text-muted);">
-                请打开手机端「酷狗概念版」扫一扫完成本地会话授权
+              <p id="qrAppGuideText" class="text-[11px] text-center mt-1.5 leading-relaxed" style="color: var(--text-muted);">
+                使用标准 ISO 二维码，支持手机扫码或一键官方网页登录自动提取凭证
               </p>
             </div>
 
             <button
               id="qrConfirmBtn"
               type="button"
-              onclick="triggerQrScanAuthFlow()"
+              onclick="launchOfficialWebAuth()"
               class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
               style="background: linear-gradient(135deg, #00b4db, #2563eb);"
             >
-              我已扫码 · 完成本地授权
+              打开官方网页登录 · 自动导入凭证
             </button>
           </div>
 
           <!-- 模式 2：Cookie 本地凭证直连 -->
           <div id="authPanelCookie" class="hidden space-y-2.5">
+            <button
+              type="button"
+              onclick="launchOfficialWebAuth()"
+              class="w-full h-9 rounded-xl text-[12px] font-semibold active:scale-[0.98] transition-transform"
+              style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.28);"
+            >
+              一键打开官方网页登录（自动填充 Cookie）
+            </button>
             <input
               id="accountNickInput"
               type="text"

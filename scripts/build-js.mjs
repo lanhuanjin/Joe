@@ -5,6 +5,7 @@ import babel from '@babel/core';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const polyfills = fs.readFileSync(path.join(root, 'src/polyfills.js'), 'utf8');
+const qrcodeLib = fs.readFileSync(path.join(root, 'node_modules/qrcode-generator/dist/qrcode.js'), 'utf8');
 const source = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
 
 // 适配 Android 10+（Chrome 74+）的稳定转译，避免老旧 WebView 语法报错
@@ -32,6 +33,6 @@ if (!result || !result.code) {
   process.exit(1);
 }
 
-const output = polyfills + '\n\n' + result.code;
+const output = polyfills + '\n\n' + qrcodeLib + '\n\n' + result.code;
 fs.writeFileSync(path.join(root, 'www/app.js'), output, 'utf8');
-console.log('Transpiled src/app.js -> www/app.js (ES5,', output.length, 'bytes).');
+console.log('Transpiled src/app.js -> www/app.js (Android 10+ & ISO QR,', output.length, 'bytes).');

@@ -146,6 +146,13 @@ assert(!html.includes('id="dynamicIslandCapsule"'), 'In-app floating Dynamic Isl
 assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局系统悬浮岛权限'), 'Native Android global floating island permission button must be preserved');
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('V1.0.0'), 'Missing static About V1.0.0');
+const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
+assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
+assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');
+assert(srcJs.includes("qrcode(0, 'H')") && js.includes('var qrcode = function()'), 'Missing ISO/IEC 18004 standard QR encoder');
+assert(srcJs.includes('scoreTrackOriginality') && srcJs.includes('buildJooxDirectCover'), 'Missing original-artist re-ranking or direct JOOX cover formula');
+assert(html.includes('id="searchHistorySection"') && !html.includes("quickSearch('G-DRAGON')"), 'Search tab must not ship with hardcoded fake search history');
+assert(srcJs.includes('lyric-line-text'), 'Lyrics right-side blank area tap-to-return missing');
 assert(srcJs.includes('music-api.gdstudio.xyz') && srcJs.includes('api.vkeys.cn') && srcJs.includes('discoveryprovider.audius.co'), 'Missing updated global/Chinese/JP/US full-track music sources');
 
 const accBlock = srcJs.slice(srcJs.indexOf('const DEFAULT_ACCOUNTS = ['), srcJs.indexOf('];', srcJs.indexOf('const DEFAULT_ACCOUNTS = [')));
