@@ -159,6 +159,9 @@ assert(!srcJs.slice(srcJs.indexOf('const DEFAULT_TRACKS = ['), srcJs.indexOf('co
 assert(srcJs.includes('AI_SING_PATTERN') && srcJs.includes('loadMoreSpotifyRecommendations') && srcJs.includes('syncRealNeteaseUserPlaylists'), 'Missing AI/cover filter, 50-track infinite Spotify feed, or real Netease playlist sync');
 assert(!css.includes('.capsule-ctrl-btn::after'), 'Mini capsule button white glow ring ::after must be removed');
 assert(html.includes('id="importPlaylistDrawer"') && html.includes('id="searchClearBtn"') && html.includes('id="discoverFooterArea"'), 'Missing external playlist importer, search clear button, or 50-track footer area');
+assert(html.includes('id="moreActionDrawer"') && html.includes('id="qualitySourceDrawer"') && html.includes('id="libraryPlaylistSegments"') && html.includes('id="volumeRangeSlider"'), 'Missing sleep timer drawer, quality selector drawer, library segments, or volume slider');
+assert(srcJs.includes('setSleepTimer') && srcJs.includes('selectAudioQuality') && srcJs.includes('resolveNeteaseAuthenticatedUrl') && srcJs.includes('pinResolvedSourceToTrack') && srcJs.includes('pollQqQrStatus'), 'Missing sleep timer, quality switcher, Netease auth player, source pinning, or QQ QR polling');
+assert(css.includes('.am-platform-glyph') && css.includes('.am-editorial-card'), 'Missing Apple monochrome platform glyphs or editorial chart cards');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

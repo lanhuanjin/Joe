@@ -649,6 +649,82 @@ html, body {
   pointer-events: none;
 }
 
+/* Apple Music 编辑精选暗调液态玻璃双榜卡（彻底告别刺眼红配蓝） */
+.am-editorial-card {
+  position: relative;
+  min-height: 112px;
+  padding: 14px;
+  border-radius: 20px;
+  text-align: left;
+  overflow: hidden;
+  color: var(--text-main);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.am-editorial-global {
+  background:
+    radial-gradient(120% 110% at 100% 100%, rgba(250, 35, 59, 0.22) 0%, transparent 62%),
+    var(--card-bg);
+}
+.am-editorial-chinese {
+  background:
+    radial-gradient(120% 110% at 100% 100%, rgba(99, 102, 241, 0.2) 0%, transparent 62%),
+    var(--card-bg);
+}
+.am-editorial-thumb {
+  position: absolute;
+  right: -8px;
+  top: 10px;
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  object-fit: cover;
+  opacity: 0.85;
+  transform: rotate(8deg);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+/* Apple 风格单色柔和品牌微图标（取代图 2 五颜六色粗暴方块） */
+.am-platform-glyph {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--input-bg);
+  border: 0.5px solid var(--card-border);
+  color: var(--text-sub);
+}
+.am-platform-glyph.connected {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.28);
+  color: #34d399;
+}
+
+/* Apple 风格丝滑音量滑块 */
+.am-volume-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--seek-track-bg);
+  outline: none;
+}
+.am-volume-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: var(--text-main);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
 /* 个人听歌资产概览三联卡片（我的页面） */
 .am-stat-tile {
   display: flex;
