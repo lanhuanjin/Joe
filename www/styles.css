@@ -156,9 +156,141 @@ html, body {
 /* 主滚动区全机型安全区避让（留出底部双悬浮胶囊空间） */
 .main-scroll-area {
   padding-top: calc(14px + var(--safe-top));
-  padding-left: calc(16px + var(--safe-left));
-  padding-right: calc(16px + var(--safe-right));
-  padding-bottom: calc(152px + var(--safe-bottom));
+  padding-left: calc(18px + var(--safe-left));
+  padding-right: calc(18px + var(--safe-right));
+  padding-bottom: calc(158px + var(--safe-bottom));
+}
+
+/* 全局固定右上角液态玻璃设置按钮（不随屏幕滚动） */
+.floating-settings-btn {
+  position: absolute;
+  top: calc(12px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  z-index: 32;
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-main);
+  background: var(--nav-bg);
+  border: 1px solid var(--nav-border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 var(--nav-highlight);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.22s ease;
+}
+.floating-settings-btn:active {
+  transform: scale(0.88);
+}
+
+/* Apple Music 极简无框分隔线歌曲列表 & iOS Inset Grouped 分组容器 */
+.am-track-list {
+  display: flex;
+  flex-direction: column;
+}
+.am-track-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 4px;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+.am-track-row:active {
+  background: var(--card-hover);
+  transform: scale(0.988);
+}
+.am-track-row::after {
+  content: '';
+  position: absolute;
+  left: 64px;
+  right: 4px;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--divider);
+}
+.am-track-row:last-child::after {
+  display: none;
+}
+
+.am-grouped-card {
+  border-radius: 20px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  overflow: hidden;
+}
+.am-grouped-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+}
+.am-grouped-row::after {
+  content: '';
+  position: absolute;
+  left: 15px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--divider);
+}
+.am-grouped-row:last-child::after {
+  display: none;
+}
+
+/* 单手拇指工程学悬浮搜索舱（挂在 #appRoot 顶层：空态居中偏下黄金区，有结果后平滑停靠在迷你胶囊正上方） */
+.floating-search-dock {
+  position: absolute;
+  left: calc(16px + var(--safe-left));
+  right: calc(16px + var(--safe-right));
+  bottom: 42%;
+  z-index: 29;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 14px, 0);
+  transition:
+    bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.24s;
+}
+.floating-search-dock.active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+  transition:
+    bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+.floating-search-dock.mode-docked {
+  bottom: calc(142px + var(--safe-bottom));
+}
+.floating-search-dock.mode-docked #searchHeroCaption,
+.floating-search-dock.mode-docked #searchHistorySection {
+  display: none !important;
+}
+.search-big-input {
+  height: 50px;
+  border-radius: 9999px;
+  background: var(--nav-bg);
+  border: 1px solid var(--nav-border);
+  color: var(--text-main);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--nav-highlight);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+}
+.search-big-input::placeholder {
+  color: var(--text-muted);
 }
 
 /* View Transitions 圆形扩散零闪烁切主题 */
@@ -678,21 +810,25 @@ html, body {
   filter: brightness(0.76);
 }
 
-/* 全屏页大圆形播放/暂停主控键：无外圈浅色光环，干净弹性按压 */
+/* Apple Music 风格透明通透播放/暂停主控键（无实心白底圆，按压浮现柔和液态玻璃圆晕） */
 .full-play-main-btn {
-  width: 66px;
-  height: 66px;
+  width: 68px;
+  height: 68px;
   border-radius: 9999px;
-  background: var(--contrast-btn-bg);
-  color: var(--contrast-btn-fg);
+  background: transparent;
+  color: var(--text-main);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
-  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), background 0.2s ease;
 }
 .full-play-main-btn:active {
-  transform: scale(0.88);
+  transform: scale(0.84);
+  background: rgba(255, 255, 255, 0.14);
+}
+.android-frame[data-theme="light"] .full-play-main-btn:active {
+  background: rgba(15, 23, 42, 0.09);
 }
 @keyframes cleanBtnBounce {
   0% { transform: scale(0.88); }

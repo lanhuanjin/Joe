@@ -7,6 +7,7 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
@@ -30,6 +31,7 @@ import android.widget.TextView;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -38,6 +40,8 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -51,9 +55,10 @@ import java.util.concurrent.Executors;
 
 /**
  * JoeFree 原生桥接插件（Android 10+）：
- * - 原生无 CORS HTTP GET/POST（支持返回 Set-Cookie 与二进制 Base64，驱动完整音源 & 官方真扫码登录）
- * - 嵌入式官方网页登录捕获 Cookie（openWebAuth，支持六大平台直接登录自动提取本机凭证）
- * - 后台媒体保活、锁屏通知栏同步、退至后台保活
+ * - 原生无 CORS HTTP GET/POST（驱动全球完整音源 & 官方真扫码登录）
+ * - 嵌入式官方网页登录捕获 Cookie（openWebAuth）
+ * - 锁屏/通知中心真实进度条同步（positionMs / durationMs）
+ * - 应用内自动下载 GitHub 最新版 APK 并唤起系统安装器一键覆盖升级（downloadAndInstallApk）
  * - 安卓全局系统悬浮岛权限与开关控制
  * - 原生 MediaStore 音频下载落盘
  */
@@ -73,6 +78,8 @@ public class CodaMediaPlugin extends Plugin {
     private static String lastArtist = "G-DRAGON/JENNIE";
     private static String lastAlbum = "JoeFree Music";
     private static String lastAudioUrl = "";
+    private static long lastPositionMs = 0L;
+    private static long lastDurationMs = 204000L;
     private static boolean lastPlaying = false;
 
     @Override
@@ -101,6 +108,179 @@ public class CodaMediaPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getAppVersion(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            long vCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? pi.getLongVersionCode()
+                    : pi.versionCode;
+            JSObject ret = new JSObject();
+            ret.put("versionName", pi.versionName != null ? pi.versionName : "1.0.5");
+            ret.put("versionCode", vCode);
+            ret.put("packageName", ctx.getPackageName());
+            call.resolve(ret);
+        } catch (Exception e) {
+            JSObject fallback = new JSObject();
+            fallback.put("versionName", "1.0.5");
+            fallback.put("versionCode", 5);
+            call.resolve(fallback);
+        }
+    }
+
+    /**
+     * 应用内流式下载 GitHub 最新版 APK，推送实时进度并唤起系统安装器实现一键覆盖升级
+     */
+    @PluginMethod
+    public void downloadAndInstallApk(PluginCall call) {
+        final String primaryUrl = call.getString("url", "https://github.com/lanhuanjin/Joe/releases/latest/download/JoeFree.apk");
+        final Context ctx = getContext();
+        final Activity activity = getActivity();
+
+        // Android 10+ 校验“安装未知应用”权限
+        try {
+            if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + ctx.getPackageName())
+                );
+                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(permIntent);
+                JSObject ret = new JSObject();
+                ret.put("needPermission", true);
+                call.resolve(ret);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+
+        // 多路线故障转移：优先 GitHub 直连，超时或失败自动切公开加速镜像
+        final String[] candidates = new String[]{
+                primaryUrl,
+                "https://gh-proxy.com/" + primaryUrl,
+                "https://ghfast.top/" + primaryUrl
+        };
+
+        HTTP_EXECUTOR.execute(() -> {
+            File updateDir = new File(ctx.getCacheDir(), "updates");
+            if (!updateDir.exists()) updateDir.mkdirs();
+            File apkFile = new File(updateDir, "JoeFree-latest.apk");
+            if (apkFile.exists()) apkFile.delete();
+
+            Exception lastErr = null;
+            boolean success = false;
+
+            for (String candidateUrl : candidates) {
+                HttpURLConnection conn = null;
+                try {
+                    emitUpdateProgress(0, 0, 0, "connecting");
+                    String currentUrl = candidateUrl;
+                    int status = 0;
+                    for (int redir = 0; redir < 6; redir++) {
+                        URL u = new URL(currentUrl);
+                        conn = (HttpURLConnection) u.openConnection();
+                        conn.setRequestMethod("GET");
+                        conn.setConnectTimeout(12000);
+                        conn.setReadTimeout(25000);
+                        conn.setInstanceFollowRedirects(false);
+                        conn.setRequestProperty("User-Agent", "JoeFree-Updater/1.0");
+                        status = conn.getResponseCode();
+                        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                            String loc = conn.getHeaderField("Location");
+                            conn.disconnect();
+                            if (loc == null || loc.isEmpty()) break;
+                            currentUrl = new URL(u, loc).toString();
+                            continue;
+                        }
+                        break;
+                    }
+
+                    if (status < 200 || status >= 300 || conn == null) {
+                        throw new Exception("HTTP " + status);
+                    }
+
+                    long totalBytes = conn.getContentLengthLong();
+                    long downloaded = 0L;
+                    int lastPercent = -1;
+
+                    try (InputStream is = conn.getInputStream(); FileOutputStream fos = new FileOutputStream(apkFile)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            fos.write(buf, 0, n);
+                            downloaded += n;
+                            int pct = totalBytes > 0
+                                    ? (int) Math.min(99, (downloaded * 100L) / totalBytes)
+                                    : (int) Math.min(95, downloaded / 80000L);
+                            if (pct != lastPercent) {
+                                lastPercent = pct;
+                                emitUpdateProgress(pct, downloaded, totalBytes, "downloading");
+                            }
+                        }
+                        fos.flush();
+                    }
+
+                    if (apkFile.length() < 512 * 1024) {
+                        throw new Exception("Downloaded APK too small: " + apkFile.length());
+                    }
+
+                    emitUpdateProgress(100, apkFile.length(), apkFile.length(), "installing");
+                    success = true;
+                    break;
+                } catch (Exception e) {
+                    lastErr = e;
+                    if (apkFile.exists()) apkFile.delete();
+                } finally {
+                    if (conn != null) {
+                        try {
+                            conn.disconnect();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+
+            if (!success) {
+                emitUpdateProgress(0, 0, 0, "error");
+                call.reject("下载失败：" + (lastErr != null ? lastErr.getMessage() : "网络异常"));
+                return;
+            }
+
+            try {
+                Uri apkUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apkFile);
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (activity != null) {
+                    activity.runOnUiThread(() -> {
+                        try {
+                            activity.startActivity(installIntent);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                } else {
+                    ctx.startActivity(installIntent);
+                }
+                JSObject ret = new JSObject();
+                ret.put("startedInstall", true);
+                ret.put("fileSize", apkFile.length());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("调起安装器失败：" + e.getMessage());
+            }
+        });
+    }
+
+    private void emitUpdateProgress(int percent, long downloaded, long total, String stage) {
+        JSObject payload = new JSObject();
+        payload.put("percent", percent);
+        payload.put("downloaded", downloaded);
+        payload.put("total", total);
+        payload.put("stage", stage);
+        notifyListeners("updateProgress", payload, true);
+    }
+
+    @PluginMethod
     public void moveToBackground(PluginCall call) {
         Activity act = getActivity();
         if (act != null) {
@@ -114,9 +294,6 @@ public class CodaMediaPlugin extends Plugin {
         call.resolve();
     }
 
-    /**
-     * 原生 HTTP GET/POST（后台线程执行，100% 绕过 WebView CORS 限制，支持 Set-Cookie 与二进制流）
-     */
     @PluginMethod
     public void httpGet(PluginCall call) {
         executeNativeHttp(call);
@@ -146,7 +323,7 @@ public class CodaMediaPlugin extends Plugin {
                 int redirects = 0;
                 int status = 0;
 
-                while (redirects < 4) {
+                while (redirects < 5) {
                     URL u = new URL(currentUrl);
                     conn = (HttpURLConnection) u.openConnection();
                     conn.setRequestMethod(method);
@@ -196,7 +373,6 @@ public class CodaMediaPlugin extends Plugin {
                     break;
                 }
 
-                // 汇总所有 Set-Cookie（用于官方扫码登录后提取 MUSIC_U / qrsig 等凭证）
                 StringBuilder cookieBuilder = new StringBuilder();
                 Map<String, List<String>> respHeaders = conn.getHeaderFields();
                 if (respHeaders != null) {
@@ -254,9 +430,6 @@ public class CodaMediaPlugin extends Plugin {
         });
     }
 
-    /**
-     * 嵌入式官方网页登录弹窗 + 自动提取本机 Cookie 凭证（支持六大音乐平台真实登录）
-     */
     @PluginMethod
     public void openWebAuth(PluginCall call) {
         final String loginUrl = call.getString("url", "");
@@ -281,7 +454,6 @@ public class CodaMediaPlugin extends Plugin {
                 root.setOrientation(LinearLayout.VERTICAL);
                 root.setBackgroundColor(Color.parseColor("#0d0e13"));
 
-                // 顶部工具栏：取消 | 平台名 | 导入凭证
                 LinearLayout topBar = new LinearLayout(activity);
                 topBar.setOrientation(LinearLayout.HORIZONTAL);
                 topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -336,7 +508,6 @@ public class CodaMediaPlugin extends Plugin {
                         if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                             return false;
                         }
-                        // 允许拉起已安装的官方 App（如网易云/QQ/酷狗 App 快捷授权）
                         try {
                             Intent intent = new Intent(Intent.ACTION_VIEW, uri);
                             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -431,8 +602,15 @@ public class CodaMediaPlugin extends Plugin {
             lastArtist = call.getString("artist", "");
             lastAlbum = call.getString("album", "JoeFree Music");
             lastAudioUrl = call.getString("audioUrl", "");
+            Integer durObj = call.getInt("duration", 0);
+            if (durObj != null && durObj > 1000) {
+                lastDurationMs = durObj.longValue();
+            }
+            Integer posObj = call.getInt("positionMs", -1);
+            if (posObj != null && posObj >= 0) {
+                lastPositionMs = posObj.longValue();
+            }
             String artwork = call.getString("artwork", "");
-
             CodaPlaybackService.setPendingArtwork(artwork);
 
             if (serviceStarted || lastPlaying) {
@@ -449,6 +627,14 @@ public class CodaMediaPlugin extends Plugin {
         try {
             Context ctx = getContext();
             lastPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+            Integer posObj = call.getInt("positionMs", -1);
+            if (posObj != null && posObj >= 0) {
+                lastPositionMs = posObj.longValue();
+            }
+            Integer durObj = call.getInt("durationMs", -1);
+            if (durObj != null && durObj > 1000) {
+                lastDurationMs = durObj.longValue();
+            }
 
             if (lastPlaying) {
                 requestNotificationPermissionOnce();
@@ -573,6 +759,8 @@ public class CodaMediaPlugin extends Plugin {
             serviceIntent.putExtra("artist", lastArtist);
             serviceIntent.putExtra("album", lastAlbum);
             serviceIntent.putExtra("audioUrl", lastAudioUrl);
+            serviceIntent.putExtra("positionMs", lastPositionMs);
+            serviceIntent.putExtra("durationMs", lastDurationMs);
             serviceIntent.putExtra("isPlaying", lastPlaying);
             ContextCompat.startForegroundService(ctx, serviceIntent);
         } catch (Exception ignored) {

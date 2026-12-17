@@ -145,7 +145,12 @@ assert(html.includes('id="playlistDetailPage"'), 'Missing playlist detail page')
 assert(!html.includes('id="dynamicIslandCapsule"'), 'In-app floating Dynamic Island capsule must be removed');
 assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局系统悬浮岛权限'), 'Native Android global floating island permission button must be preserved');
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
-assert(html.includes('关于软件') && html.includes('V1.0.0'), 'Missing static About V1.0.0');
+assert(html.includes('关于软件') && html.includes('id="aboutUpdateDrawer"'), 'Missing About & GitHub Auto-Update drawer');
+assert(html.includes('floating-settings-btn') && html.includes('>JoeFree<'), 'Missing fixed top-right settings button or JoeFree brand title');
+assert(playbackSvc.includes('SimpleBasePlayer') && playbackSvc.includes('COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM') && playbackSvc.includes('setDurationUs'), 'Missing Media3 SimpleBasePlayer lock-screen/notification progress bar');
+assert(mediaPlugin.includes('public void downloadAndInstallApk(') && mediaPlugin.includes('public void getAppVersion('), 'Missing native APK auto-updater methods');
+assert(css.includes('.full-play-main-btn') && css.includes('background: transparent;'), 'Missing Apple Music transparent play/pause button');
+assert(css.includes('.floating-search-dock.mode-docked') && html.includes('id="floatingSearchDock"'), 'Missing thumb-zone centered/bottom search bar');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

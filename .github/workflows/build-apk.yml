@@ -63,10 +63,24 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Package JoeFree.apk
+      - name: Package JoeFree.apk & Static OTA version.json
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/JoeFree.apk
+          VER_CODE=$(grep -oP 'versionCode\s+\K\d+' android/app/build.gradle | head -n 1)
+          VER_NAME=$(grep -oP 'versionName\s+"\K[^"]+' android/app/build.gradle | head -n 1)
+          COMMIT_MSG=$(git log -1 --pretty=%s | sed 's/"/\\"/g')
+          cat > dist/version.json <<EOF
+          {
+            "versionCode": ${VER_CODE:-5},
+            "versionName": "${VER_NAME:-1.0.5}",
+            "buildNumber": ${{ github.run_number }},
+            "apkUrl": "https://github.com/lanhuanjin/Joe/releases/latest/download/JoeFree.apk",
+            "notes": "${COMMIT_MSG}",
+            "publishedAt": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+          cat dist/version.json
           ls -lh dist/JoeFree.apk
 
       - name: Clean up duplicate v1.0.6 release if present
@@ -81,8 +95,10 @@ jobs:
           tag_name: latest
           name: JoeFree 是一款免费音乐软件
           body: |
-            手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（无需解压，每次更新自动覆盖为最新版 · 构建 `#${{ github.run_number }}`）。
-          files: dist/JoeFree.apk
+            手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（支持在应用内「设置 → 关于软件」一键自动更新 · 构建 `#${{ github.run_number }}`）。
+          files: |
+            dist/JoeFree.apk
+            dist/version.json
           make_latest: true
 
       - name: Upload Actions Artifact Backup

@@ -158,11 +158,12 @@ const nativeBridge = {
         id: track.id,
         title: track.title,
         artist: track.artist,
-        album: track.album || 'Coda Music',
+        album: track.album || 'JoeFree Music',
         source: track.source || '聚合音源',
         audioUrl: track.audioUrl || '',
         artwork: artworkDataUrl || track.cover || '',
-        duration: Math.round((track.duration || 30) * 1000),
+        positionMs: Math.round((state.currentTime || 0) * 1000),
+        duration: Math.round((state.duration || track.duration || track.originDuration || 210) * 1000),
         tint: track.tint || '#c8321e'
       });
     } catch (_) {}
@@ -238,6 +239,39 @@ const nativeBridge = {
     if (!plugin || typeof plugin.moveToBackground !== 'function') return;
     try {
       await plugin.moveToBackground();
+    } catch (_) {}
+  },
+
+  async getAppVersion() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.getAppVersion !== 'function') {
+      return { versionName: '1.0.5', versionCode: 5, isWebPreview: true };
+    }
+    try {
+      const res = await plugin.getAppVersion();
+      return {
+        versionName: (res && res.versionName) || '1.0.5',
+        versionCode: Number((res && res.versionCode) || 5),
+        isWebPreview: false
+      };
+    } catch (_) {
+      return { versionName: '1.0.5', versionCode: 5, isWebPreview: false };
+    }
+  },
+
+  async downloadAndInstallApk(url) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.downloadAndInstallApk !== 'function') return null;
+    return await plugin.downloadAndInstallApk({ url: url });
+  },
+
+  bindUpdateProgress(cb) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.addListener !== 'function') return;
+    try {
+      plugin.addListener('updateProgress', (evt) => {
+        if (typeof cb === 'function') cb(evt || {});
+      });
     } catch (_) {}
   },
 
@@ -579,11 +613,11 @@ const state = {
   accountSyncedTrackCache: {},
 
   plugins: [
-    { id: 'gd-netease', provider: 'netease', name: '网易云全曲 320K', version: 'v2.6.0', enabled: true, url: 'https://music-api.gdstudio.xyz (华语 · 日音 · 全球完整版)' },
-    { id: 'gd-joox', provider: 'joox', name: 'JOOX 亚太全球 320K', version: 'v2.6.0', enabled: true, url: 'https://music-api.gdstudio.xyz (港台华语 · 日本 · 美国 · 韩流)' },
-    { id: 'vkeys-qq', provider: 'tencent', name: 'QQ音乐全华语曲库', version: 'v2.4.1', enabled: true, url: 'https://api.vkeys.cn/v2/music/tencent (全华语检索与同步歌词)' },
-    { id: 'gd-bilibili', provider: 'bilibili', name: 'B站音乐 / ACG / Live', version: 'v2.2.0', enabled: true, url: 'https://music-api.gdstudio.xyz (日本二次元 · Live 现场全曲)' },
-    { id: 'audius-global', provider: 'audius', name: 'Audius 美国全球源', version: 'v2.1.0', enabled: true, url: 'https://discoveryprovider.audius.co (欧美 · 电子 · 独立全曲)' }
+    { id: 'gd-netease', provider: 'netease', name: '网易云全曲 320K', desc: '全华语 · 日本 · 全球完整版与同步歌词', version: 'v2.6', enabled: true, url: 'https://music-api.gdstudio.xyz' },
+    { id: 'gd-joox', provider: 'joox', name: 'JOOX 亚太全球 320K', desc: '港台华语 · 日本 J-Pop · 美国 · 韩流', version: 'v2.6', enabled: true, url: 'https://music-api.gdstudio.xyz' },
+    { id: 'vkeys-qq', provider: 'tencent', name: 'QQ音乐全华语曲库', desc: '全华语正版曲库检索与精准 LRC 歌词', version: 'v2.4', enabled: true, url: 'https://api.vkeys.cn' },
+    { id: 'gd-bilibili', provider: 'bilibili', name: 'B站音乐 / ACG / Live', desc: '日本二次元 · 现场 Live 演出全曲', version: 'v2.2', enabled: true, url: 'https://music-api.gdstudio.xyz' },
+    { id: 'audius-global', provider: 'audius', name: 'Audius 美国全球源', desc: '美国 · 欧美流行与电子独立全曲流', version: 'v2.1', enabled: true, url: 'https://discoveryprovider.audius.co' }
   ],
 
   accounts: DEFAULT_ACCOUNTS.map((a) => Object.assign({}, a)),
@@ -836,28 +870,42 @@ function createTrackRowHTML(track, listType, idx) {
   const isCurrent = current && current.id === track.id;
   const durSec = track.isPreview ? (track.duration || 30) : (track.duration || track.originDuration || 210);
   const durLabel = formatTime(durSec);
-  const activeColor = isCurrent ? 'color: #f59e0b;' : '';
+  const activeColor = isCurrent ? 'color: #fa233b;' : '';
   const fallbackCover = buildFallbackCoverForProvider(track.provider || '', track.title);
+  const subParts = [track.artist || '未知歌手'];
+  if (track.album && !/单曲|电台/.test(track.album)) subParts.push(track.album);
+  else if (track.source) subParts.push(track.source);
 
   return (
-    '<div onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" ' +
-    'class="coda-card rounded-2xl p-2.5 flex items-center gap-3 cursor-pointer active:scale-[0.985] transition-transform">' +
-      '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'' + fallbackCover + '\'" alt="" class="w-11 h-11 rounded-xl object-cover shrink-0 bg-white/5" loading="lazy" />' +
+    '<div onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" class="am-track-row">' +
+      '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'' + fallbackCover + '\'" alt="" class="w-12 h-12 rounded-[10px] object-cover shrink-0 shadow-sm bg-white/5" loading="lazy" />' +
       '<div class="min-w-0 flex-1">' +
-        '<div class="text-[13.5px] font-semibold truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' +
-        '<div class="flex items-center gap-1.5 mt-0.5 min-w-0">' +
-          '<span class="text-[10px] px-1.5 py-0.5 rounded font-medium shrink-0" style="background: rgba(56, 189, 248, 0.14); color: #38bdf8;">' + escapeHTML(track.source || '聚合源') + '</span>' +
-          '<span class="text-[11.5px] truncate" style="color: var(--text-sub);">' + escapeHTML(track.artist) + (track.matchReason ? ' · ' + escapeHTML(track.matchReason) : '') + '</span>' +
-        '</div>' +
+        '<div class="text-[14.5px] font-semibold leading-snug truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' +
+        '<div class="text-[12px] truncate mt-0.5" style="color: var(--text-sub);">' + escapeHTML(subParts.join(' · ')) + '</div>' +
       '</div>' +
-      '<div class="flex items-center gap-2.5 shrink-0 pl-1">' +
+      '<div class="flex items-center gap-2 shrink-0 pl-1">' +
         '<span class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">' + durLabel + '</span>' +
         (isCurrent && state.isPlaying
           ? '<div class="flex items-end gap-[2px] h-3.5 playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>'
-          : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" style="color: var(--text-muted);"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>') +
+          : '') +
       '</div>' +
     '</div>'
   );
+}
+
+function syncSearchStageMode() {
+  const dock = document.getElementById('floatingSearchDock');
+  const filterBar = document.getElementById('searchPluginFilterBar');
+  const hasResults = state.searchResults.length > 0;
+  const shouldShowDock = state.activeTab === 1 && !state.activePlaylistDetail && !state.fullPlayerOpen && !state.subReaderOpen;
+  if (dock) {
+    dock.classList.toggle('active', shouldShowDock);
+    dock.classList.toggle('mode-empty', !hasResults);
+    dock.classList.toggle('mode-docked', hasResults);
+  }
+  if (filterBar) {
+    filterBar.classList.toggle('hidden', !hasResults);
+  }
 }
 
 function getLikedTracks() {
@@ -905,15 +953,15 @@ function renderAllLists() {
 
   const searchEl = document.getElementById('searchResultList');
   if (searchEl) {
+    syncSearchStageMode();
     const filtered = state.selectedPluginFilter === 'ALL'
       ? state.searchResults
       : state.searchResults.filter((t) => t.source === state.selectedPluginFilter);
     if (state.searchResults.length === 0) {
-      searchEl.innerHTML =
-        '<div class="py-10 text-center text-[12px]" style="color: var(--text-muted);">输入歌名或歌手名，优先检索原唱完整版曲库</div>';
+      searchEl.innerHTML = '';
     } else if (filtered.length === 0) {
       searchEl.innerHTML =
-        '<div class="py-8 text-center text-[12px]" style="color: var(--text-muted);">该插件通道暂无匹配项，可切换「全部音源」查看</div>';
+        '<div class="py-10 text-center text-[12px]" style="color: var(--text-muted);">该音源暂无匹配项，可切换「全部音源」查看</div>';
     } else {
       searchEl.innerHTML = filtered.map((t) => {
         const realIdx = state.searchResults.indexOf(t);
@@ -1265,16 +1313,13 @@ function renderAccountsAndPlugins() {
 
   if (plugBox) {
     plugBox.innerHTML = state.plugins.map((p, idx) =>
-      '<div class="p-3 rounded-2xl coda-card flex items-center justify-between gap-2">' +
-        '<div class="min-w-0">' +
-          '<div class="flex items-center gap-1.5">' +
-            '<span class="text-[13px] font-semibold truncate">' + escapeHTML(p.name) + '</span>' +
-            '<span class="text-[10px] px-1.5 py-0.5 rounded" style="background: var(--input-bg); color: var(--text-muted);">' + escapeHTML(p.version) + '</span>' +
-          '</div>' +
-          '<div class="text-[10.5px] truncate mt-0.5" style="color: var(--text-muted);">' + escapeHTML(p.url) + '</div>' +
+      '<div class="am-grouped-row">' +
+        '<div class="min-w-0 flex-1">' +
+          '<div class="text-[14px] font-semibold truncate">' + escapeHTML(p.name) + '</div>' +
+          '<div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">' + escapeHTML(p.desc || '自定义扩展音源') + '</div>' +
         '</div>' +
-        '<button type="button" onclick="togglePluginEnabled(' + idx + ')" aria-label="切换插件开关" class="w-10 rounded-full p-0.5 transition-colors shrink-0 flex items-center ' + (p.enabled ? 'bg-emerald-500 justify-end' : 'bg-white/15 justify-start') + '" style="height:22px;">' +
-          '<span class="w-4 h-4 rounded-full bg-white shadow"></span>' +
+        '<button type="button" onclick="togglePluginEnabled(' + idx + ')" aria-label="切换音源开关" class="w-11 rounded-full p-0.5 transition-colors shrink-0 flex items-center ' + (p.enabled ? 'bg-emerald-500 justify-end' : 'justify-start') + '" style="height:24px;' + (p.enabled ? '' : 'background: var(--input-bg); border: 1px solid var(--card-border);') + '">' +
+          '<span class="w-5 h-5 rounded-full bg-white shadow"></span>' +
         '</button>' +
       '</div>'
     ).join('');
@@ -2140,6 +2185,8 @@ audioEl.addEventListener('loadedmetadata', () => {
     document.getElementById('seekTotalTime').textContent = formatTime(state.duration);
     renderAllLists();
     updateMediaSessionPositionState(true);
+    // 拿到真实音频总时长后立刻推送给原生 Media3 SimpleBasePlayer，确保锁屏和通知中心显示完整进度条
+    nativeBridge.setPlaybackState(state.isPlaying, audioEl.currentTime || state.currentTime, state.duration);
   }
 });
 
@@ -2721,7 +2768,17 @@ function switchTab(idx, fromBack) {
   if (state.activePlaylistDetail) {
     closePlaylistDetail();
   }
-  if (idx === state.activeTab) return;
+  if (idx === state.activeTab) {
+    // 再次点击底栏「搜索」图标，自动聚焦单手搜索框并选中文字
+    if (idx === 1 && !fromBack) {
+      const inp = document.getElementById('globalSearchInput');
+      if (inp) {
+        inp.focus();
+        try { inp.select(); } catch (_) {}
+      }
+    }
+    return;
+  }
   const dirClass = idx > state.activeTab ? 'page-enter-right' : 'page-enter-left';
   state.activeTab = idx;
 
@@ -2753,6 +2810,7 @@ function switchTab(idx, fromBack) {
 
   const scrollArea = document.getElementById('mainScrollArea');
   if (scrollArea) scrollArea.scrollTop = 0;
+  syncSearchStageMode();
 }
 
 /* Android 10+ 物理返回键 / 边缘侧滑手势分层导航栈拦截（逐级返回，根首页二次确认才后台挂起） */
@@ -2913,11 +2971,6 @@ function updateVolumePopoverUI(animateIcon) {
       void icon.getBoundingClientRect();
       icon.classList.add('vol-icon-feedback');
     }
-  }
-
-  const sceneTag = document.getElementById('spotifySceneTag');
-  if (sceneTag) {
-    sceneTag.textContent = state.volumeTier === 20 ? '夜间助眠联动' : 'Spotify 算法';
   }
 }
 
@@ -4304,7 +4357,146 @@ function closeAllDrawers() {
   document.getElementById('pluginInstallDrawer').classList.remove('open');
   document.getElementById('accountLoginDrawer').classList.remove('open');
   document.getElementById('rightSettingsDrawer').classList.remove('open');
+  const aboutEl = document.getElementById('aboutUpdateDrawer');
+  if (aboutEl) aboutEl.classList.remove('open');
   document.getElementById('fullPlayerOverlay').classList.remove('recessed');
+}
+
+/* =========================================================================
+   GitHub Release 静态 Manifest (version.json) 自动检查更新 & 应用内一键覆盖升级
+   ========================================================================= */
+const GITHUB_VERSION_MANIFESTS = [
+  'https://github.com/lanhuanjin/Joe/releases/latest/download/version.json',
+  'https://gh-proxy.com/https://github.com/lanhuanjin/Joe/releases/latest/download/version.json',
+  'https://ghfast.top/https://github.com/lanhuanjin/Joe/releases/latest/download/version.json'
+];
+const GITHUB_DEFAULT_APK_URL = 'https://github.com/lanhuanjin/Joe/releases/latest/download/JoeFree.apk';
+
+let latestRemoteRelease = null;
+let autoUpdateDownloading = false;
+
+async function syncLocalVersionLabels() {
+  const info = await nativeBridge.getAppVersion();
+  const badge = document.getElementById('aboutVersionBadge');
+  const localTxt = document.getElementById('aboutLocalVerText');
+  if (badge) badge.textContent = 'V' + info.versionName;
+  if (localTxt) localTxt.textContent = '当前版本 V' + info.versionName + ' (Build ' + info.versionCode + ')';
+  return info;
+}
+
+function setUpdateStatusUI(badgeText, detailText, tone) {
+  const badge = document.getElementById('updateStatusBadge');
+  const detail = document.getElementById('updateDetailText');
+  if (detail && detailText != null) detail.textContent = detailText;
+  if (!badge) return;
+  badge.textContent = badgeText;
+  if (tone === 'ok') {
+    badge.style.background = 'rgba(16, 185, 129, 0.18)';
+    badge.style.color = '#34d399';
+  } else if (tone === 'new') {
+    badge.style.background = 'rgba(250, 35, 59, 0.18)';
+    badge.style.color = '#fb7185';
+  } else if (tone === 'err') {
+    badge.style.background = 'rgba(245, 158, 11, 0.18)';
+    badge.style.color = '#fbbf24';
+  } else {
+    badge.style.background = 'rgba(56, 189, 248, 0.15)';
+    badge.style.color = '#38bdf8';
+  }
+}
+
+function openAboutUpdateDrawer() {
+  closeAllDrawers();
+  openBackdrop();
+  const drawer = document.getElementById('aboutUpdateDrawer');
+  if (drawer) drawer.classList.add('open');
+  checkGithubUpdate(false);
+}
+
+async function checkGithubUpdate(manual) {
+  const local = await syncLocalVersionLabels();
+  const btn = document.getElementById('startAutoUpdateBtn');
+  setUpdateStatusUI('正在检查...', '正在从 GitHub Release 拉取最新版本号...', 'info');
+
+  let manifest = null;
+  for (let i = 0; i < GITHUB_VERSION_MANIFESTS.length; i++) {
+    const r = await smartFetchJson(GITHUB_VERSION_MANIFESTS[i] + '?t=' + Date.now(), 7500);
+    if (r.ok && r.data && (r.data.versionCode || r.data.versionName)) {
+      manifest = r.data;
+      break;
+    }
+  }
+
+  if (!manifest) {
+    latestRemoteRelease = { apkUrl: GITHUB_DEFAULT_APK_URL };
+    setUpdateStatusUI('检查受限', '无法读取版本清单，但你仍可直接点击「立即下载并更新」拉取 GitHub 最新 JoeFree.apk。', 'err');
+    if (btn) btn.textContent = '直接下载最新版';
+    return;
+  }
+
+  latestRemoteRelease = manifest;
+  const remoteCode = Number(manifest.versionCode || 0);
+  const remoteName = String(manifest.versionName || '1.0.5');
+  const buildTag = manifest.buildNumber ? (' · 构建 #' + manifest.buildNumber) : '';
+  const hasNewer = remoteCode > local.versionCode;
+
+  if (hasNewer) {
+    setUpdateStatusUI(
+      '发现新版 V' + remoteName,
+      '检测到新版本 V' + remoteName + buildTag + '，支持应用内一键下载并直接覆盖安装（无需卸载旧版，歌单与登录记录完整保留）。',
+      'new'
+    );
+    if (btn) btn.textContent = '立即更新 V' + remoteName;
+  } else {
+    setUpdateStatusUI(
+      '已是最新版 ✓',
+      '当前 V' + local.versionName + ' 已与 GitHub 云端（V' + remoteName + buildTag + '）同步。如需重装也可点击右侧按钮重新拉取。',
+      'ok'
+    );
+    if (btn) btn.textContent = '重新下载最新版';
+    if (manual) showMiniNotice('当前已是最新版本 V' + local.versionName);
+  }
+}
+
+async function startAutoDownloadUpdate() {
+  if (autoUpdateDownloading) return;
+  const apkUrl = (latestRemoteRelease && latestRemoteRelease.apkUrl) || GITHUB_DEFAULT_APK_URL;
+
+  if (!nativeBridge.isNativeAndroid()) {
+    showMiniNotice('正在浏览器打开 GitHub Releases 最新安装包...');
+    try { window.open('https://github.com/lanhuanjin/Joe/releases/latest', '_blank'); } catch (_) {}
+    return;
+  }
+
+  autoUpdateDownloading = true;
+  const btn = document.getElementById('startAutoUpdateBtn');
+  const progWrap = document.getElementById('updateProgressWrap');
+  const progFill = document.getElementById('updateProgressFill');
+  const progStage = document.getElementById('updateProgressStage');
+  const progPct = document.getElementById('updateProgressPct');
+
+  if (progWrap) progWrap.classList.remove('hidden');
+  if (progFill) progFill.style.width = '4%';
+  if (progStage) progStage.textContent = '正在连接下载源...';
+  if (progPct) progPct.textContent = '0%';
+  if (btn) btn.textContent = '下载中...';
+
+  try {
+    const res = await nativeBridge.downloadAndInstallApk(apkUrl);
+    if (res && res.needPermission) {
+      setUpdateStatusUI('需要安装权限', '请在系统设置中开启「允许 JoeFree 安装未知应用」，开启后返回再点一次即可自动更新。', 'err');
+      showMiniNotice('请先允许 JoeFree 安装应用更新');
+    } else if (res && res.startedInstall) {
+      setUpdateStatusUI('已唤起安装', '安装包已就绪，请在系统弹窗中点击「更新 / 安装」即可无缝升级。', 'ok');
+      showMiniNotice('已下载完成，正在调起安装...');
+    }
+  } catch (e) {
+    setUpdateStatusUI('下载失败', '下载受阻（' + (e && e.message ? e.message : '网络波动') + '），可稍后重试。', 'err');
+    showMiniNotice('自动下载失败，请稍后重试');
+  } finally {
+    autoUpdateDownloading = false;
+    if (btn) btn.textContent = '立即下载并更新';
+  }
 }
 
 function openQueueDrawer() {
@@ -4334,7 +4526,7 @@ function openSettingsDrawer(triggerBtn) {
   document.getElementById('rightSettingsDrawer').classList.add('open');
 }
 
-['queueDrawer', 'pluginInstallDrawer', 'accountLoginDrawer'].forEach((id) => {
+['queueDrawer', 'pluginInstallDrawer', 'accountLoginDrawer', 'aboutUpdateDrawer'].forEach((id) => {
   const sheet = document.getElementById(id);
   if (!sheet) return;
   let sy = 0;
@@ -4599,6 +4791,23 @@ function bootCodaApp() {
     }
   } catch (_) {}
   try { nativeBridge.bindNativeMediaEvents(); } catch (_) {}
+  try {
+    nativeBridge.bindUpdateProgress((evt) => {
+      const pct = Math.max(0, Math.min(100, Number(evt.percent || 0)));
+      const progFill = document.getElementById('updateProgressFill');
+      const progStage = document.getElementById('updateProgressStage');
+      const progPct = document.getElementById('updateProgressPct');
+      if (progFill) progFill.style.width = pct + '%';
+      if (progPct) progPct.textContent = pct + '%';
+      if (progStage) {
+        if (evt.stage === 'connecting') progStage.textContent = '正在连接下载节点...';
+        else if (evt.stage === 'downloading') progStage.textContent = '正在高速下载 JoeFree.apk...';
+        else if (evt.stage === 'installing') progStage.textContent = '下载完成，正在调起系统安装器...';
+        else if (evt.stage === 'error') progStage.textContent = '当前线路异常，请重试';
+      }
+    });
+  } catch (_) {}
+  try { syncLocalVersionLabels(); } catch (_) {}
   try { syncTrackMetaToUI(); } catch (_) {}
   requestAnimationFrame(masterRenderLoop);
 

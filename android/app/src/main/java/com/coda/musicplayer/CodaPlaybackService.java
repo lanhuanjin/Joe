@@ -13,28 +13,34 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.util.Base64;
 
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.core.app.NotificationCompat;
-import androidx.media3.common.AudioAttributes;
-import androidx.media3.common.C;
-import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
+import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
+import androidx.media3.common.SimpleBasePlayer;
 import androidx.media3.common.util.UnstableApi;
-import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 import androidx.media3.session.MediaStyleNotificationHelper;
 
+import com.google.common.util.concurrent.Futures;
+import com.google.common.util.concurrent.ListenableFuture;
+
+import java.util.Collections;
+
 /**
- * Android 10+ 前台媒体保活与 MediaSession 控播服务。
- * 重要：本服务仅负责 MediaSession / 锁屏通知栏 / 蓝牙切歌 / 拔耳机暂停与息屏保活，
- * 绝不向系统抢占 AudioFocus，防止与 WebView <audio> 发生焦点互杀导致声音响一下就断。
+ * Android 10+ 前台媒体保活与标准 Media3 SimpleBasePlayer 锁屏/通知中心控播服务。
+ * - 使用 SimpleBasePlayer 完整上报 durationUs、实时流动 positionMs 与 COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM，
+ *   让安卓锁屏与下拉通知中心完整显示音乐进度条并支持锁屏直接拖拽进度；
+ * - 绝不向系统抢占 AudioFocus，彻底避免与 WebView <audio> 发生焦点冲突导致无声。
  */
 @OptIn(markerClass = UnstableApi.class)
 public class CodaPlaybackService extends MediaSessionService {
@@ -44,7 +50,6 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_SYNC_ALL = "com.coda.musicplayer.ACTION_SYNC_ALL";
     public static final String ACTION_SYNC_TRACK = "com.coda.musicplayer.ACTION_SYNC_TRACK";
     public static final String ACTION_SYNC_STATE = "com.coda.musicplayer.ACTION_SYNC_STATE";
-    public static final String ACTION_SET_VOLUME = "com.coda.musicplayer.ACTION_SET_VOLUME";
     public static final String ACTION_CMD_PREV = "com.coda.musicplayer.CMD_PREV";
     public static final String ACTION_CMD_TOGGLE = "com.coda.musicplayer.CMD_TOGGLE";
     public static final String ACTION_CMD_NEXT = "com.coda.musicplayer.CMD_NEXT";
@@ -55,14 +60,19 @@ public class CodaPlaybackService extends MediaSessionService {
         pendingArtworkDataUrl = dataUrl;
     }
 
-    private ExoPlayer exoPlayer;
+    private JoeFreeMediaPlayer bridgePlayer;
     private MediaSession mediaSession;
     private PowerManager.WakeLock wakeLock;
 
+    private String currentTrackId = "joefree-track";
     private String currentTitle = "Black";
     private String currentArtist = "G-DRAGON/JENNIE";
     private String currentAlbum = "JoeFree Music";
     private boolean currentIsPlaying = false;
+    private long currentDurationMs = 204000L;
+    private long basePositionMs = 0L;
+    private long basePositionElapsedRealtimeMs = 0L;
+    private byte[] currentArtworkBytes = null;
     private Bitmap currentArtworkBitmap = null;
     private boolean isInForeground = false;
 
@@ -70,18 +80,122 @@ public class CodaPlaybackService extends MediaSessionService {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                snapshotCurrentPosition();
                 currentIsPlaying = false;
                 updateWakeLock(false);
                 CodaMediaPlugin.dispatchMediaAction("pause", -1);
+                notifySessionStateChanged();
                 refreshForegroundNotification();
             }
         }
     };
 
+    private long computeLivePositionMs() {
+        long pos = basePositionMs;
+        if (currentIsPlaying && basePositionElapsedRealtimeMs > 0L) {
+            long delta = Math.max(0L, SystemClock.elapsedRealtime() - basePositionElapsedRealtimeMs);
+            pos = basePositionMs + delta;
+        }
+        if (currentDurationMs > 0L) {
+            pos = Math.min(pos, currentDurationMs);
+        }
+        return Math.max(0L, pos);
+    }
+
+    private void snapshotCurrentPosition() {
+        basePositionMs = computeLivePositionMs();
+        basePositionElapsedRealtimeMs = SystemClock.elapsedRealtime();
+    }
+
+    private final class JoeFreeMediaPlayer extends SimpleBasePlayer {
+        JoeFreeMediaPlayer(Looper looper) {
+            super(looper);
+        }
+
+        void pushStateUpdate() {
+            invalidateState();
+        }
+
+        @Override
+        protected State getState() {
+            Player.Commands commands = new Player.Commands.Builder()
+                    .addAll(
+                            Player.COMMAND_PLAY_PAUSE,
+                            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+                            Player.COMMAND_SEEK_TO_NEXT,
+                            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+                            Player.COMMAND_SEEK_TO_PREVIOUS,
+                            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+                            Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+                            Player.COMMAND_GET_METADATA,
+                            Player.COMMAND_GET_TIMELINE
+                    )
+                    .build();
+
+            MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                    .setTitle(currentTitle)
+                    .setArtist(currentArtist)
+                    .setAlbumTitle(currentAlbum);
+            if (currentArtworkBytes != null && currentArtworkBytes.length > 0) {
+                metaBuilder.setArtworkData(currentArtworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+            }
+            MediaMetadata metadata = metaBuilder.build();
+
+            MediaItem mediaItem = new MediaItem.Builder()
+                    .setMediaId(currentTrackId)
+                    .setMediaMetadata(metadata)
+                    .build();
+
+            long safeDurationUs = Math.max(1000L, currentDurationMs) * 1000L;
+            MediaItemData itemData = new MediaItemData.Builder(currentTrackId)
+                    .setMediaItem(mediaItem)
+                    .setMediaMetadata(metadata)
+                    .setDurationUs(safeDurationUs)
+                    .setIsSeekable(true)
+                    .build();
+
+            return new State.Builder()
+                    .setAvailableCommands(commands)
+                    .setPlayWhenReady(currentIsPlaying, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                    .setPlaybackState(Player.STATE_READY)
+                    .setPlaybackParameters(PlaybackParameters.DEFAULT)
+                    .setPlaylist(Collections.singletonList(itemData))
+                    .setPlaylistMetadata(metadata)
+                    .setCurrentMediaItemIndex(0)
+                    .setContentPositionMs(() -> computeLivePositionMs())
+                    .build();
+        }
+
+        @Override
+        protected ListenableFuture<?> handleSetPlayWhenReady(boolean playWhenReady) {
+            snapshotCurrentPosition();
+            currentIsPlaying = playWhenReady;
+            updateWakeLock(playWhenReady);
+            CodaMediaPlugin.dispatchMediaAction(playWhenReady ? "play" : "pause", -1);
+            refreshForegroundNotification();
+            return Futures.immediateVoidFuture();
+        }
+
+        @Override
+        protected ListenableFuture<?> handleSeek(int mediaItemIndex, long positionMs, int seekCommand) {
+            if (seekCommand == Player.COMMAND_SEEK_TO_NEXT || seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) {
+                CodaMediaPlugin.dispatchMediaAction("next", -1);
+            } else if (seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS || seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM) {
+                CodaMediaPlugin.dispatchMediaAction("prev", -1);
+            } else if (positionMs >= 0L) {
+                basePositionMs = currentDurationMs > 0L ? Math.min(positionMs, currentDurationMs) : positionMs;
+                basePositionElapsedRealtimeMs = SystemClock.elapsedRealtime();
+                CodaMediaPlugin.dispatchMediaAction("seek", basePositionMs);
+            }
+            return Futures.immediateVoidFuture();
+        }
+    }
+
     @Override
     public void onCreate() {
         super.onCreate();
         createNotificationChannel();
+        basePositionElapsedRealtimeMs = SystemClock.elapsedRealtime();
 
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -92,59 +206,7 @@ public class CodaPlaybackService extends MediaSessionService {
         } catch (Exception ignored) {
         }
 
-        // 关键修复：handleAudioFocus 必须设为 false，避免抢占 WebView <audio> 的音频焦点导致瞬间静音
-        AudioAttributes audioAttributes = new AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .build();
-
-        exoPlayer = new ExoPlayer.Builder(this)
-                .setAudioAttributes(audioAttributes, false)
-                .setHandleAudioBecomingNoisy(false)
-                .build();
-
-        ForwardingPlayer bridgePlayer = new ForwardingPlayer(exoPlayer) {
-            @Override
-            public void play() {
-                currentIsPlaying = true;
-                updateWakeLock(true);
-                CodaMediaPlugin.dispatchMediaAction("play", -1);
-                refreshForegroundNotification();
-            }
-
-            @Override
-            public void pause() {
-                currentIsPlaying = false;
-                updateWakeLock(false);
-                CodaMediaPlugin.dispatchMediaAction("pause", -1);
-                refreshForegroundNotification();
-            }
-
-            @Override
-            public void seekToNext() {
-                CodaMediaPlugin.dispatchMediaAction("next", -1);
-            }
-
-            @Override
-            public void seekToPrevious() {
-                CodaMediaPlugin.dispatchMediaAction("prev", -1);
-            }
-
-            @Override
-            public void seekTo(long positionMs) {
-                CodaMediaPlugin.dispatchMediaAction("seek", positionMs);
-            }
-
-            @Override
-            public boolean isPlaying() {
-                return currentIsPlaying;
-            }
-
-            @Override
-            public int getPlaybackState() {
-                return Player.STATE_READY;
-            }
-        };
+        bridgePlayer = new JoeFreeMediaPlayer(Looper.getMainLooper());
 
         Intent openAppIntent = new Intent(this, MainActivity.class);
         openAppIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -188,24 +250,52 @@ public class CodaPlaybackService extends MediaSessionService {
         if (intent != null && intent.getAction() != null) {
             String action = intent.getAction();
             if (ACTION_SYNC_ALL.equals(action) || ACTION_SYNC_TRACK.equals(action)) {
+                currentTrackId = safeStr(intent.getStringExtra("id"), currentTrackId);
                 currentTitle = safeStr(intent.getStringExtra("title"), currentTitle);
                 currentArtist = safeStr(intent.getStringExtra("artist"), currentArtist);
                 currentAlbum = safeStr(intent.getStringExtra("album"), "JoeFree Music");
+
+                long incomingDur = intent.getLongExtra("durationMs", -1L);
+                if (incomingDur > 1000L) {
+                    currentDurationMs = incomingDur;
+                }
+                long incomingPos = intent.getLongExtra("positionMs", -1L);
+                if (incomingPos >= 0L) {
+                    basePositionMs = incomingPos;
+                    basePositionElapsedRealtimeMs = SystemClock.elapsedRealtime();
+                }
                 if (intent.hasExtra("isPlaying")) {
                     currentIsPlaying = intent.getBooleanExtra("isPlaying", currentIsPlaying);
                     updateWakeLock(currentIsPlaying);
                 }
+
                 String artworkData = pendingArtworkDataUrl;
-                String trackId = safeStr(intent.getStringExtra("id"), "joefree-track");
-                Bitmap decoded = decodeDataUrlBitmap(artworkData);
-                if (decoded != null) {
-                    currentArtworkBitmap = decoded;
+                byte[] decodedBytes = decodeDataUrlBytes(artworkData);
+                if (decodedBytes != null && decodedBytes.length > 0) {
+                    currentArtworkBytes = decodedBytes;
+                    try {
+                        Bitmap bmp = BitmapFactory.decodeByteArray(decodedBytes, 0, decodedBytes.length);
+                        if (bmp != null) currentArtworkBitmap = bmp;
+                    } catch (Exception ignored) {
+                    }
                 }
-                updateSessionMetadata(trackId, currentTitle, currentArtist, currentAlbum, artworkData);
+                notifySessionStateChanged();
                 refreshForegroundNotification();
             } else if (ACTION_SYNC_STATE.equals(action)) {
+                long incomingDur = intent.getLongExtra("durationMs", -1L);
+                if (incomingDur > 1000L) {
+                    currentDurationMs = incomingDur;
+                }
+                long incomingPos = intent.getLongExtra("positionMs", -1L);
+                if (incomingPos >= 0L) {
+                    basePositionMs = incomingPos;
+                    basePositionElapsedRealtimeMs = SystemClock.elapsedRealtime();
+                } else {
+                    snapshotCurrentPosition();
+                }
                 currentIsPlaying = intent.getBooleanExtra("isPlaying", false);
                 updateWakeLock(currentIsPlaying);
+                notifySessionStateChanged();
                 refreshForegroundNotification();
             } else if (ACTION_CMD_PREV.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("prev", -1);
@@ -218,26 +308,12 @@ public class CodaPlaybackService extends MediaSessionService {
         return START_NOT_STICKY;
     }
 
-    private void updateSessionMetadata(String id, String title, String artist, String album,
-                                       @Nullable String artworkDataUrl) {
-        if (exoPlayer == null) return;
-        try {
-            MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
-                    .setTitle(title)
-                    .setArtist(artist)
-                    .setAlbumTitle(album);
-
-            byte[] artworkBytes = decodeDataUrlBytes(artworkDataUrl);
-            if (artworkBytes != null && artworkBytes.length > 0) {
-                metaBuilder.setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER);
+    private void notifySessionStateChanged() {
+        if (bridgePlayer != null) {
+            try {
+                bridgePlayer.pushStateUpdate();
+            } catch (Exception ignored) {
             }
-
-            MediaItem item = new MediaItem.Builder()
-                    .setMediaId(id)
-                    .setMediaMetadata(metaBuilder.build())
-                    .build();
-            exoPlayer.setMediaItem(item);
-        } catch (Exception ignored) {
         }
     }
 
@@ -346,7 +422,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 "JoeFree 后台音乐播放",
                 NotificationManager.IMPORTANCE_LOW
         );
-        channel.setDescription("提供锁屏控播、通知栏切歌与息屏后台保活");
+        channel.setDescription("提供锁屏进度条、通知中心控播与息屏后台保活");
         channel.setShowBadge(false);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -363,17 +439,6 @@ public class CodaPlaybackService extends MediaSessionService {
         if (commaIdx < 0) return null;
         try {
             return Base64.decode(dataUrl.substring(commaIdx + 1), Base64.DEFAULT);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    @Nullable
-    private Bitmap decodeDataUrlBitmap(@Nullable String dataUrl) {
-        byte[] bytes = decodeDataUrlBytes(dataUrl);
-        if (bytes == null || bytes.length == 0) return null;
-        try {
-            return BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
         } catch (Exception ignored) {
             return null;
         }
@@ -404,13 +469,7 @@ public class CodaPlaybackService extends MediaSessionService {
             }
             mediaSession = null;
         }
-        if (exoPlayer != null) {
-            try {
-                exoPlayer.release();
-            } catch (Exception ignored) {
-            }
-            exoPlayer = null;
-        }
+        bridgePlayer = null;
         super.onDestroy();
     }
 }
