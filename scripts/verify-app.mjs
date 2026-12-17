@@ -166,7 +166,11 @@ assert(mediaPlugin.includes('public void pickAndInstallLocalApk(') && mediaPlugi
 assert(manifest.includes('android.permission.VIBRATE'), 'Missing VIBRATE permission for Android haptics');
 assert(html.includes('id="wallpaperStudioDrawer"') && html.includes('id="plDetailSearchInput"') && html.includes('startLocalApkUpdate()') && html.includes('openGithubFeedback()'), 'Missing wallpaper studio, in-playlist search, local APK update, or GitHub feedback button');
 assert(srcJs.includes('设计这款软件主页是开发者本人的平时操作和使用习惯。参考设计有Apple Music的方案。') && srcJs.includes('lastQueue:') && srcJs.includes('makeAppleSystemCover') && srcJs.includes('fetchQqPlaylistById'), 'Missing updated dev notes, last-played persistence, Apple system covers, or QQ playlist importer');
-assert(css.includes('touch-action: pan-y;') && css.includes('transform: translate3d(0, 100%, 0);'), 'Missing capsule pan-y horizontal swipe fix or smooth GPU full-player transition');
+assert(css.includes('touch-action: pan-y;') && css.includes('.floating-settings-btn.hidden-overlay') && css.includes('.lyric-sweep-active'), 'Missing capsule swipe fix, floating gear auto-hide, or karaoke lyric sweep');
+assert(manifest.includes('<queries>') && manifest.includes('com.kugou.android.lite') && manifest.includes('android.media.browse.MediaBrowserService'), 'Missing Android 11+ <queries> package visibility or MediaBrowserService declaration');
+assert(playbackSvc.includes('extends MediaBrowserServiceCompat') && playbackSvc.includes('setSessionToken('), 'CodaPlaybackService must extend MediaBrowserServiceCompat for vivo OriginOS Origin Island & lock-screen progress');
+assert(srcJs.includes('runSmoothGpuVinylFlight') && srcJs.includes('openCurrentArtistPage') && srcJs.includes('updateLyricSweepProgress') && srcJs.includes('https://m.kugou.com/'), 'Missing smooth GPU vinyl flight, artist discography page, karaoke lyric sweep, or valid Kugou mobile URL');
+assert(!html.includes('免 VPN'), 'Local APK update label must not contain 免 VPN');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

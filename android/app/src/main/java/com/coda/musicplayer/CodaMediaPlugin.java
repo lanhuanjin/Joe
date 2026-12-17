@@ -651,7 +651,7 @@ public class CodaMediaPlugin extends Plugin {
 
         boolean launched = false;
         PackageManager pm = ctx.getPackageManager();
-        String[] pkgs = new String[]{packageName, fallbackPkg};
+        String[] pkgs = new String[]{packageName, fallbackPkg, "com.kugou.viper".equals(packageName) ? "com.kugou.android.lite" : ""};
         for (String pkg : pkgs) {
             if (pkg == null || pkg.isEmpty()) continue;
             try {

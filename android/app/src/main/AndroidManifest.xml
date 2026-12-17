@@ -11,8 +11,20 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 可选：系统级全局悬浮灵动岛权限 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- 应用内自动检查并一键安装 GitHub 最新版本 APK 权限 -->
+    <!-- 应用内自动更新与本地 APK 覆盖安装权限 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Android 11+ 包可见性声明：允许精准识别并直接拉起用户手机上已安装的音乐 App -->
+    <queries>
+        <package android:name="com.kugou.android.lite" />
+        <package android:name="com.kugou.android" />
+        <package android:name="com.kugou.viper" />
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.tencent.qqmusic" />
+        <package android:name="com.tencent.mobileqq" />
+        <package android:name="com.luna.music" />
+        <package android:name="com.spotify.music" />
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -39,13 +51,18 @@
 
         </activity>
 
-        <!-- Android 原生 MediaSession 前台后台播放服务（支持锁屏进度条、通知中心媒体卡片、蓝牙切歌、拔耳机暂停） -->
+        <!-- 标准 MediaBrowserServiceCompat 前台音乐服务：完整适配 vivo 原子岛 / 小米澎湃 / 锁屏实时进度条 / 蓝牙切歌 -->
         <service
             android:name=".CodaPlaybackService"
-            android:exported="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </service>
 
-        <!-- 可选：全机型安卓全局悬浮灵动岛窗口服务 -->
+        <!-- 可选：安卓全局悬浮岛窗口服务 -->
         <service
             android:name=".FloatingIslandOverlayService"
             android:exported="false" />

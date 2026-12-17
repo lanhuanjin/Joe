@@ -196,6 +196,12 @@ html, body {
 .floating-settings-btn:active {
   transform: scale(0.88);
 }
+/* 进入歌单详情页 / 全屏播放页 / 二级阅读页时自动柔顺隐退，绝不遮挡右上角歌单搜索按钮 */
+.floating-settings-btn.hidden-overlay {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.82);
+}
 
 /* Apple Music 极简无框分隔线歌曲列表 & iOS Inset Grouped 分组容器 */
 .am-track-list {
@@ -968,7 +974,7 @@ html, body {
 }
 
 /* =========================================================================
-   全屏播放页：纯 GPU 单通道合成层 120Hz 丝滑底部上推（0 同步回流、0 掉帧）
+   全屏播放页：黑胶圆盘飞入中央 + 四周液态扩散展开（120Hz 纯 GPU 双层合成，0 掉帧）
    ========================================================================= */
 .full-player-overlay {
   position: absolute;
@@ -989,21 +995,22 @@ html, body {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate3d(0, 100%, 0);
+  transform: translate3d(0, 26px, 0) scale(0.92);
+  transform-origin: 50% 90%;
   will-change: transform, opacity;
   transition:
-    transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
-    opacity 0.24s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
     visibility 0s linear 0.36s;
 }
 .full-player-overlay.open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0) scale(1);
   transition:
     transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.22s ease,
+    opacity 0.26s ease,
     visibility 0s linear 0s;
 }
 .full-player-overlay.open.recessed {
@@ -1145,13 +1152,47 @@ html, body {
   display: inline;
   cursor: pointer;
 }
+/* 卡拉OK 实时逐句时间插值扫色高亮（歌手唱到哪一拍从左到右实时点亮，跟唱节奏一眼清晰） */
+@keyframes lyricLineGlideIn {
+  from { opacity: 0.25; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.lyric-line-shift {
+  animation: lyricLineGlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.lyric-sweep-active {
+  --lyric-pct: 0%;
+  background-image: linear-gradient(
+    90deg,
+    var(--text-main) 0%,
+    var(--text-main) var(--lyric-pct),
+    var(--text-muted) calc(var(--lyric-pct) + 5%),
+    var(--text-muted) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent;
+}
 .lyric-line.active {
-  color: var(--text-main);
   font-weight: 700;
   font-size: 18px;
   transform: scale(1.03);
   filter: blur(0px);
   opacity: 1;
+}
+.lyric-line.active .lyric-line-text {
+  background-image: linear-gradient(
+    90deg,
+    var(--text-main) 0%,
+    var(--text-main) var(--lyric-pct, 100%),
+    var(--text-muted) calc(var(--lyric-pct, 100%) + 6%),
+    var(--text-muted) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 .lyric-line.near {
   color: var(--text-sub);

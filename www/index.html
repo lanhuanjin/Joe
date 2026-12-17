@@ -146,8 +146,8 @@
           <div id="searchEmptyWrap" class="pt-6 space-y-5">
             <div id="searchHistorySection" class="hidden space-y-2.5">
               <div class="flex items-center justify-between px-0.5">
-                <span class="text-[13px] font-semibold" style="color: var(--text-sub);">最近搜索</span>
-                <button type="button" onclick="clearSearchHistory()" class="text-[12px] active:opacity-70" style="color: var(--text-muted);">清空</button>
+                <span class="text-[13.5px] font-semibold" style="color: var(--text-sub);">最近搜索</span>
+                <button type="button" onclick="clearSearchHistory()" class="text-[12.5px] active:opacity-70" style="color: var(--text-muted);">清空</button>
               </div>
               <div id="searchHistoryTags" class="flex flex-wrap gap-2"></div>
             </div>
@@ -652,9 +652,16 @@
         <div id="fullStageArea" class="full-stage-area" onclick="handleStageTap(event)">
           <!-- 歌词模式顶部紧凑曲目栏 -->
           <div class="lyrics-compact-header" onclick="event.stopPropagation()">
-            <div class="min-w-0 flex-1" onclick="toggleLyricsMode()">
-              <h3 id="compactTitleText" class="text-[15px] font-bold truncate">Black</h3>
-              <p id="compactArtistText" class="text-[12px] truncate" style="color: var(--text-sub);">G-DRAGON/JENNIE</p>
+            <div class="min-w-0 flex-1">
+              <h3 id="compactTitleText" onclick="toggleLyricsMode()" class="text-[15px] font-bold truncate cursor-pointer">Black</h3>
+              <button
+                type="button"
+                onclick="openCurrentArtistPage()"
+                class="text-left max-w-full inline-flex items-center gap-0.5 active:opacity-70"
+              >
+                <span id="compactArtistText" class="text-[12px] truncate" style="color: var(--text-sub);">G-DRAGON/JENNIE</span>
+                <span class="text-[11px]" style="color: var(--text-muted);">›</span>
+              </button>
             </div>
             <button
               type="button"
@@ -682,7 +689,14 @@
             <div class="flex items-center justify-between gap-3">
               <div class="min-w-0 flex-1">
                 <h2 id="fullTitleText" class="text-[21px] font-bold tracking-tight truncate">Black</h2>
-                <p id="fullArtistText" class="text-[13px] mt-0.5 truncate" style="color: var(--text-sub);">G-DRAGON/JENNIE · Coup d'Etat</p>
+                <button
+                  type="button"
+                  onclick="event.stopPropagation(); openCurrentArtistPage()"
+                  class="mt-0.5 max-w-full inline-flex items-center gap-1 active:opacity-70 transition-opacity"
+                >
+                  <span id="fullArtistText" class="text-[13.5px] font-medium truncate" style="color: var(--text-sub);">G-DRAGON/JENNIE · Coup d'Etat</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" class="shrink-0" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
               </div>
               <button
                 type="button"
@@ -696,8 +710,8 @@
               </button>
             </div>
             <div class="mt-4 space-y-1.5 min-h-[54px] cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
-              <p id="vinylSingleLyricLine" class="text-[16px] font-semibold leading-snug line-clamp-1" style="color: var(--text-main);"></p>
-              <p id="vinylNextLyricLine" class="text-[13.5px] font-normal leading-snug line-clamp-1" style="color: var(--text-muted);"></p>
+              <p id="vinylSingleLyricLine" class="lyric-sweep-active text-[16px] font-semibold leading-snug line-clamp-1"></p>
+              <p id="vinylNextLyricLine" class="text-[13.5px] font-normal leading-snug line-clamp-1 transition-opacity duration-300" style="color: var(--text-muted);"></p>
             </div>
           </div>
 
@@ -1271,7 +1285,7 @@
         >
           <span class="text-[12.5px] font-semibold">关于软件 · 检查更新</span>
           <div class="flex items-center gap-1">
-            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.10</span>
+            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.11</span>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted);">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
@@ -1466,7 +1480,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.10</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.11</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
@@ -1513,15 +1527,15 @@
           </button>
         </div>
 
-        <!-- 免 VPN 离线本地安装包更新：直接选取手机里收到的 JoeFree.apk 一键覆盖升级，歌单与收藏 0 丢失 -->
+        <!-- 本地安装包更新：直接选取手机本地 JoeFree.apk 一键覆盖升级，歌单与收藏 0 丢失 -->
         <button
           type="button"
           onclick="startLocalApkUpdate()"
           class="w-full py-2.5 px-3.5 rounded-xl coda-card flex items-center justify-between text-left active:scale-[0.98] transition-transform"
         >
           <div class="min-w-0">
-            <div class="text-[12.5px] font-semibold">本地安装包更新（免 VPN）</div>
-            <div class="text-[10.5px] mt-0.5" style="color: var(--text-muted);">选择手机里收到的 JoeFree.apk 直接覆盖升级，收藏不丢失</div>
+            <div class="text-[12.5px] font-semibold">本地安装包更新</div>
+            <div class="text-[10.5px] mt-0.5" style="color: var(--text-muted);">选择手机本地的 JoeFree.apk 直接覆盖升级，收藏不丢失</div>
           </div>
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 ml-2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
         </button>

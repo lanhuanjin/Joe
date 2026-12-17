@@ -245,17 +245,17 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.10', versionCode: 10, isWebPreview: true };
+      return { versionName: '1.0.11', versionCode: 11, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.10',
-        versionCode: Number((res && res.versionCode) || 10),
+        versionName: (res && res.versionName) || '1.0.11',
+        versionCode: Number((res && res.versionCode) || 11),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.10', versionCode: 10, isWebPreview: false };
+      return { versionName: '1.0.11', versionCode: 11, isWebPreview: false };
     }
   },
 
@@ -1840,6 +1840,8 @@ async function openPlaylistDetail(playlistId) {
 
   refreshActivePlaylistDetailRows();
   document.getElementById('playlistDetailPage').classList.add('open');
+  syncFloatingGearVisibility();
+  syncSearchStageMode();
 }
 
 function extractPlaylistCoverTint(imgUrl, fallbackTint) {
@@ -1914,9 +1916,91 @@ function refreshActivePlaylistDetailRows() {
   box.innerHTML = displayEntries.map((entry) => createTrackRowHTML(entry.t, 'playlist', entry.idx)).join('');
 }
 
+function syncFloatingGearVisibility() {
+  const gear = document.getElementById('mineSettingsGearBtn');
+  if (!gear) return;
+  const shouldHide = !!(state.activePlaylistDetail || state.fullPlayerOpen || state.subReaderOpen);
+  gear.classList.toggle('hidden-overlay', shouldHide);
+}
+
+/* 播放页点击歌手名字 -> 打开 Apple Music 风格「该歌手全部歌曲」专题页 */
+const artistTracksCache = {};
+
+async function openCurrentArtistPage() {
+  const track = state.queue[state.currentIndex];
+  if (!track || !track.artist) return;
+  const primaryArtist = String(track.artist).split(/[\/,&、]/)[0].trim();
+  if (!primaryArtist || primaryArtist === '未知歌手' || primaryArtist === '本地无损音频') {
+    showMiniNotice('暂无该歌手的在线曲库信息');
+    return;
+  }
+
+  nativeBridge.haptic('click');
+  if (state.fullPlayerOpen) {
+    closeFullPlayer();
+  }
+
+  const cacheKey = normalizeMusicText(primaryArtist);
+  const cached = artistTracksCache[cacheKey];
+  const detail = {
+    id: 'artist-' + cacheKey,
+    title: primaryArtist,
+    desc: primaryArtist + ' · 全部热门原唱与专辑单曲',
+    badge: '歌手主页',
+    cover: (!isPlaceholderCover(track.cover) ? track.cover : DEFAULT_TRACKS[0].cover),
+    tint: track.tint || '#fa233b',
+    secondary: track.secondary || '#241219',
+    loading: !(cached && cached.length >= 4),
+    tracks: (cached && cached.length >= 4) ? cached : []
+  };
+
+  plDetailSearchKeyword = '';
+  const sw = document.getElementById('plDetailSearchWrap');
+  const si = document.getElementById('plDetailSearchInput');
+  if (sw) sw.classList.add('hidden');
+  if (si) si.value = '';
+
+  state.activePlaylistDetail = detail;
+  document.documentElement.style.setProperty('--pl-tint', detail.tint);
+  document.documentElement.style.setProperty('--pl-secondary', detail.secondary);
+  extractPlaylistCoverTint(detail.cover, detail.tint);
+
+  document.getElementById('plDetailTopTitle').textContent = primaryArtist;
+  document.getElementById('plDetailCover').src = detail.cover;
+  document.getElementById('plDetailBadge').textContent = '歌手主页';
+  document.getElementById('plDetailTitle').textContent = primaryArtist;
+  document.getElementById('plDetailDesc').textContent = detail.desc;
+
+  refreshActivePlaylistDetailRows();
+  document.getElementById('playlistDetailPage').classList.add('open');
+  syncFloatingGearVisibility();
+  syncSearchStageMode();
+
+  if (!cached || cached.length < 4) {
+    const fetched = await fetchMultiSourceTracks(primaryArtist, 32, '', 'all');
+    const artistNorm = normalizeMusicText(primaryArtist);
+    // 严格筛选属于该歌手本人的原唱作品（排除无关同名翻唱/AI）
+    const pureArtistTracks = fetched.filter((t) =>
+      !isLikelyAiOrCover(t) && normalizeMusicText(t.artist || '').includes(artistNorm)
+    );
+    const finalList = pureArtistTracks.length >= 4 ? pureArtistTracks : fetched.filter((t) => !isLikelyAiOrCover(t));
+    if (finalList.length) {
+      artistTracksCache[cacheKey] = finalList;
+      syncLikedFlagsAcrossLists();
+    }
+    if (state.activePlaylistDetail && state.activePlaylistDetail.id === detail.id) {
+      state.activePlaylistDetail.loading = false;
+      state.activePlaylistDetail.tracks = artistTracksCache[cacheKey] || [];
+      refreshActivePlaylistDetailRows();
+    }
+  }
+}
+
 function closePlaylistDetail() {
   document.getElementById('playlistDetailPage').classList.remove('open');
   state.activePlaylistDetail = null;
+  syncFloatingGearVisibility();
+  syncSearchStageMode();
 }
 
 function playActivePlaylist(shuffleMode) {
@@ -2691,6 +2775,12 @@ function updateActiveLyricHighlight(instant) {
   const nextLine = document.getElementById('vinylNextLyricLine');
   if (singleLine && track.lyrics[newIdx]) {
     singleLine.textContent = track.lyrics[newIdx].text;
+    singleLine.style.setProperty('--lyric-pct', '0%');
+    if (!instant) {
+      singleLine.classList.remove('lyric-line-shift');
+      void singleLine.offsetWidth;
+      singleLine.classList.add('lyric-line-shift');
+    }
   }
   if (nextLine) {
     nextLine.textContent = track.lyrics[newIdx + 1] ? track.lyrics[newIdx + 1].text : '';
@@ -2704,6 +2794,10 @@ function updateActiveLyricHighlight(instant) {
     node.classList.toggle('active', idx === newIdx);
     node.classList.toggle('near', dist === 1);
     node.classList.toggle('far', dist >= 2);
+    if (idx !== newIdx) {
+      const sp = node.querySelector('.lyric-line-text');
+      if (sp) sp.style.removeProperty('--lyric-pct');
+    }
   });
 
   const activeNode = nodes[newIdx];
@@ -2714,11 +2808,36 @@ function updateActiveLyricHighlight(instant) {
       behavior: instant ? 'auto' : 'smooth'
     });
   }
+  updateLyricSweepProgress();
+}
+
+/* 卡拉OK 实时逐句时间插值扫色进度（每帧平滑推进当前句点亮比例 0% -> 100%，方便精准跟唱） */
+function updateLyricSweepProgress() {
+  const track = state.queue[state.currentIndex];
+  if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
+  const idx = state.activeLyricIndex;
+  if (idx < 0 || !track.lyrics[idx]) return;
+
+  const startT = Number(track.lyrics[idx].time || 0);
+  const nextT = track.lyrics[idx + 1]
+    ? Number(track.lyrics[idx + 1].time)
+    : Math.max(startT + 3.5, state.duration || (startT + 4));
+  const span = Math.max(0.6, nextT - startT);
+  const pct = Math.max(0, Math.min(100, ((state.currentTime - startT) / span) * 100));
+  const pctStr = pct.toFixed(1) + '%';
+
+  const singleLine = document.getElementById('vinylSingleLyricLine');
+  if (singleLine) singleLine.style.setProperty('--lyric-pct', pctStr);
+
+  if (state.lyricsViewOpen) {
+    const activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
+    if (activeText) activeText.style.setProperty('--lyric-pct', pctStr);
+  }
 }
 
 let loadTrackToken = 0;
 
-async function loadAndPlayCurrent(autoPlay, slideDir) {
+async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
   const track = state.queue[state.currentIndex];
   if (!track) return;
 
@@ -2726,7 +2845,10 @@ async function loadAndPlayCurrent(autoPlay, slideDir) {
   recordPlayTransitionSignal();
   recordRecentTrack(track);
 
-  state.currentTime = 0;
+  const initialSec = (typeof resumeTimeSec === 'number' && isFinite(resumeTimeSec) && resumeTimeSec > 0)
+    ? resumeTimeSec
+    : 0;
+  state.currentTime = initialSec;
   state.trackStartTimestamp = Date.now();
   synthEngine.stop();
   audioEl.pause();
@@ -2753,6 +2875,17 @@ async function loadAndPlayCurrent(autoPlay, slideDir) {
     audioEl.src = url;
     try {
       await audioEl.play();
+      if (initialSec > 1 && isFinite(audioEl.duration) && initialSec < audioEl.duration - 1) {
+        try { audioEl.currentTime = initialSec; } catch (_) {}
+      } else if (initialSec > 1) {
+        const applyOnce = () => {
+          if (isFinite(audioEl.duration) && initialSec < audioEl.duration - 1) {
+            try { audioEl.currentTime = initialSec; } catch (_) {}
+          }
+          audioEl.removeEventListener('loadedmetadata', applyOnce);
+        };
+        audioEl.addEventListener('loadedmetadata', applyOnce);
+      }
       updateMediaSessionPositionState(true);
       nativeBridge.setPlaybackState(true, state.currentTime, state.duration);
       return;
@@ -2780,7 +2913,7 @@ async function loadAndPlayCurrent(autoPlay, slideDir) {
     }
   }
   showMiniNotice('在线音源暂忙，已启用本地合成保底播放');
-  synthEngine.start(0, track.duration || 180);
+  synthEngine.start(initialSec, track.duration || 180);
   updateMediaSessionPositionState(true);
 }
 
@@ -2811,19 +2944,26 @@ function togglePlayPause(fromFullMainBtn) {
   if (!track) return;
 
   if (state.isPlaying) {
+    if (audioEl.src && !synthEngine.active && isFinite(audioEl.currentTime)) {
+      state.currentTime = audioEl.currentTime;
+    }
     audioEl.pause();
     synthEngine.stop();
     setPlayingState(false);
+    persistUserVault();
   } else {
     if (audioEl.src && track.audioUrl && audioEl.src === track.audioUrl && !synthEngine.active) {
       audioEl.muted = false;
       audioEl.volume = state.actualGain;
+      if (isFinite(audioEl.currentTime) && Math.abs(audioEl.currentTime - state.currentTime) > 1.2 && state.currentTime > 0) {
+        try { audioEl.currentTime = state.currentTime; } catch (_) {}
+      }
       setPlayingState(true);
       audioEl.play().catch(() => {
-        loadAndPlayCurrent(true);
+        loadAndPlayCurrent(true, '', state.currentTime);
       });
     } else {
-      loadAndPlayCurrent(true);
+      loadAndPlayCurrent(true, '', state.currentTime);
     }
   }
 }
@@ -3110,7 +3250,10 @@ function masterRenderLoop(now) {
 
   if (state.isPlaying) {
     updateActiveLyricHighlight(false);
+    updateLyricSweepProgress();
     updateMediaSessionPositionState(false);
+  } else {
+    updateLyricSweepProgress();
   }
 }
 
@@ -3376,44 +3519,128 @@ function launchArcAnimation(rootRect, fromRect, toRect, opening, token) {
   }
 }
 
-function openFullPlayer() {
-  if (state.fullPlayerOpen) return;
+/* 120Hz 纯 GPU 双层合成黑胶飞入 + 四周扩散（0 同步回流、保留你的黑胶飞盘核心灵魂！） */
+function runSmoothGpuVinylFlight(opening) {
+  const appRoot = document.getElementById('appRoot');
   const overlay = document.getElementById('fullPlayerOverlay');
-  const fullCarrier = document.getElementById('fullVinylCarrier');
   const miniDisc = document.getElementById('miniVinylDisc');
+  const fullCarrier = document.getElementById('fullVinylCarrier');
+  const fullDisc = document.getElementById('fullVinylDisc');
+  const heroFloater = document.getElementById('heroVinylFloater');
+  const heroInner = document.getElementById('heroVinylInner');
   const capsule = document.getElementById('capsuleMiniPlayer');
-  if (!overlay) return;
+  if (!appRoot || !overlay || !miniDisc || !fullCarrier || !fullDisc || !heroFloater) return;
 
-  nativeBridge.haptic('tick');
-  state.fullPlayerOpen = true;
+  if (currentHeroAnim) {
+    try { currentHeroAnim.cancel(); } catch (_) {}
+    currentHeroAnim = null;
+  }
+
+  const token = ++state.heroFlightToken;
+  state.fullPlayerOpen = opening;
   state.lyricsViewOpen = false;
   closeUtilityPopovers();
+  syncFloatingGearVisibility();
+  syncSearchStageMode();
+
+  const rootRect = appRoot.getBoundingClientRect();
+  const miniRect = miniDisc.getBoundingClientRect();
+
+  // 目标中央黑胶坐标由视口几何解析推算（0 次强制重排 offsetWidth，确保 Android 120Hz 满帧丝滑！）
+  const targetDiscSize = window.innerHeight <= 720 ? 208 : 252;
+  const fullRect = (!opening && fullDisc.getBoundingClientRect().width > 80)
+    ? fullDisc.getBoundingClientRect()
+    : {
+        width: targetDiscSize,
+        height: targetDiscSize,
+        left: rootRect.left + (rootRect.width - targetDiscSize) / 2,
+        top: rootRect.top + Math.max(108, rootRect.height * 0.21)
+      };
+
+  const fromRect = opening ? miniRect : fullRect;
+  const toRect = opening ? fullRect : miniRect;
+  const baseSize = Math.max(targetDiscSize, toRect.width, fromRect.width);
+
+  heroFloater.style.width = baseSize + 'px';
+  heroFloater.style.height = baseSize + 'px';
+  heroFloater.style.left = '0px';
+  heroFloater.style.top = '0px';
+  heroFloater.style.opacity = '1';
+
+  const x0 = (fromRect.left - rootRect.left) + fromRect.width / 2 - baseSize / 2;
+  const y0 = (fromRect.top - rootRect.top) + fromRect.height / 2 - baseSize / 2;
+  const x1 = (toRect.left - rootRect.left) + toRect.width / 2 - baseSize / 2;
+  const y1 = (toRect.top - rootRect.top) + toRect.height / 2 - baseSize / 2;
+  const s0 = fromRect.width / baseSize;
+  const s1 = toRect.width / baseSize;
+
+  if (heroInner) {
+    heroInner.style.transform = 'rotate(' + state.vinylAngle.toFixed(1) + 'deg)';
+  }
+
+  fullCarrier.style.opacity = '0';
+  miniDisc.style.opacity = '0';
   overlay.classList.remove('lyrics-mode', 'recessed');
   overlay.style.transform = '';
-  if (fullCarrier) {
-    fullCarrier.style.opacity = '1';
-    fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
-  }
-  if (miniDisc) miniDisc.style.opacity = '1';
-  if (capsule) {
-    capsule.style.transform = '';
-    capsule.style.opacity = '';
-  }
-  requestAnimationFrame(() => {
+
+  if (opening) {
     overlay.classList.add('open');
-  });
+    if (capsule) {
+      capsule.style.opacity = '0.35';
+    }
+  } else {
+    overlay.classList.remove('open');
+    if (capsule) {
+      capsule.style.opacity = '1';
+    }
+  }
+
+  let settled = false;
+  const settle = () => {
+    if (settled || token !== state.heroFlightToken) return;
+    settled = true;
+    currentHeroAnim = null;
+    heroFloater.style.opacity = '0';
+    if (opening) {
+      fullCarrier.style.opacity = '1';
+      fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      if (capsule) capsule.style.opacity = '';
+    } else {
+      miniDisc.style.opacity = '1';
+      fullCarrier.style.opacity = '1';
+      applyLyricsViewTransform(true);
+    }
+  };
+
+  const duration = opening ? 360 : 320;
+  const easing = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const midX = (x0 + x1) * 0.5 - (opening ? 18 : 14);
+  const midY = (y0 + y1) * 0.5 - (opening ? 20 : 12);
+  const midS = (s0 + s1) * 0.54;
+
+  if (typeof heroFloater.animate === 'function') {
+    // 仅 3 个纯 GPU transform 关键帧，100% 跑在合成线程，清晰丝滑无掉帧
+    currentHeroAnim = heroFloater.animate([
+      { transform: 'translate3d(' + x0.toFixed(1) + 'px,' + y0.toFixed(1) + 'px,0) scale(' + s0.toFixed(3) + ')' },
+      { transform: 'translate3d(' + midX.toFixed(1) + 'px,' + midY.toFixed(1) + 'px,0) scale(' + midS.toFixed(3) + ')', offset: 0.48 },
+      { transform: 'translate3d(' + x1.toFixed(1) + 'px,' + y1.toFixed(1) + 'px,0) scale(' + s1.toFixed(3) + ')' }
+    ], { duration: duration, easing: easing, fill: 'forwards' });
+    currentHeroAnim.onfinish = settle;
+    setTimeout(settle, duration + 45);
+  } else {
+    settle();
+  }
+}
+
+function openFullPlayer() {
+  if (state.fullPlayerOpen) return;
+  nativeBridge.haptic('tick');
+  runSmoothGpuVinylFlight(true);
 }
 
 function closeFullPlayer() {
   if (!state.fullPlayerOpen) return;
-  const overlay = document.getElementById('fullPlayerOverlay');
-  if (!overlay) return;
-  state.fullPlayerOpen = false;
-  state.lyricsViewOpen = false;
-  closeUtilityPopovers();
-  overlay.classList.remove('open', 'recessed', 'lyrics-mode');
-  overlay.style.transform = '';
-  applyLyricsViewTransform(true);
+  runSmoothGpuVinylFlight(false);
 }
 
 (function initFullPlayerPullDown() {
@@ -4794,8 +5021,8 @@ function renderSearchHistory() {
   }
   section.classList.remove('hidden');
   container.innerHTML = list.map((kw, idx) =>
-    '<div class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">' +
-      '<button type="button" onclick="quickSearch(\'' + escapeHTML(kw).replace(/'/g, '&#39;') + '\')" class="max-w-[140px] truncate">' + escapeHTML(kw) + '</button>' +
+    '<div class="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-xl coda-card text-[12.5px] font-medium" style="color: var(--text-sub);">' +
+      '<button type="button" onclick="quickSearch(\'' + escapeHTML(kw).replace(/'/g, '&#39;') + '\')" class="max-w-[155px] truncate">' + escapeHTML(kw) + '</button>' +
       '<button type="button" onclick="removeSearchHistory(' + idx + ')" aria-label="删除记录" class="w-4 h-4 rounded-full flex items-center justify-center opacity-60 active:opacity-100">×</button>' +
     '</div>'
   ).join('');
@@ -5497,28 +5724,30 @@ function openSubReaderPage(type) {
           '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">外部音源插件基于 MusicFree 协议由用户自主导入、启用或停用；在线歌词检索与封面元数据仅在您触发播放或搜索时按需请求公开接口。</p>' +
         '</div>' +
         '<div class="space-y-1.5">' +
-          '<h3 class="text-[14px] font-bold">4. 安卓系统权限说明</h3>' +
-          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">应用仅在必要场景申请后台媒体播放前台服务权限（保障锁屏与息屏不断播）、通知栏控播权限、震动触觉反馈权限、应用更新安装权限以及可选的全局悬浮岛权限，绝不申请通讯录、定位、相机、麦克风等无关隐私权限。</p>' +
+          '<h3 class="text-[14px] font-bold">4. 安卓系统权限与零文件窥探安全说明（SAF 沙箱）</h3>' +
+          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">您可能会好奇为何不开启“存储权限”就能导入本地音乐或选择壁纸——这正是 Android 10+ 最高安全等级的 <strong>SAF（系统存储访问框架）</strong>：应用从不申请读取手机全盘文件的敏感权限，也绝无能力扫描您手机里的任何照片或文档；只有当您亲手在安卓系统文件选择器中点选某个文件时，系统才会临时仅放行这 1 个文件给 JoeFree 读取。此外应用不申请通讯录、定位、相机、麦克风、短信等任何无关隐私权限，绝无任何后台数据盗取或上传行为。</p>' +
         '</div>' +
         '<div class="space-y-1.5">' +
-          '<h3 class="text-[14px] font-bold">5. 本地双写备份与离线更新安全</h3>' +
-          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">您的收藏、导入歌单与壁纸参数仅保存在本机应用私有目录中以保障版本覆盖升级不丢失；使用「本地安装包更新」时，应用仅读取您主动选中的 APK 文件并交由安卓系统原生安装器校验安装，绝不扫描手机其他文件或后台静默安装。</p>' +
+          '<h3 class="text-[14px] font-bold">5. 本地双写备份与本地更新安全</h3>' +
+          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">您的收藏、导入歌单、最后播放记录与壁纸参数仅保存在本机应用私有目录中以保障版本覆盖升级不丢失；使用「本地安装包更新」时，应用仅读取您主动选中的 APK 文件并交由安卓系统原生安装器校验安装，绝不后台静默安装。</p>' +
         '</div>' +
         '<div class="space-y-1.5">' +
-          '<h3 class="text-[14px] font-bold">6. 开源学习声明与版权合规</h3>' +
-          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">JoeFree 为非商业开源学习客户端，不自建曲库、不存储或分发受版权保护的音频内容。如您对接口或内容有任何建议与反馈，欢迎通过「设置 → 问题反馈」前往 GitHub 讨论区联系开发者。</p>' +
+          '<h3 class="text-[14px] font-bold">6. 开源技术整合与版权免责声明</h3>' +
+          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">JoeFree 为非商业开源学习整合客户端，公开致谢并整合借鉴了以下开源项目与公开技术：<strong>Coda</strong>（黑胶极简交互理念）、<strong>MusicFree</strong>（插件化音源协议架构）、<strong>Capacitor</strong>（跨端安卓原生桥接）、<strong>AndroidX MediaSessionCompat / MediaBrowserServiceCompat</strong>（锁屏与原子岛媒体控制）及 <strong>GD音乐台 (music.gdstudio.xyz)</strong> 公开学习接口。本软件不自建曲库、不存储或分发受版权保护的音频内容，如有任何问题或建议，请通过「设置 → 问题反馈」前往 GitHub 讨论区留言。</p>' +
         '</div>' +
       '</div>';
   }
 
   state.subReaderOpen = true;
   pageEl.classList.add('open');
+  syncFloatingGearVisibility();
 }
 
 function closeSubReaderPage() {
   state.subReaderOpen = false;
   const pageEl = document.getElementById('subReaderPage');
   if (pageEl) pageEl.classList.remove('open');
+  syncFloatingGearVisibility();
 }
 
 /* =========================================================================
@@ -5527,9 +5756,9 @@ function closeSubReaderPage() {
    ========================================================================= */
 const PLATFORM_AUTH_URLS = {
   netease: { url: 'https://music.163.com/#/login', domain: 'https://music.163.com', pkg: 'com.netease.cloudmusic', deepLink: 'orpheus://' },
-  kugou_concept: { url: 'https://www.kugou.com/yy/html/login.html', domain: 'https://www.kugou.com', pkg: 'com.kugou.android.lite', fallbackPkg: 'com.kugou.android', deepLink: 'kugou://' },
-  qqmusic: { url: 'https://y.qq.com/', domain: 'https://y.qq.com', pkg: 'com.tencent.qqmusic', deepLink: 'qqmusic://' },
-  kugou: { url: 'https://www.kugou.com/yy/html/login.html', domain: 'https://www.kugou.com', pkg: 'com.kugou.android', fallbackPkg: 'com.kugou.android.lite', deepLink: 'kugou://' },
+  kugou_concept: { url: 'https://m.kugou.com/', domain: 'https://m.kugou.com', pkg: 'com.kugou.android.lite', fallbackPkg: 'com.kugou.viper', deepLink: 'kugou://' },
+  qqmusic: { url: 'https://y.qq.com/m/index.html', domain: 'https://y.qq.com', pkg: 'com.tencent.qqmusic', fallbackPkg: 'com.tencent.mobileqq', deepLink: 'qqmusic://' },
+  kugou: { url: 'https://m.kugou.com/', domain: 'https://m.kugou.com', pkg: 'com.kugou.android', fallbackPkg: 'com.kugou.android.lite', deepLink: 'kugou://' },
   soda: { url: 'https://music.douyin.com/', domain: 'https://music.douyin.com', pkg: 'com.luna.music', deepLink: 'luna://' },
   spotify: { url: 'https://accounts.spotify.com/login', domain: 'https://open.spotify.com', pkg: 'com.spotify.music', deepLink: 'spotify://' }
 };
@@ -5817,9 +6046,9 @@ async function pollQqQrStatus(qrsig, ptqrtoken, myToken) {
           let hash = 0;
           for (let i = 0; i < qrsig.length; i++) hash += (hash << 5) + qrsig.charCodeAt(i);
           const ptqrtoken = hash & 2147483647;
-          setQrStatusUI('QQ 音乐官方真二维码就绪 · 实时检测扫码', 'ok');
-          if (guideEl) guideEl.textContent = '点下方按钮存图并打开手机 QQ / QQ音乐 扫码确认，将自动完成登录';
-          if (confirmBtn) confirmBtn.textContent = '保存二维码并直接打开 QQ 音乐 App';
+          setQrStatusUI('QQ 官方码就绪（请用手机 QQ 扫码）', 'ok');
+          if (guideEl) guideEl.textContent = '注意：此码需用「手机 QQ」扫一扫（非 QQ 音乐 App）；若用微信登录请切右侧「Cookie 本地凭证直连 → 官方网页登录」或直接用歌单链接导入';
+          if (confirmBtn) confirmBtn.textContent = '打开本机 QQ / QQ音乐（并保存二维码）';
           qrPollTimer = setTimeout(() => pollQqQrStatus(qrsig, ptqrtoken, myToken), 2000);
           return;
         }

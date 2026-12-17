@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
-import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
@@ -14,36 +13,42 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
-import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.support.v4.media.MediaBrowserCompat;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.Base64;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
+import androidx.media.MediaBrowserServiceCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
 
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Android 10+ AndroidX MediaSessionCompat + NotificationCompat.MediaStyle 黄金标准媒体保活服务。
- * - 完整设置 setPlaybackToLocal(STREAM_MUSIC) + CATEGORY_TRANSPORT + METADATA_KEY_DURATION + ACTION_SEEK_TO，
- *   让小米 HyperOS / 华为 / OPPO / vivo / 原生安卓系统控制中心与锁屏识别为完整「系统媒体播控卡片」（带居中大按钮 + 实时流动进度条 + 拖拽进度）
- * - 原生线程直接拉取 https 真实高清专辑图（彻底绕过 WebView Canvas CORS 限制，通知栏与锁屏 100% 显示真实专辑封面）
- * - 使用矢量高清 VectorDrawable 图标，且绝不抢占 WebView <audio> 音频焦点
+ * Android 10–15 标准 MediaBrowserServiceCompat + MediaSessionCompat 媒体服务：
+ * - 通过继承 MediaBrowserServiceCompat 并调用 setSessionToken()，让 vivo OriginOS（原子岛 / 锁屏媒体大卡片）、
+ *   小米 HyperOS、华为、OPPO、原生 Android SystemUI 将 JoeFree 识别为正规系统音乐播放器，
+ *   完整展示锁屏与控制中心实时流动进度条、居中媒体按键与高清专辑封面；
+ * - 绝不向系统抢占 AudioFocus，彻底避免与 WebView <audio> 发生焦点冲突。
  */
-public class CodaPlaybackService extends Service {
-    public static final String CHANNEL_ID = "joefree_media_playback_channel_v2";
+public class CodaPlaybackService extends MediaBrowserServiceCompat {
+    public static final String CHANNEL_ID = "joefree_media_playback_channel_v3";
     public static final int NOTIFICATION_ID = 4102;
+    private static final String MEDIA_ROOT_ID = "joefree_root";
 
     public static final String ACTION_SYNC_ALL = "com.coda.musicplayer.ACTION_SYNC_ALL";
     public static final String ACTION_SYNC_TRACK = "com.coda.musicplayer.ACTION_SYNC_TRACK";
@@ -125,7 +130,6 @@ public class CodaPlaybackService extends Service {
                 MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
                         | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
         );
-        // 关键：绑定本地音乐流，确保 HyperOS / Android 11+ SystemUI 将其识别为完整媒体控制卡片（带进度条与居中按钮）
         mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
 
         Intent openAppIntent = new Intent(this, MainActivity.class);
@@ -186,6 +190,8 @@ public class CodaPlaybackService extends Service {
             }
         });
 
+        // 关键：向 MediaBrowserServiceCompat 注册 SessionToken（vivo 原子岛 / 原子随身听 / 锁屏进度条必检！）
+        setSessionToken(mediaSession.getSessionToken());
         mediaSession.setActive(true);
         pushMediaSessionCompat();
 
@@ -202,6 +208,17 @@ public class CodaPlaybackService extends Service {
         if (!startMediaForegroundSafe(buildPlaybackNotification())) {
             stopSelf();
         }
+    }
+
+    @Nullable
+    @Override
+    public BrowserRoot onGetRoot(@NonNull String clientPackageName, int clientUid, @Nullable Bundle rootHints) {
+        return new BrowserRoot(MEDIA_ROOT_ID, null);
+    }
+
+    @Override
+    public void onLoadChildren(@NonNull String parentId, @NonNull Result<List<MediaBrowserCompat.MediaItem>> result) {
+        result.sendResult(Collections.emptyList());
     }
 
     @Override
@@ -413,7 +430,7 @@ public class CodaPlaybackService extends Service {
                 .setContentIntent(contentIntent)
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setOngoing(currentIsPlaying)
                 .setShowWhen(false)
                 .setSilent(true)
@@ -452,12 +469,13 @@ public class CodaPlaybackService extends Service {
     private void createNotificationChannel() {
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "JoeFree 媒体播控",
-                NotificationManager.IMPORTANCE_LOW
+                "JoeFree 系统媒体播控",
+                NotificationManager.IMPORTANCE_DEFAULT
         );
-        channel.setDescription("提供锁屏与控制中心实时进度条、专辑封面与切歌控制");
+        channel.setDescription("支持 vivo 原子岛、锁屏实时进度条与控制中心音乐卡片");
         channel.setShowBadge(false);
         channel.setSound(null, null);
+        channel.enableVibration(false);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {
@@ -482,12 +500,6 @@ public class CodaPlaybackService extends Service {
 
     private String safeStr(@Nullable String value, String fallback) {
         return (value != null && !value.trim().isEmpty()) ? value : fallback;
-    }
-
-    @Nullable
-    @Override
-    public IBinder onBind(Intent intent) {
-        return null;
     }
 
     @Override
