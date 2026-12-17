@@ -1,0 +1,154 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const root = path.resolve(import.meta.dirname, '..');
+const html = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'www/styles.css'), 'utf8');
+const twCss = fs.readFileSync(path.join(root, 'www/tailwind.css'), 'utf8');
+const js = fs.readFileSync(path.join(root, 'www/app.js'), 'utf8');
+const manifest = fs.readFileSync(path.join(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+
+const errors = [];
+function assert(cond, msg) {
+  if (!cond) errors.push(msg);
+}
+
+// 1. JS syntax check via Node
+try {
+  execFileSync(process.execPath, ['--check', path.join(root, 'www/app.js')], { stdio: 'pipe' });
+} catch (err) {
+  errors.push('JS syntax error in www/app.js: ' + (err.stderr ? err.stderr.toString() : err.message));
+}
+
+// 2. Brace balance in CSS & JS & Java
+function checkBraces(content, label) {
+  let depth = 0;
+  let inSingle = false;
+  let inDouble = false;
+  let inLineComment = false;
+  let inBlockComment = false;
+  for (let i = 0; i < content.length; i++) {
+    const ch = content[i];
+    const next = content[i + 1];
+    if (inLineComment) {
+      if (ch === '\n') inLineComment = false;
+      continue;
+    }
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i++;
+      }
+      continue;
+    }
+    if (inSingle) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === "'") inSingle = false;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === '"') inDouble = false;
+      continue;
+    }
+    if (ch === '/' && next === '*') { inBlockComment = true; i++; continue; }
+    if (!label.endsWith('.css') && ch === '/' && next === '/') { inLineComment = true; i++; continue; }
+    if (ch === "'") { inSingle = true; continue; }
+    if (ch === '"') { inDouble = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}') depth--;
+    if (depth < 0) {
+      errors.push(`${label}: unexpected closing brace at index ${i}`);
+      return;
+    }
+  }
+  assert(depth === 0, `${label}: unbalanced braces (final depth=${depth})`);
+}
+
+checkBraces(css, 'www/styles.css');
+checkBraces(twCss, 'www/tailwind.css');
+
+const javaDir = path.join(root, 'android/app/src/main/java/com/coda/musicplayer');
+for (const file of fs.readdirSync(javaDir)) {
+  if (file.endsWith('.java')) {
+    const src = fs.readFileSync(path.join(javaDir, file), 'utf8');
+    checkBraces(src, file);
+    assert(src.includes('package com.coda.musicplayer;'), `${file}: missing package declaration`);
+  }
+}
+
+// 3. HTML structural balance & zero external blocking resources
+const voidTags = new Set(['meta', 'link', 'img', 'input', 'br', 'hr', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr']);
+const tagRegex = /<\/?([a-zA-Z][a-zA-Z0-9-]*)\b[^>]*>/g;
+const htmlWithoutScripts = html.replace(/<script[\s\S]*?<\/script>/g, '');
+const stack = [];
+let m;
+while ((m = tagRegex.exec(htmlWithoutScripts)) !== null) {
+  const full = m[0];
+  const tag = m[1].toLowerCase();
+  if (full.endsWith('/>') || voidTags.has(tag)) continue;
+  if (full.startsWith('</')) {
+    const top = stack.pop();
+    if (top !== tag) {
+      errors.push(`HTML mismatch: expected </${top}>, found </${tag}>`);
+      break;
+    }
+  } else {
+    stack.push(tag);
+  }
+}
+assert(stack.length === 0, `HTML unclosed tags remaining: ${stack.join(', ')}`);
+assert(!html.includes('cdn.tailwindcss.com'), 'External Tailwind CDN must be removed for offline APK');
+assert(!html.includes('fonts.googleapis.com'), 'External Google Fonts must be removed for offline APK');
+
+// 4. Verify all 4 tab sections exist & all HTML inline handlers exist in app.js
+for (const tabId of ['tabPage-discover', 'tabPage-search', 'tabPage-library', 'tabPage-mine']) {
+  assert(html.includes(`id="${tabId}"`), `Missing tab section: ${tabId}`);
+}
+
+const handlerMatches = [...html.matchAll(/on(?:click|change|submit)="([^"]+)"/g)];
+const fnDefs = new Set([...js.matchAll(/function\s+([a-zA-Z0-9_]+)\s*\(/g)].map((x) => x[1]));
+for (const hm of handlerMatches) {
+  const expr = hm[1];
+  const calls = [...expr.matchAll(/\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g)].map((x) => x[1]);
+  for (const fn of calls) {
+    if (['stopPropagation', 'preventDefault', 'getElementById', 'click'].includes(fn)) continue;
+    assert(fnDefs.has(fn), `HTML handler calls undefined JS function: ${fn}`);
+  }
+}
+
+// 5. Verify all getElementById references in app.js exist in index.html
+const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((x) => x[1]));
+const jsIdRefs = [...js.matchAll(/getElementById\(\s*'([^']+)'\s*\)/g)].map((x) => x[1]);
+for (const id of jsIdRefs) {
+  assert(htmlIds.has(id), `app.js references missing HTML id: #${id}`);
+}
+
+// 6. Feature-specific requirement checks
+assert(html.includes('viewport-fit=cover'), 'Missing viewport-fit=cover');
+assert(css.includes('safe-area-inset-top') && css.includes('safe-area-inset-bottom'), 'Missing safe-area-inset-* CSS');
+assert(css.includes('border-radius: 9999px'), 'Missing 9999px floating capsule bottom nav');
+assert(js.includes('首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。'), 'Verbatim developer notes text missing');
+assert(html.includes('id="subReaderPage"'), 'Missing Plan B full-screen sub-reader page');
+assert(html.includes('id="playlistDetailPage"'), 'Missing playlist detail page');
+assert(html.includes('id="dynamicIslandCapsule"'), 'Missing Dynamic Island capsule');
+assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
+assert(html.includes('关于软件') && html.includes('V1.0.0'), 'Missing static About V1.0.0');
+
+const accBlock = js.slice(js.indexOf('const DEFAULT_ACCOUNTS = ['), js.indexOf('];', js.indexOf('const DEFAULT_ACCOUNTS = [')));
+for (const id of ['kugou_concept', 'netease', 'qqmusic', 'kugou', 'soda', 'spotify']) {
+  assert(accBlock.includes(`id: '${id}'`), `Missing account platform: ${id}`);
+}
+assert(!accBlock.includes('connected: true'), 'All 6 accounts must default to connected: false');
+
+assert(js.includes('setPositionState') && js.includes("'seekto'") && js.includes('artwork:'), 'Incomplete MediaSession implementation');
+assert(manifest.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK') && manifest.includes('WAKE_LOCK') && manifest.includes('CodaPlaybackService'), 'AndroidManifest missing playback service or permissions');
+
+if (errors.length > 0) {
+  console.error('Verification FAILED with', errors.length, 'error(s):');
+  for (const e of errors) console.error(' -', e);
+  process.exit(1);
+}
+
+console.log('ALL VERIFICATION CHECKS PASSED (HTML/CSS/JS/Android/Requirements).');

@@ -1,0 +1,1302 @@
+:root {
+  --cover-tint: #c8321e;
+  --cover-secondary: #5c2818;
+  --pl-tint: #2563eb;
+  --pl-secondary: #1e1b4b;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  color-scheme: dark light;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+}
+
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+input, textarea {
+  user-select: text;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: #07070a;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #ffffff;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* 桌面端居中展示精致安卓手机视口，移动端(<=480px)原生100%全屏铺满并避让安全区 */
+.outer-stage {
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 24%, #1b1826 0%, #07070a 76%);
+}
+
+/* 核心主题变量：零通配符重绘，杜绝切主题闪屏卡顿 */
+.android-frame {
+  --app-bg: #0d0e13;
+  --card-bg: rgba(255, 255, 255, 0.055);
+  --card-hover: rgba(255, 255, 255, 0.085);
+  --card-border: rgba(255, 255, 255, 0.08);
+  --drawer-bg: rgba(22, 23, 31, 0.96);
+  --side-drawer-bg: rgba(21, 22, 30, 0.96);
+  --full-player-bg: #0e0f15;
+  --nav-bg: rgba(24, 26, 36, 0.68);
+  --nav-border: rgba(255, 255, 255, 0.16);
+  --nav-highlight: rgba(255, 255, 255, 0.22);
+  --nav-pill: rgba(255, 255, 255, 0.16);
+  --nav-pill-border: rgba(255, 255, 255, 0.2);
+  --input-bg: rgba(255, 255, 255, 0.07);
+  --input-border: rgba(255, 255, 255, 0.12);
+  --text-main: #ffffff;
+  --text-sub: rgba(255, 255, 255, 0.66);
+  --text-muted: rgba(255, 255, 255, 0.44);
+  --divider: rgba(255, 255, 255, 0.08);
+  --capsule-fg: #ffffff;
+  --capsule-sub: rgba(255, 255, 255, 0.65);
+  --capsule-ring-track: rgba(255, 255, 255, 0.24);
+  --contrast-btn-bg: #ffffff;
+  --contrast-btn-fg: #09090b;
+  --seek-track-bg: rgba(255, 255, 255, 0.2);
+  --seek-fill-bg: #ffffff;
+  --wallpaper-veil: rgba(10, 11, 16, 0.56);
+  --glass-blur: 26px;
+
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--app-bg);
+  color: var(--text-main);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+/* 浅色主题变量 */
+.android-frame[data-theme="light"] {
+  --app-bg: #f3f5fa;
+  --card-bg: rgba(255, 255, 255, 0.82);
+  --card-hover: rgba(255, 255, 255, 0.96);
+  --card-border: rgba(15, 23, 42, 0.075);
+  --drawer-bg: rgba(248, 250, 253, 0.97);
+  --side-drawer-bg: rgba(246, 248, 252, 0.97);
+  --full-player-bg: #eef1f8;
+  --nav-bg: rgba(252, 253, 255, 0.76);
+  --nav-border: rgba(15, 23, 42, 0.09);
+  --nav-highlight: rgba(255, 255, 255, 0.95);
+  --nav-pill: rgba(15, 23, 42, 0.085);
+  --nav-pill-border: rgba(255, 255, 255, 0.85);
+  --input-bg: rgba(15, 23, 42, 0.055);
+  --input-border: rgba(15, 23, 42, 0.1);
+  --text-main: #0f172a;
+  --text-sub: rgba(15, 23, 42, 0.64);
+  --text-muted: rgba(15, 23, 42, 0.44);
+  --divider: rgba(15, 23, 42, 0.075);
+  --capsule-fg: #0f172a;
+  --capsule-sub: rgba(15, 23, 42, 0.62);
+  --capsule-ring-track: rgba(15, 23, 42, 0.2);
+  --contrast-btn-bg: #0f172a;
+  --contrast-btn-fg: #ffffff;
+  --seek-track-bg: rgba(15, 23, 42, 0.16);
+  --seek-fill-bg: #0f172a;
+  --wallpaper-veil: rgba(244, 246, 251, 0.62);
+}
+
+/* 30fps 省电模式自动降低高斯模糊功耗 */
+.android-frame[data-fps="30"] {
+  --glass-blur: 10px;
+}
+
+@media (min-width: 481px) {
+  .android-frame {
+    width: 404px;
+    height: min(856px, 95vh);
+    height: min(856px, 95dvh);
+    border-radius: 42px;
+    border: 7px solid #1f2029;
+    box-shadow:
+      0 30px 90px rgba(0, 0, 0, 0.85),
+      0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+}
+
+/* 主滚动区全机型安全区避让（留出底部双悬浮胶囊空间） */
+.main-scroll-area {
+  padding-top: calc(14px + var(--safe-top));
+  padding-left: calc(16px + var(--safe-left));
+  padding-right: calc(16px + var(--safe-right));
+  padding-bottom: calc(152px + var(--safe-bottom));
+  transition: padding-top 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.android-frame.island-active .main-scroll-area {
+  padding-top: calc(54px + var(--safe-top));
+}
+
+/* View Transitions 圆形扩散零闪烁切主题 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* 通用表面卡片 */
+.coda-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+}
+.coda-input {
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  color: var(--text-main);
+}
+.coda-input::placeholder {
+  color: var(--text-muted);
+}
+
+/* 动态封面氛围顶光 + 自定义壁纸层 */
+.ambient-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background:
+    radial-gradient(110% 55% at 50% 0%, color-mix(in srgb, var(--cover-tint) 26%, transparent) 0%, transparent 72%);
+  transition: opacity 0.4s ease;
+}
+.custom-wallpaper {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+.custom-wallpaper.active {
+  opacity: 1;
+}
+.custom-wallpaper-veil {
+  position: absolute;
+  inset: 0;
+  background: var(--wallpaper-veil);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* =========================================================================
+   内置悬浮灵动岛胶囊（全机型兼容：紧凑态 <-> 展开态丝滑形变）
+   ========================================================================= */
+.dynamic-island-shell {
+  position: absolute;
+  top: max(10px, calc(var(--safe-top) + 4px));
+  left: 50%;
+  transform: translate3d(-50%, -26px, 0) scale(0.84);
+  z-index: 49;
+  width: 204px;
+  min-height: 36px;
+  border-radius: 9999px;
+  background: rgba(8, 9, 13, 0.94);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  will-change: transform, width, border-radius, opacity;
+  transition:
+    opacity 0.28s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s ease,
+    visibility 0s linear 0.28s;
+}
+.dynamic-island-shell.visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(-50%, 0, 0) scale(1);
+  transition:
+    opacity 0.28s ease,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.32s ease,
+    visibility 0s linear 0s;
+}
+.dynamic-island-shell.expanded {
+  width: calc(100% - 28px);
+  max-width: 360px;
+  border-radius: 28px;
+  background:
+    radial-gradient(120% 160% at 18% 12%, color-mix(in srgb, var(--cover-tint) 38%, rgba(16, 18, 26, 0.96)) 0%, rgba(10, 11, 16, 0.97) 68%);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.68),
+    0 0 0 1px rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.island-compact-row {
+  height: 36px;
+  padding: 0 11px 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.dynamic-island-shell.expanded .island-compact-row {
+  display: none;
+}
+.island-expanded-body {
+  display: none;
+  padding: 13px 14px 12px;
+}
+.dynamic-island-shell.expanded .island-expanded-body {
+  display: block;
+}
+.island-progress-track {
+  width: 100%;
+  height: 3.5px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+.island-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #ffffff, color-mix(in srgb, var(--cover-tint) 55%, #ffffff));
+}
+.island-eq-bar {
+  width: 2.4px;
+  height: 11px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--cover-tint) 52%, #ffffff);
+  transform-origin: bottom;
+}
+.playing .island-eq-bar:nth-child(1) { animation: eqBarBounce 0.52s ease-in-out infinite; }
+.playing .island-eq-bar:nth-child(2) { animation: eqBarBounce 0.52s ease-in-out 0.15s infinite; }
+.playing .island-eq-bar:nth-child(3) { animation: eqBarBounce 0.52s ease-in-out 0.28s infinite; }
+.paused .island-eq-bar { transform: scaleY(0.32); }
+
+/* 主页面方向性丝滑切页动画 */
+.tab-page {
+  display: none;
+  will-change: transform, opacity;
+}
+.tab-page.active {
+  display: block;
+}
+@keyframes slideInFromRight {
+  from { opacity: 0; transform: translate3d(18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes slideInFromLeft {
+  from { opacity: 0; transform: translate3d(-18px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.page-enter-right {
+  animation: slideInFromRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.page-enter-left {
+  animation: slideInFromLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* =========================================================================
+   底部双悬浮胶囊系统：上方黑胶胶囊 + 下方方案 A Apple Music 液态玻璃圆胶囊导航
+   ========================================================================= */
+.floating-mini-wrap {
+  position: absolute;
+  left: calc(14px + var(--safe-left));
+  right: calc(14px + var(--safe-right));
+  bottom: calc(76px + var(--safe-bottom));
+  z-index: 30;
+}
+
+/* 1:1 复刻底部悬浮黑胶胶囊播放器 */
+.capsule-mini-player {
+  position: relative;
+  height: 58px;
+  border-radius: 9999px;
+  color: var(--capsule-fg);
+  background-color: rgba(24, 25, 34, 0.9);
+  background:
+    radial-gradient(125% 195% at 36% 55%, color-mix(in srgb, var(--cover-tint) 42%, rgba(65, 42, 28, 0.5)) 0%, rgba(28, 30, 38, 0.82) 64%, rgba(20, 22, 30, 0.93) 100%);
+  backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  display: flex;
+  align-items: center;
+  padding-left: 7px;
+  padding-right: 14px;
+  cursor: pointer;
+  will-change: transform, opacity;
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+.android-frame[data-theme="light"] .capsule-mini-player {
+  background-color: rgba(244, 246, 252, 0.94);
+  background:
+    radial-gradient(125% 195% at 36% 55%, color-mix(in srgb, var(--cover-tint) 22%, rgba(255, 255, 255, 0.92)) 0%, rgba(245, 247, 252, 0.92) 64%, rgba(236, 240, 249, 0.96) 100%);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 10px 28px rgba(15, 23, 42, 0.13),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* 方案 A：Apple Music 液态玻璃悬浮圆胶囊底栏（左右留边 + 9999px 全圆角 + 水滴圆滑块） */
+.floating-nav-wrap {
+  position: absolute;
+  left: calc(14px + var(--safe-left));
+  right: calc(14px + var(--safe-right));
+  bottom: calc(10px + var(--safe-bottom));
+  z-index: 26;
+}
+.ios-tab-bar {
+  position: relative;
+  height: 58px;
+  border-radius: 9999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 48%, rgba(255, 255, 255, 0.06) 100%),
+    var(--nav-bg);
+  backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(190%);
+  border: 1px solid var(--nav-border);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 var(--nav-highlight),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 5px;
+  overflow: hidden;
+}
+.android-frame[data-theme="light"] .ios-tab-bar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.88) 0%, rgba(246, 248, 253, 0.72) 100%),
+    var(--nav-bg);
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.04);
+}
+.ios-nav-glider {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc((100% - 10px) / 4);
+  border-radius: 9999px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.09) 100%);
+  border: 1px solid var(--nav-pill-border);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
+  will-change: transform;
+}
+.android-frame[data-theme="light"] .ios-nav-glider {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(238, 242, 251, 0.9) 100%);
+  box-shadow:
+    0 4px 12px rgba(15, 23, 42, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+.ios-tab-btn {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-radius: 9999px;
+  color: var(--text-muted);
+  transition: color 0.22s ease, transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.ios-tab-btn:active {
+  transform: scale(0.9);
+}
+.ios-tab-btn.active {
+  color: var(--text-main);
+}
+@keyframes navIconSpring {
+  0% { transform: scale(0.84); }
+  55% { transform: scale(1.13); }
+  100% { transform: scale(1); }
+}
+.ios-tab-btn.active svg {
+  animation: navIconSpring 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 黑胶纹理外盘 */
+.vinyl-disc-shell {
+  border-radius: 9999px;
+  background:
+    repeating-radial-gradient(circle at center, #141416 0px, #141416 1.5px, #242529 2.5px, #0b0b0d 4px);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  flex-shrink: 0;
+}
+.vinyl-disc-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.11) 28deg, transparent 60deg, transparent 180deg, rgba(255,255,255,0.09) 210deg, transparent 245deg);
+  pointer-events: none;
+}
+
+/* 胶囊右侧环形按钮与队列按钮克制触感反馈 */
+.capsule-ctrl-btn {
+  position: relative;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.capsule-ctrl-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0;
+  transform: scale(0.75);
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.capsule-ctrl-btn:active {
+  transform: scale(0.86);
+}
+.capsule-ctrl-btn:active::after {
+  opacity: 0.13;
+  transform: scale(1.04);
+}
+
+/* 胶囊曲目切歌方向滑入 */
+@keyframes trackSlideNext {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes trackSlidePrev {
+  from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.capsule-slide-next {
+  animation: trackSlideNext 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.capsule-slide-prev {
+  animation: trackSlidePrev 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* =========================================================================
+   歌单详情页（从右侧推入，带封面取色氛围底色，保留底部双悬浮胶囊！）
+   ========================================================================= */
+.playlist-detail-page {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  background:
+    radial-gradient(120% 48% at 50% 0%, color-mix(in srgb, var(--pl-tint) 42%, transparent) 0%, transparent 72%),
+    radial-gradient(95% 45% at 86% 24%, color-mix(in srgb, var(--pl-secondary) 32%, transparent) 0%, transparent 74%),
+    var(--app-bg);
+  display: flex;
+  flex-direction: column;
+  transform: translate3d(100%, 0, 0);
+  opacity: 0.4;
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.28s ease,
+    visibility 0s linear 0.36s;
+}
+.playlist-detail-page.open {
+  transform: translate3d(0, 0, 0);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.26s ease,
+    visibility 0s linear 0s;
+}
+.playlist-detail-header {
+  padding-top: calc(12px + var(--safe-top));
+  padding-left: calc(14px + var(--safe-left));
+  padding-right: calc(14px + var(--safe-right));
+  padding-bottom: 10px;
+}
+.android-frame.island-active .playlist-detail-header {
+  padding-top: calc(52px + var(--safe-top));
+}
+.playlist-detail-scroll {
+  padding-left: calc(16px + var(--safe-left));
+  padding-right: calc(16px + var(--safe-right));
+  padding-bottom: calc(156px + var(--safe-bottom));
+}
+
+/* =========================================================================
+   方案 B：独立全屏二级阅读页（「开发者的话」/「隐私条款」）
+   ========================================================================= */
+.sub-reader-page {
+  position: absolute;
+  inset: 0;
+  z-index: 66;
+  background:
+    radial-gradient(110% 42% at 50% 0%, color-mix(in srgb, var(--cover-tint) 22%, transparent) 0%, transparent 72%),
+    var(--app-bg);
+  display: flex;
+  flex-direction: column;
+  transform: translate3d(100%, 0, 0);
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform;
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.38s;
+}
+.sub-reader-page.open {
+  transform: translate3d(0, 0, 0);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+.sub-reader-header {
+  padding-top: calc(12px + var(--safe-top));
+  padding-left: calc(14px + var(--safe-left));
+  padding-right: calc(14px + var(--safe-right));
+  padding-bottom: 12px;
+  border-bottom: 0.5px solid var(--divider);
+  background: color-mix(in srgb, var(--app-bg) 82%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.sub-reader-scroll {
+  padding: 20px calc(18px + var(--safe-right)) calc(36px + var(--safe-bottom)) calc(18px + var(--safe-left));
+}
+
+/* =========================================================================
+   酷狗概念版 & 六大平台动态流光二维码扫码登录框
+   ========================================================================= */
+@keyframes qrAuroraRotate {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes qrLaserSweep {
+  0% { transform: translateY(0px); opacity: 0.25; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(144px); opacity: 0.25; }
+}
+.qr-aurora-box {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  border-radius: 24px;
+  padding: 3px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.36);
+}
+.qr-aurora-ring {
+  position: absolute;
+  inset: -45%;
+  background: conic-gradient(
+    from 0deg,
+    var(--qr-accent, #00d4ff) 0deg,
+    #6366f1 90deg,
+    #38bdf8 180deg,
+    #a855f7 270deg,
+    var(--qr-accent, #00d4ff) 360deg
+  );
+  animation: qrAuroraRotate 3.6s linear infinite;
+}
+.qr-inner-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 21px;
+  background: #ffffff;
+  padding: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.qr-scan-beam {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent 0%, var(--qr-accent, #00d4ff) 50%, transparent 100%);
+  box-shadow: 0 0 12px var(--qr-accent, #00d4ff);
+  animation: qrLaserSweep 2.1s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 3;
+}
+.qr-center-badge {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 2px solid #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2;
+}
+
+/* =========================================================================
+   全屏播放页：纯合成线程高初速展开 + 队列弹出时 3D 景深微缩后退
+   ========================================================================= */
+.full-player-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+  background-color: var(--full-player-bg);
+  background:
+    radial-gradient(circle at 50% 22%, color-mix(in srgb, var(--cover-tint) 36%, transparent) 0%, transparent 62%),
+    radial-gradient(circle at 82% 76%, color-mix(in srgb, var(--cover-secondary) 24%, transparent) 0%, transparent 65%),
+    var(--full-player-bg);
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 34px, 0) scale(0.96);
+  transform-origin: 50% 88%;
+  will-change: transform, opacity;
+  transition:
+    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.34s ease,
+    filter 0.34s ease,
+    visibility 0s linear 0.36s;
+}
+.full-player-overlay.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.34s cubic-bezier(0.18, 0.96, 0.26, 1),
+    transform 0.38s cubic-bezier(0.18, 0.96, 0.26, 1),
+    border-radius 0.34s ease,
+    filter 0.34s ease,
+    visibility 0s linear 0s;
+}
+.full-player-overlay.open.recessed {
+  transform: translate3d(0, 8px, 0) scale(0.945);
+  border-radius: 28px;
+  filter: brightness(0.76);
+}
+
+/* 全屏页大圆形播放/暂停主控键：无外圈浅色光环，干净弹性按压 */
+.full-play-main-btn {
+  width: 66px;
+  height: 66px;
+  border-radius: 9999px;
+  background: var(--contrast-btn-bg);
+  color: var(--contrast-btn-fg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+  transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.full-play-main-btn:active {
+  transform: scale(0.88);
+}
+@keyframes cleanBtnBounce {
+  0% { transform: scale(0.88); }
+  55% { transform: scale(1.045); }
+  100% { transform: scale(1); }
+}
+.full-play-main-btn.pulsing {
+  animation: cleanBtnBounce 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 唱片模式 <-> 歌词模式丝滑切换舞台 */
+.full-stage-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.full-vinyl-carrier {
+  width: 238px;
+  height: 238px;
+  margin: 0 auto;
+  transform-origin: center center;
+  will-change: transform;
+  transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  flex-shrink: 0;
+  cursor: pointer;
+  position: relative;
+  z-index: 6;
+}
+.full-vinyl-carrier.no-anim {
+  transition: none !important;
+}
+@media (max-height: 720px) {
+  .full-vinyl-carrier {
+    width: 198px;
+    height: 198px;
+  }
+}
+
+/* 歌词模式顶部紧凑曲目栏 */
+.lyrics-compact-header {
+  position: absolute;
+  top: 6px;
+  left: 78px;
+  right: 18px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(10px, 0, 0);
+  transition: opacity 0.3s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 7;
+}
+.full-player-overlay.lyrics-mode .lyrics-compact-header {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+
+/* 唱片模式下方主曲目与单行歌词区（进入歌词模式时彻底隐藏） */
+.vinyl-meta-block {
+  padding: 16px 24px 0;
+  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.full-player-overlay.lyrics-mode .vinyl-meta-block {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transform: translate3d(0, 12px, 0);
+  visibility: hidden;
+}
+
+/* 黄金视觉锚点歌词滚动舞台 */
+.lyrics-scroll-stage {
+  position: absolute;
+  top: 68px;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  overflow-y: auto;
+  padding: 18% 26px 38%;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 16px, 0);
+  transition: opacity 0.32s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 84%, transparent 100%);
+  z-index: 5;
+}
+.full-player-overlay.lyrics-mode .lyrics-scroll-stage {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+.lyric-line {
+  padding: 9px 0;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  transform-origin: left center;
+  transition:
+    color 0.32s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    filter 0.32s ease,
+    opacity 0.32s ease;
+  cursor: pointer;
+}
+.lyric-line.active {
+  color: var(--text-main);
+  font-weight: 700;
+  font-size: 18px;
+  transform: scale(1.03);
+  filter: blur(0px);
+  opacity: 1;
+}
+.lyric-line.near {
+  color: var(--text-sub);
+  filter: blur(0.2px);
+  opacity: 0.82;
+}
+.lyric-line.far {
+  filter: blur(0.65px);
+  opacity: 0.45;
+}
+
+/* 飞行共享黑胶层（FLIP 动画专用） */
+#heroVinylFloater {
+  position: absolute;
+  z-index: 46;
+  pointer-events: none;
+  opacity: 0;
+  top: 0;
+  left: 0;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+/* 满帧丝滑进度条 */
+.smooth-seek-wrap {
+  position: relative;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+.smooth-seek-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--seek-track-bg);
+  overflow: visible;
+  transition: height 0.18s ease;
+}
+.smooth-seek-wrap.dragging .smooth-seek-track,
+.smooth-seek-wrap:active .smooth-seek-track {
+  height: 6px;
+}
+.smooth-seek-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 9999px;
+  background: var(--seek-fill-bg);
+}
+.smooth-seek-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--seek-fill-bg);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.38);
+  transition: transform 0.16s ease;
+}
+.smooth-seek-wrap.dragging .smooth-seek-thumb {
+  transform: translate(-50%, -50%) scale(1.28);
+}
+
+/* 播放模式：大圆角胶囊轨道 + S型贝塞尔丝带液态流动动画 */
+.mode-flow-svg {
+  overflow: visible;
+}
+@keyframes modeRibbonStream {
+  0% { stroke-dashoffset: 100; opacity: 0.35; }
+  100% { stroke-dashoffset: 0; opacity: 1; }
+}
+@keyframes modeLoopGlide {
+  0% { transform: rotate(-18deg) scale(0.9); }
+  60% { transform: rotate(3deg) scale(1.03); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+@keyframes modeShuffleGlide {
+  0% { transform: translate3d(-2.5px, 0, 0) scale(0.93); }
+  60% { transform: translate3d(1px, 0, 0) scale(1.02); }
+  100% { transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes modeBadgeSpring {
+  0% { transform: scale(0.25); opacity: 0; }
+  65% { transform: scale(1.16); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.mode-flow-svg.flow-loop {
+  animation: modeLoopGlide 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.mode-flow-svg.flow-shuffle {
+  animation: modeShuffleGlide 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.mode-flow-svg.flow-loop .flow-track,
+.mode-flow-svg.flow-shuffle .flow-track {
+  stroke-dasharray: 100;
+  animation: modeRibbonStream 0.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.mode-flow-svg.flow-shuffle .flow-track-2 {
+  animation-delay: 0.045s;
+}
+.mode-flow-svg .mode-one-num {
+  transform-origin: 12px 12px;
+}
+.mode-flow-svg.flow-loop .mode-one-num {
+  animation: modeBadgeSpring 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 音量图标本体档位切换声波回弹反馈 */
+@keyframes volIconWavePop {
+  0% { transform: scale(0.82); }
+  55% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+.vol-icon-feedback {
+  animation: volIconWavePop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 「我的」右上角唯一设置齿轮点击旋转回弹反馈 */
+@keyframes gearSpinPop {
+  0% { transform: scale(0.84) rotate(0deg); }
+  60% { transform: scale(1.1) rotate(76deg); }
+  100% { transform: scale(1) rotate(60deg); }
+}
+.gear-feedback-anim {
+  animation: gearSpinPop 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 底部辅控三键弹出浮层 */
+.utility-popover {
+  position: absolute;
+  bottom: 46px;
+  z-index: 52;
+  background: var(--drawer-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(0, 10px, 0) scale(0.94);
+  transition:
+    opacity 0.22s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.22s;
+}
+.utility-popover.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.22s ease,
+    transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+
+/* 丝滑底部抽屉 */
+.drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.52);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+}
+.drawer-backdrop.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 0.3s ease, visibility 0s linear 0s;
+}
+.bottom-sheet-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 56;
+  padding-bottom: calc(18px + var(--safe-bottom));
+  background: var(--drawer-bg);
+  backdrop-filter: blur(26px) saturate(160%);
+  -webkit-backdrop-filter: blur(26px) saturate(160%);
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+  box-shadow: 0 -14px 42px rgba(0, 0, 0, 0.48);
+  transform: translate3d(0, 104%, 0);
+  will-change: transform;
+  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.bottom-sheet-drawer.open {
+  transform: translate3d(0, 0, 0);
+}
+
+/* 右侧半屏设置抽屉 */
+.right-half-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 60%;
+  min-width: 226px;
+  max-width: 258px;
+  z-index: 58;
+  padding-top: calc(16px + var(--safe-top));
+  padding-bottom: calc(20px + var(--safe-bottom));
+  padding-left: 14px;
+  padding-right: calc(14px + var(--safe-right));
+  background: var(--side-drawer-bg);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  border-left: 1px solid var(--divider);
+  box-shadow: -16px 0 42px rgba(0, 0, 0, 0.45);
+  transform: translate3d(104%, 0, 0);
+  will-change: transform;
+  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.right-half-drawer.open {
+  transform: translate3d(0, 0, 0);
+}
+
+/* 设置折叠下拉面板 */
+.accordion-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.accordion-body.open {
+  grid-template-rows: 1fr;
+}
+.accordion-inner {
+  overflow: hidden;
+}
+
+/* 浅色 / 深色胶囊分段开关 + 太阳落山 / 月亮升起原地微动画 */
+.theme-seg-wrap {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--card-border);
+}
+.theme-seg-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 9px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  transition: transform 0.34s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.android-frame[data-theme="dark"] .theme-seg-pill {
+  transform: translate3d(100%, 0, 0);
+}
+.android-frame[data-theme="light"] .theme-seg-pill {
+  transform: translate3d(0%, 0, 0);
+}
+.theme-seg-btn {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  transition: color 0.25s ease;
+}
+.android-frame[data-theme="dark"] .theme-seg-btn[data-target="dark"] {
+  color: #09090b;
+}
+.android-frame[data-theme="dark"] .theme-seg-btn[data-target="light"] {
+  color: var(--text-sub);
+}
+.android-frame[data-theme="light"] .theme-seg-btn[data-target="light"] {
+  color: #09090b;
+}
+.android-frame[data-theme="light"] .theme-seg-btn[data-target="dark"] {
+  color: var(--text-sub);
+}
+
+@keyframes horizonRise {
+  0% { transform: translateY(11px) rotate(-35deg) scale(0.7); opacity: 0.2; }
+  100% { transform: translateY(0) rotate(0deg) scale(1); opacity: 1; }
+}
+@keyframes horizonSet {
+  0% { transform: translateY(-4px) rotate(0deg) scale(1); opacity: 1; }
+  55% { transform: translateY(9px) rotate(28deg) scale(0.78); opacity: 0.35; }
+  100% { transform: translateY(0) rotate(0deg) scale(0.92); opacity: 0.85; }
+}
+.sun-icon.rising, .moon-icon.rising {
+  animation: horizonRise 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.sun-icon.setting, .moon-icon.setting {
+  animation: horizonSet 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 帧率三档分段开关 + 小火箭可开关喷射尾气动画 */
+.fps-seg-wrap {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.15fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--input-bg);
+  border: 1px solid var(--card-border);
+}
+.fps-btn {
+  height: 30px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-sub);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: background 0.24s ease, color 0.24s ease, box-shadow 0.24s ease;
+}
+.fps-btn.active[data-fps="30"] {
+  background: rgba(16, 185, 129, 0.22);
+  color: #34d399;
+}
+.android-frame[data-theme="light"] .fps-btn.active[data-fps="30"] {
+  background: #10b981;
+  color: #ffffff;
+}
+.fps-btn.active[data-fps="60"] {
+  background: rgba(59, 130, 246, 0.24);
+  color: #60a5fa;
+}
+.android-frame[data-theme="light"] .fps-btn.active[data-fps="60"] {
+  background: #2563eb;
+  color: #ffffff;
+}
+.fps-btn.active[data-fps="max"] {
+  background: linear-gradient(135deg, #f59e0b 0%, #ef4444 100%);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(239, 68, 68, 0.32);
+}
+
+.rocket-exhaust {
+  opacity: 0;
+  transform-origin: 7px 17px;
+}
+@keyframes exhaustFlame {
+  0%, 100% { opacity: 0.95; transform: scale(1) translate(-0.5px, 0.5px); }
+  50% { opacity: 0.5; transform: scale(1.38) translate(-1.8px, 1.8px); }
+}
+.exhaust-on .rocket-exhaust {
+  opacity: 1;
+  animation: exhaustFlame 0.32s ease-in-out infinite;
+}
+
+/* 待播清单三柱动态音律条 */
+@keyframes eqBarBounce {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+.eq-bar {
+  width: 2.5px;
+  height: 12px;
+  border-radius: 2px;
+  background: #f59e0b;
+  transform-origin: bottom;
+}
+.playing .eq-bar:nth-child(1) { animation: eqBarBounce 0.55s ease-in-out infinite; }
+.playing .eq-bar:nth-child(2) { animation: eqBarBounce 0.55s ease-in-out 0.16s infinite; }
+.playing .eq-bar:nth-child(3) { animation: eqBarBounce 0.55s ease-in-out 0.3s infinite; }
+.paused .eq-bar { transform: scaleY(0.35); }
+
+/* 轻量业务提示条（仅用于下载完成/插件安装/账号操作，绝不用于设置切换） */
+.mini-notice {
+  position: absolute;
+  top: max(14px, calc(var(--safe-top) + 6px));
+  left: 50%;
+  transform: translate3d(-50%, -22px, 0);
+  z-index: 80;
+  padding: 7px 14px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: rgba(20, 22, 30, 0.92);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease, transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  white-space: nowrap;
+}
+.mini-notice.show {
+  opacity: 1;
+  transform: translate3d(-50%, 0, 0);
+}

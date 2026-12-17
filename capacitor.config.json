@@ -1,0 +1,15 @@
+{
+  "appId": "com.coda.musicplayer",
+  "appName": "Coda",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true,
+    "backgroundColor": "#0d0e13",
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "coda-music-player",
+  "version": "1.0.0",
+  "description": "Coda 聚合音乐播放器 - Capacitor Android 原生工程",
+  "private": true,
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/tailwind-input.css -o ./www/tailwind.css --minify",
+    "build": "npm run build:css",
+    "cap:sync": "npm run build:css && cap sync android",
+    "verify": "node ./scripts/verify-app.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.2.1",
+    "@capacitor/cli": "^6.2.1",
+    "@capacitor/core": "^6.2.1"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  }
+}
