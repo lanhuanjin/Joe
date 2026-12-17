@@ -147,10 +147,13 @@ assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局�
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('id="aboutUpdateDrawer"'), 'Missing About & GitHub Auto-Update drawer');
 assert(html.includes('floating-settings-btn') && html.includes('>JoeFree<'), 'Missing fixed top-right settings button or JoeFree brand title');
-assert(playbackSvc.includes('android.media.session.MediaSession') && playbackSvc.includes('METADATA_KEY_DURATION') && playbackSvc.includes('ACTION_SEEK_TO') && playbackSvc.includes('R.drawable.ic_media_play'), 'Missing Framework MediaSession lock-screen progress bar & vector icons');
-assert(mediaPlugin.includes('public void downloadAndInstallApk(') && mediaPlugin.includes('public void getAppVersion('), 'Missing native APK auto-updater methods');
+assert(playbackSvc.includes('MediaSessionCompat') && playbackSvc.includes('METADATA_KEY_DURATION') && playbackSvc.includes('ACTION_SEEK_TO') && playbackSvc.includes('CATEGORY_TRANSPORT') && playbackSvc.includes('R.drawable.ic_media_play'), 'Missing MediaSessionCompat lock-screen progress bar & vector icons');
+assert(mediaPlugin.includes('public void downloadAndInstallApk(') && mediaPlugin.includes('public void getAppVersion(') && mediaPlugin.includes('public void saveQrAndLaunchApp('), 'Missing native APK auto-updater or native app launch methods');
 assert(css.includes('.full-play-main-btn') && css.includes('background: transparent !important;'), 'Missing pure transparent Apple Music play/pause button');
 assert(css.includes('.floating-nav-wrap.search-morphed') && html.includes('id="bottomSearchMorphBar"') && srcJs.includes('initLiquidNavDrag'), 'Missing morphing bottom search bar or liquid glass drag glider');
+assert(srcJs.includes('searchNeteaseDirect') && srcJs.includes('searchDeezerGlobal') && srcJs.includes('compileMusicFreePlugin'), 'Missing expanded global catalogs or real MusicFree plugin runner');
+assert(srcJs.includes('type=3') && srcJs.includes('launchNativeAppQrAuth'), 'Missing Netease type=3 QR fix or direct app launch auth');
+assert(html.includes('am-lib-list') && css.includes('.am-lib-row'), 'Missing Apple Music minimalist library layout');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

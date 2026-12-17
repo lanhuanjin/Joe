@@ -256,7 +256,46 @@ html, body {
   display: none;
 }
 
-/* 搜索态底栏原地变形（与主导航共用底部 58px 轨道，永远最多只有 2 层胶囊，绝不叠三层） */
+/* Apple Music 音乐库极简无框分隔线入口列表 */
+.am-lib-list {
+  display: flex;
+  flex-direction: column;
+}
+.am-lib-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 4px;
+  color: var(--text-main);
+  transition: opacity 0.15s ease, transform 0.16s ease;
+}
+.am-lib-row:active {
+  opacity: 0.65;
+  transform: scale(0.99);
+}
+.am-lib-row::after {
+  content: '';
+  position: absolute;
+  left: 38px;
+  right: 0;
+  bottom: 0;
+  height: 0.5px;
+  background: var(--divider);
+}
+.am-lib-row:last-child::after {
+  display: none;
+}
+.am-lib-icon {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* 搜索态底栏原地变形（Apple 0.36s 物理错峰弹簧过渡：导航栏向左微缩淡出，搜索框自右丝滑展开） */
 .floating-nav-wrap {
   position: absolute;
   left: calc(14px + var(--safe-left));
@@ -265,11 +304,22 @@ html, body {
   height: 58px;
   z-index: 26;
 }
+.floating-nav-wrap .ios-tab-bar {
+  transform-origin: left center;
+  transition:
+    opacity 0.28s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear 0s;
+}
 .floating-nav-wrap.search-morphed .ios-tab-bar {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: scale(0.95);
+  transform: translate3d(-18px, 0, 0) scale(0.92);
+  transition:
+    opacity 0.22s ease,
+    transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear 0.28s;
 }
 .bottom-search-morph-bar {
   position: absolute;
@@ -283,15 +333,22 @@ html, body {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: scale(0.95);
-  transition: opacity 0.24s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.24s;
+  transform-origin: right center;
+  transform: translate3d(22px, 0, 0) scale(0.92);
+  transition:
+    opacity 0.22s ease,
+    transform 0.32s cubic-bezier(0.32, 0.72, 0, 1),
+    visibility 0s linear 0.26s;
 }
 .floating-nav-wrap.search-morphed .bottom-search-morph-bar {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: scale(1);
-  transition: opacity 0.24s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
+  transform: translate3d(0, 0, 0) scale(1);
+  transition:
+    opacity 0.28s cubic-bezier(0.32, 0.72, 0, 1) 0.05s,
+    transform 0.38s cubic-bezier(0.22, 1.08, 0.36, 1) 0.03s,
+    visibility 0s linear 0s;
 }
 .search-morph-back-btn {
   width: 50px;

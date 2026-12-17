@@ -150,117 +150,71 @@
           <div id="searchResultList" class="am-track-list"></div>
         </section>
 
-        <!-- Tab 2: 音乐库 (Apple Music 极简大标题 + 2×2 轻量玻璃卡 + 歌单列表) -->
-        <section id="tabPage-library" class="tab-page space-y-5">
-          <div class="flex items-end justify-between pr-12 pt-0.5">
-            <div>
-              <h1 class="text-[26px] font-bold tracking-tight leading-tight">音乐库</h1>
-            </div>
-            <button
-              type="button"
-              onclick="triggerLocalAudioImport()"
-              class="px-3 py-1.5 rounded-full coda-card text-[11.5px] font-semibold flex items-center gap-1 active:scale-95 transition-transform"
-              style="color: var(--text-sub);"
-            >
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
-                <line x1="12" y1="5" x2="12" y2="19"></line>
-                <line x1="5" y1="12" x2="19" y2="12"></line>
-              </svg>
-              <span>导入音频</span>
+        <!-- Tab 2: 音乐库 (1:1 Apple Music 资料库极简审美：清爽列表入口 + 2列大封面歌单网格) -->
+        <section id="tabPage-library" class="tab-page space-y-6">
+          <div class="pr-12 pt-0.5">
+            <h1 class="text-[26px] font-bold tracking-tight leading-tight">音乐库</h1>
+          </div>
+
+          <!-- Apple Music 极简无框分隔线入口列表（无重复导入按钮打架，清爽高级） -->
+          <div class="am-lib-list">
+            <button type="button" onclick="openPlaylistDetail('liked')" class="am-lib-row">
+              <span class="am-lib-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fa233b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                </svg>
+              </span>
+              <span class="flex-1 text-left text-[16px] font-medium">我喜欢的音乐</span>
+              <span id="likedCountLabel" class="text-[12.5px] mr-1" style="color: var(--text-muted);">2 首</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+
+            <button type="button" onclick="openPlaylistDetail('recent')" class="am-lib-row">
+              <span class="am-lib-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fa233b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <polyline points="12 7 12 12 15.5 14"></polyline>
+                </svg>
+              </span>
+              <span class="flex-1 text-left text-[16px] font-medium">最近播放</span>
+              <span id="recentCountLabel" class="text-[12.5px] mr-1" style="color: var(--text-muted);">5 首</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+
+            <button type="button" onclick="openPlaylistDetail('local')" class="am-lib-row">
+              <span class="am-lib-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fa233b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 15v3.2a2.2 2.2 0 0 1-2.2 2.2H6.2A2.2 2.2 0 0 1 4 18.2V15"></path>
+                  <polyline points="7.5 10.2 12 14.8 16.5 10.2"></polyline>
+                  <line x1="12" y1="14.8" x2="12" y2="3.8"></line>
+                </svg>
+              </span>
+              <span class="flex-1 text-left text-[16px] font-medium">本地与已下载</span>
+              <span id="localCountLabel" class="text-[12.5px] mr-1" style="color: var(--text-muted);">0 首</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+
+            <button type="button" onclick="triggerLocalAudioImport()" class="am-lib-row">
+              <span class="am-lib-icon">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fa233b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+                  <line x1="12" y1="11" x2="12" y2="17"></line>
+                  <line x1="9" y1="14" x2="15" y2="14"></line>
+                </svg>
+              </span>
+              <span class="flex-1 text-left text-[16px] font-medium">导入本地音频</span>
+              <span class="text-[12px] mr-1" style="color: var(--text-muted);">FLAC / MP3</span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
           </div>
 
-          <!-- 2×2 快捷入口卡：我喜欢的音乐 / 最近播放 / 本地与已下载 / 导入本地音频 -->
-          <div class="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onclick="openPlaylistDetail('liked')"
-              class="p-3.5 rounded-2xl coda-card text-left flex flex-col justify-between min-h-[92px] active:scale-[0.97] transition-transform relative overflow-hidden"
-            >
-              <div class="flex items-center justify-between w-full">
-                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: rgba(244, 63, 94, 0.16);">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="#f43f5e" stroke="#f43f5e" stroke-width="2">
-                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-                  </svg>
-                </div>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </div>
-              <div class="mt-2.5">
-                <div class="text-[13.5px] font-bold">我喜欢的音乐</div>
-                <div id="likedCountLabel" class="text-[11px] mt-0.5" style="color: var(--text-muted);">2 首红心收藏</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onclick="openPlaylistDetail('recent')"
-              class="p-3.5 rounded-2xl coda-card text-left flex flex-col justify-between min-h-[92px] active:scale-[0.97] transition-transform relative overflow-hidden"
-            >
-              <div class="flex items-center justify-between w-full">
-                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: rgba(168, 85, 247, 0.16);">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c084fc" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9"></circle>
-                    <polyline points="12 7 12 12 15.5 14"></polyline>
-                  </svg>
-                </div>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </div>
-              <div class="mt-2.5">
-                <div class="text-[13.5px] font-bold">最近播放</div>
-                <div id="recentCountLabel" class="text-[11px] mt-0.5" style="color: var(--text-muted);">5 首播放足迹</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onclick="openPlaylistDetail('local')"
-              class="p-3.5 rounded-2xl coda-card text-left flex flex-col justify-between min-h-[92px] active:scale-[0.97] transition-transform relative overflow-hidden"
-            >
-              <div class="flex items-center justify-between w-full">
-                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: rgba(16, 185, 129, 0.16);">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M20 15v3.2a2.2 2.2 0 0 1-2.2 2.2H6.2A2.2 2.2 0 0 1 4 18.2V15"></path>
-                    <polyline points="7.5 10.2 12 14.8 16.5 10.2"></polyline>
-                    <line x1="12" y1="14.8" x2="12" y2="3.8"></line>
-                  </svg>
-                </div>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </div>
-              <div class="mt-2.5">
-                <div class="text-[13.5px] font-bold">本地与已下载</div>
-                <div id="localCountLabel" class="text-[11px] mt-0.5" style="color: var(--text-muted);">0 首离线曲目</div>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onclick="triggerLocalAudioImport()"
-              class="p-3.5 rounded-2xl coda-card text-left flex flex-col justify-between min-h-[92px] active:scale-[0.97] transition-transform relative overflow-hidden"
-            >
-              <div class="flex items-center justify-between w-full">
-                <div class="w-8 h-8 rounded-xl flex items-center justify-center" style="background: rgba(56, 189, 248, 0.16);">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
-                    <line x1="12" y1="11" x2="12" y2="17"></line>
-                    <line x1="9" y1="14" x2="15" y2="14"></line>
-                  </svg>
-                </div>
-                <span class="text-[10px] px-1.5 py-0.5 rounded-md font-medium" style="background: rgba(56, 189, 248, 0.14); color: #38bdf8;">无损直解</span>
-              </div>
-              <div class="mt-2.5">
-                <div class="text-[13.5px] font-bold">导入本地音频</div>
-                <div class="text-[11px] mt-0.5" style="color: var(--text-muted);">MP3 / FLAC / WAV</div>
-              </div>
-            </button>
-          </div>
-
-          <!-- 下方：封面歌单列表（内置精选封面歌单 + 已绑定平台同步歌单） -->
-          <div class="space-y-2.5">
+          <!-- 下方：Apple Music 标志性 2 列正方形高清大封面歌单网格 -->
+          <div class="space-y-3">
             <div class="flex items-center justify-between px-0.5">
-              <h3 class="text-[14px] font-bold">我的歌单</h3>
-              <span id="libraryPlaylistCountLabel" class="text-[11px]" style="color: var(--text-muted);">3 个歌单</span>
+              <h2 class="text-[19px] font-bold tracking-tight">精选歌单</h2>
+              <span id="libraryPlaylistCountLabel" class="text-[12px]" style="color: var(--text-muted);">4 个歌单</span>
             </div>
-            <div id="libraryPlaylistsGrid" class="space-y-2"></div>
+            <div id="libraryPlaylistsGrid" class="grid grid-cols-2 gap-3.5"></div>
           </div>
         </section>
 
@@ -936,15 +890,25 @@
               </p>
             </div>
 
-            <button
-              id="qrConfirmBtn"
-              type="button"
-              onclick="launchOfficialWebAuth()"
-              class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
-              style="background: linear-gradient(135deg, #00b4db, #2563eb);"
-            >
-              打开官方网页登录 · 自动导入凭证
-            </button>
+            <div class="space-y-2">
+              <button
+                id="qrConfirmBtn"
+                type="button"
+                onclick="launchNativeAppQrAuth()"
+                class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
+                style="background: linear-gradient(135deg, #00b4db, #2563eb);"
+              >
+                保存二维码并直接打开本机 App 扫码
+              </button>
+              <button
+                type="button"
+                onclick="launchOfficialWebAuth()"
+                class="w-full py-1.5 text-[11.5px] font-medium text-center active:opacity-70"
+                style="color: var(--text-muted);"
+              >
+                未安装该 App？使用内置官方网页登录 ›
+              </button>
+            </div>
           </div>
 
           <!-- 模式 2：Cookie 本地凭证直连 -->
@@ -1178,7 +1142,7 @@
         >
           <span class="text-[12.5px] font-semibold">关于软件 · 检查更新</span>
           <div class="flex items-center gap-1">
-            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.6</span>
+            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.7</span>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted);">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
@@ -1202,7 +1166,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.6</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.7</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">

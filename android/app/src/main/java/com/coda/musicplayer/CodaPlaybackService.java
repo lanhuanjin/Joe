@@ -12,29 +12,37 @@ import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.drawable.Icon;
 import android.media.AudioManager;
-import android.media.MediaMetadata;
-import android.media.session.MediaSession;
-import android.media.session.PlaybackState;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.support.v4.media.MediaMetadataCompat;
+import android.support.v4.media.session.MediaSessionCompat;
+import android.support.v4.media.session.PlaybackStateCompat;
 import android.util.Base64;
 
 import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+import androidx.media.app.NotificationCompat.MediaStyle;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Android 10+ Framework 原生 MediaSession 前台媒体播放保活服务。
- * 直连 android.media.session.MediaSession + Notification.MediaStyle，
- * 100% 兼容小米 HyperOS / 华为 / OPPO / vivo / 原生安卓 SystemUI 媒体卡片：
- * - 完整显示锁屏 & 通知中心实时流动进度条并支持拖拽进度（METADATA_KEY_DURATION + ACTION_SEEK_TO）
- * - 使用矢量高清 VectorDrawable 图标（彻底告别锯齿马赛克按键）
- * - 绝不向系统抢占 AudioFocus，彻底避免与 WebView <audio> 发生声音焦点互杀
+ * Android 10+ AndroidX MediaSessionCompat + NotificationCompat.MediaStyle 黄金标准媒体保活服务。
+ * - 完整设置 setPlaybackToLocal(STREAM_MUSIC) + CATEGORY_TRANSPORT + METADATA_KEY_DURATION + ACTION_SEEK_TO，
+ *   让小米 HyperOS / 华为 / OPPO / vivo / 原生安卓系统控制中心与锁屏识别为完整「系统媒体播控卡片」（带居中大按钮 + 实时流动进度条 + 拖拽进度）
+ * - 原生线程直接拉取 https 真实高清专辑图（彻底绕过 WebView Canvas CORS 限制，通知栏与锁屏 100% 显示真实专辑封面）
+ * - 使用矢量高清 VectorDrawable 图标，且绝不抢占 WebView <audio> 音频焦点
  */
 public class CodaPlaybackService extends Service {
-    public static final String CHANNEL_ID = "joefree_media_playback_channel";
+    public static final String CHANNEL_ID = "joefree_media_playback_channel_v2";
     public static final int NOTIFICATION_ID = 4102;
 
     public static final String ACTION_SYNC_ALL = "com.coda.musicplayer.ACTION_SYNC_ALL";
@@ -44,14 +52,16 @@ public class CodaPlaybackService extends Service {
     public static final String ACTION_CMD_TOGGLE = "com.coda.musicplayer.CMD_TOGGLE";
     public static final String ACTION_CMD_NEXT = "com.coda.musicplayer.CMD_NEXT";
 
-    private static volatile String pendingArtworkDataUrl = null;
+    private static final ExecutorService ARTWORK_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static volatile String pendingArtworkSource = null;
 
-    public static void setPendingArtwork(@Nullable String dataUrl) {
-        pendingArtworkDataUrl = dataUrl;
+    public static void setPendingArtwork(@Nullable String artworkOrUrl) {
+        pendingArtworkSource = artworkOrUrl;
     }
 
-    private MediaSession mediaSession;
+    private MediaSessionCompat mediaSession;
     private PowerManager.WakeLock wakeLock;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private String currentTitle = "Black";
     private String currentArtist = "G-DRAGON/JENNIE";
@@ -61,6 +71,7 @@ public class CodaPlaybackService extends Service {
     private long basePositionMs = 0L;
     private long basePositionElapsedRealtimeMs = 0L;
     private Bitmap currentArtworkBitmap = null;
+    private String lastLoadedArtworkKey = "";
     private boolean isInForeground = false;
 
     private final BroadcastReceiver becomingNoisyReceiver = new BroadcastReceiver() {
@@ -71,7 +82,7 @@ public class CodaPlaybackService extends Service {
                 currentIsPlaying = false;
                 updateWakeLock(false);
                 CodaMediaPlugin.dispatchMediaAction("pause", -1);
-                pushFrameworkMediaSession();
+                pushMediaSessionCompat();
                 refreshForegroundNotification();
             }
         }
@@ -109,8 +120,13 @@ public class CodaPlaybackService extends Service {
         } catch (Exception ignored) {
         }
 
-        mediaSession = new MediaSession(this, "JoeFreeMediaSession");
-        mediaSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        mediaSession = new MediaSessionCompat(this, "JoeFreeMediaSession");
+        mediaSession.setFlags(
+                MediaSessionCompat.FLAG_HANDLES_MEDIA_BUTTONS
+                        | MediaSessionCompat.FLAG_HANDLES_TRANSPORT_CONTROLS
+        );
+        // 关键：绑定本地音乐流，确保 HyperOS / Android 11+ SystemUI 将其识别为完整媒体控制卡片（带进度条与居中按钮）
+        mediaSession.setPlaybackToLocal(AudioManager.STREAM_MUSIC);
 
         Intent openAppIntent = new Intent(this, MainActivity.class);
         openAppIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -122,14 +138,14 @@ public class CodaPlaybackService extends Service {
         );
         mediaSession.setSessionActivity(sessionActivity);
 
-        mediaSession.setCallback(new MediaSession.Callback() {
+        mediaSession.setCallback(new MediaSessionCompat.Callback() {
             @Override
             public void onPlay() {
                 snapshotCurrentPosition();
                 currentIsPlaying = true;
                 updateWakeLock(true);
                 CodaMediaPlugin.dispatchMediaAction("play", -1);
-                pushFrameworkMediaSession();
+                pushMediaSessionCompat();
                 refreshForegroundNotification();
             }
 
@@ -139,7 +155,7 @@ public class CodaPlaybackService extends Service {
                 currentIsPlaying = false;
                 updateWakeLock(false);
                 CodaMediaPlugin.dispatchMediaAction("pause", -1);
-                pushFrameworkMediaSession();
+                pushMediaSessionCompat();
                 refreshForegroundNotification();
             }
 
@@ -159,7 +175,8 @@ public class CodaPlaybackService extends Service {
                     basePositionMs = currentDurationMs > 0L ? Math.min(pos, currentDurationMs) : pos;
                     basePositionElapsedRealtimeMs = SystemClock.elapsedRealtime();
                     CodaMediaPlugin.dispatchMediaAction("seek", basePositionMs);
-                    pushFrameworkMediaSession();
+                    pushMediaSessionCompat();
+                    refreshForegroundNotification();
                 }
             }
 
@@ -170,7 +187,7 @@ public class CodaPlaybackService extends Service {
         });
 
         mediaSession.setActive(true);
-        pushFrameworkMediaSession();
+        pushMediaSessionCompat();
 
         IntentFilter noisyFilter = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         try {
@@ -217,11 +234,8 @@ public class CodaPlaybackService extends Service {
                     updateWakeLock(currentIsPlaying);
                 }
 
-                Bitmap decoded = decodeDataUrlBitmap(pendingArtworkDataUrl);
-                if (decoded != null) {
-                    currentArtworkBitmap = decoded;
-                }
-                pushFrameworkMediaSession();
+                loadArtworkAsyncIfNeeded(pendingArtworkSource);
+                pushMediaSessionCompat();
                 refreshForegroundNotification();
             } else if (ACTION_SYNC_STATE.equals(action)) {
                 long incomingDur = intent.getLongExtra("durationMs", -1L);
@@ -237,7 +251,7 @@ public class CodaPlaybackService extends Service {
                 }
                 currentIsPlaying = intent.getBooleanExtra("isPlaying", false);
                 updateWakeLock(currentIsPlaying);
-                pushFrameworkMediaSession();
+                pushMediaSessionCompat();
                 refreshForegroundNotification();
             } else if (ACTION_CMD_PREV.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("prev", -1);
@@ -250,33 +264,80 @@ public class CodaPlaybackService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void pushFrameworkMediaSession() {
+    private void loadArtworkAsyncIfNeeded(@Nullable final String src) {
+        if (src == null || src.isEmpty() || src.equals(lastLoadedArtworkKey)) return;
+        lastLoadedArtworkKey = src;
+
+        if (src.startsWith("data:image/") && !src.startsWith("data:image/svg")) {
+            Bitmap bmp = decodeDataUrlBitmap(src);
+            if (bmp != null) {
+                currentArtworkBitmap = bmp;
+            }
+            return;
+        }
+
+        if (src.startsWith("http://") || src.startsWith("https://")) {
+            ARTWORK_EXECUTOR.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    URL u = new URL(src);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setConnectTimeout(6000);
+                    conn.setReadTimeout(8000);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                    if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                        try (InputStream is = conn.getInputStream()) {
+                            Bitmap decoded = BitmapFactory.decodeStream(is);
+                            if (decoded != null) {
+                                Bitmap scaled = Bitmap.createScaledBitmap(decoded, 256, 256, true);
+                                mainHandler.post(() -> {
+                                    currentArtworkBitmap = scaled;
+                                    pushMediaSessionCompat();
+                                    refreshForegroundNotification();
+                                });
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) {
+                        try { conn.disconnect(); } catch (Exception ignored) {}
+                    }
+                }
+            });
+        }
+    }
+
+    private void pushMediaSessionCompat() {
         if (mediaSession == null) return;
         try {
             long safeDur = Math.max(1000L, currentDurationMs);
-            MediaMetadata.Builder meta = new MediaMetadata.Builder()
-                    .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-                    .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
-                    .putString(MediaMetadata.METADATA_KEY_ALBUM, currentAlbum)
-                    .putLong(MediaMetadata.METADATA_KEY_DURATION, safeDur);
+            MediaMetadataCompat.Builder meta = new MediaMetadataCompat.Builder()
+                    .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentArtist)
+                    .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, currentAlbum)
+                    .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, safeDur);
+
             if (currentArtworkBitmap != null) {
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, currentArtworkBitmap);
-                meta.putBitmap(MediaMetadata.METADATA_KEY_ART, currentArtworkBitmap);
+                meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, currentArtworkBitmap);
+                meta.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, currentArtworkBitmap);
+                meta.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, currentArtworkBitmap);
             }
             mediaSession.setMetadata(meta.build());
 
-            long actions = PlaybackState.ACTION_PLAY
-                    | PlaybackState.ACTION_PAUSE
-                    | PlaybackState.ACTION_PLAY_PAUSE
-                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS
-                    | PlaybackState.ACTION_SKIP_TO_NEXT
-                    | PlaybackState.ACTION_SEEK_TO
-                    | PlaybackState.ACTION_STOP;
+            long actions = PlaybackStateCompat.ACTION_PLAY
+                    | PlaybackStateCompat.ACTION_PAUSE
+                    | PlaybackStateCompat.ACTION_PLAY_PAUSE
+                    | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS
+                    | PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+                    | PlaybackStateCompat.ACTION_SEEK_TO
+                    | PlaybackStateCompat.ACTION_STOP;
 
-            PlaybackState state = new PlaybackState.Builder()
+            PlaybackStateCompat state = new PlaybackStateCompat.Builder()
                     .setActions(actions)
                     .setState(
-                            currentIsPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED,
+                            currentIsPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED,
                             computeLivePositionMs(),
                             currentIsPlaying ? 1.0f : 0.0f,
                             SystemClock.elapsedRealtime()
@@ -344,43 +405,32 @@ public class CodaPlaybackService extends Service {
         PendingIntent togglePi = buildServiceActionIntent(ACTION_CMD_TOGGLE, 12);
         PendingIntent nextPi = buildServiceActionIntent(ACTION_CMD_NEXT, 13);
 
-        Notification.Action prevAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_media_prev),
-                "上一首",
-                prevPi
-        ).build();
-
-        Notification.Action toggleAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, currentIsPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play),
-                currentIsPlaying ? "暂停" : "播放",
-                togglePi
-        ).build();
-
-        Notification.Action nextAction = new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_media_next),
-                "下一首",
-                nextPi
-        ).build();
-
-        Notification.Builder builder = new Notification.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_joefree)
                 .setContentTitle(currentTitle)
                 .setContentText(currentArtist)
                 .setSubText(currentAlbum)
                 .setContentIntent(contentIntent)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setOngoing(currentIsPlaying)
+                .setShowWhen(false)
+                .setSilent(true)
                 .setOnlyAlertOnce(true)
-                .setColorized(true)
-                .addAction(prevAction)
-                .addAction(toggleAction)
-                .addAction(nextAction);
+                .addAction(R.drawable.ic_media_prev, "上一首", prevPi)
+                .addAction(
+                        currentIsPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play,
+                        currentIsPlaying ? "暂停" : "播放",
+                        togglePi
+                )
+                .addAction(R.drawable.ic_media_next, "下一首", nextPi);
 
         if (currentArtworkBitmap != null) {
             builder.setLargeIcon(currentArtworkBitmap);
         }
         if (mediaSession != null) {
-            builder.setStyle(new Notification.MediaStyle()
+            builder.setStyle(new MediaStyle()
                     .setMediaSession(mediaSession.getSessionToken())
                     .setShowActionsInCompactView(0, 1, 2));
         }
@@ -402,11 +452,12 @@ public class CodaPlaybackService extends Service {
     private void createNotificationChannel() {
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "JoeFree 媒体播放",
+                "JoeFree 媒体播控",
                 NotificationManager.IMPORTANCE_LOW
         );
-        channel.setDescription("提供锁屏进度条、通知中心媒体卡片与后台保活");
+        channel.setDescription("提供锁屏与控制中心实时进度条、专辑封面与切歌控制");
         channel.setShowBadge(false);
+        channel.setSound(null, null);
         channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm != null) {

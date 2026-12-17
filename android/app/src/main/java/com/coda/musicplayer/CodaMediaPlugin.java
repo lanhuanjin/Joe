@@ -430,6 +430,73 @@ public class CodaMediaPlugin extends Plugin {
         });
     }
 
+    /**
+     * 一键保存官方二维码到系统相册并直接拉起手机上已安装的对应官方音乐 App（免网页重新输密码）
+     */
+    @PluginMethod
+    public void saveQrAndLaunchApp(PluginCall call) {
+        final String packageName = call.getString("packageName", "");
+        final String fallbackPkg = call.getString("fallbackPackage", "");
+        final String base64Png = call.getString("base64Png", "");
+        final String deepLink = call.getString("deepLink", "");
+        final Context ctx = getContext();
+
+        boolean savedToGallery = false;
+        if (base64Png != null && !base64Png.isEmpty()) {
+            try {
+                byte[] bytes = Base64.decode(base64Png, Base64.DEFAULT);
+                ContentResolver resolver = ctx.getContentResolver();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, "JoeFree_QR_" + System.currentTimeMillis() + ".png");
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/JoeFree");
+                Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    try (OutputStream os = resolver.openOutputStream(uri)) {
+                        if (os != null) {
+                            os.write(bytes);
+                            os.flush();
+                            savedToGallery = true;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        boolean launched = false;
+        PackageManager pm = ctx.getPackageManager();
+        String[] pkgs = new String[]{packageName, fallbackPkg};
+        for (String pkg : pkgs) {
+            if (pkg == null || pkg.isEmpty()) continue;
+            try {
+                Intent launch = pm.getLaunchIntentForPackage(pkg);
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    ctx.startActivity(launch);
+                    launched = true;
+                    break;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        if (!launched && deepLink != null && !deepLink.isEmpty()) {
+            try {
+                Intent uriIntent = new Intent(Intent.ACTION_VIEW, Uri.parse(deepLink));
+                uriIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(uriIntent);
+                launched = true;
+            } catch (Exception ignored) {
+            }
+        }
+
+        JSObject ret = new JSObject();
+        ret.put("launched", launched);
+        ret.put("savedToGallery", savedToGallery);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void openWebAuth(PluginCall call) {
         final String loginUrl = call.getString("url", "");

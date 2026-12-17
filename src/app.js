@@ -245,17 +245,32 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.6', versionCode: 6, isWebPreview: true };
+      return { versionName: '1.0.7', versionCode: 7, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.6',
-        versionCode: Number((res && res.versionCode) || 6),
+        versionName: (res && res.versionName) || '1.0.7',
+        versionCode: Number((res && res.versionCode) || 7),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.6', versionCode: 6, isWebPreview: false };
+      return { versionName: '1.0.7', versionCode: 7, isWebPreview: false };
+    }
+  },
+
+  async saveQrAndLaunchApp(opts) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.saveQrAndLaunchApp !== 'function') return null;
+    try {
+      return await plugin.saveQrAndLaunchApp({
+        packageName: opts.packageName || '',
+        fallbackPackage: opts.fallbackPackage || '',
+        base64Png: opts.base64Png || '',
+        deepLink: opts.deepLink || ''
+      });
+    } catch (_) {
+      return null;
     }
   },
 
@@ -541,37 +556,55 @@ const DEFAULT_ACCOUNTS = [
   }
 ];
 
-/* 内置原版 Coda 风格封面歌单（音乐库下半区） */
+/* 内置 Apple Music 风格高清大封面精选歌单（点开自动实时聚合并缓存多首原唱完整版） */
 const CURATED_PLAYLISTS = [
   {
-    id: 'curated-vinyl-night',
-    title: '黑胶深夜氛围馆',
-    desc: '低吟旋律与柔和鼓点，适合佩戴耳机沉浸聆听',
-    badge: 'Coda 编辑精选',
-    tint: '#c8321e',
-    secondary: '#451412',
-    cover: GD_RED_COVER,
-    trackIds: ['gd-black', 'chenli-xuni', 'jay-sunny']
-  },
-  {
-    id: 'curated-kpop-energy',
-    title: 'K-Pop & 欧美热播现场',
-    desc: '高能节奏与流行金曲跨平台聚合歌单',
-    badge: '全球热榜同步',
-    tint: '#be185d',
-    secondary: '#4c0519',
-    cover: makeSvgCover('#e11d48', '#4c0519', '#fda4af', 'LIVE'),
-    trackIds: ['rose-apt', 'ts-cruel-summer', 'gd-black']
-  },
-  {
-    id: 'curated-chinese-hires',
-    title: '华语经典无损私藏',
-    desc: '横跨多音源通道的耐听华语单曲与民谣精选',
-    badge: 'Hi-Res 聚合',
+    id: 'curated-chinese-classic',
+    title: '华语金曲原唱馆',
+    desc: '周杰伦 · 陈奕迅 · 林俊杰 · 王力宏经典原唱',
+    badge: '华语精选',
+    query: '周杰伦 陈奕迅 林俊杰',
+    region: 'chinese',
     tint: '#2e6b4e',
     secondary: '#10291e',
-    cover: makeSvgCover('#2e6b4e', '#10291e', '#86efac', 'CN'),
-    trackIds: ['jay-sunny', 'chenli-xuni']
+    cover: 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/56/60/a8/5660a842-a60f-f4b1-f3ce-b347b9e97e75/dj.vlstgdwl.jpg/500x500bb.jpg',
+    trackIds: ['jay-wuding']
+  },
+  {
+    id: 'curated-jpop-acg',
+    title: '日音 J-Pop & ACG',
+    desc: 'YOASOBI · 米津玄師 · 藤井風 · Ado 高燃与治愈',
+    badge: '日音精选',
+    query: 'YOASOBI 米津玄師 藤井風',
+    region: 'jpop',
+    tint: '#be185d',
+    secondary: '#4c0519',
+    cover: 'https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/fe/58/79/fe58795c-1628-230a-9ffe-300c04b6627c/194491717186.jpg/500x500bb.jpg',
+    trackIds: ['yoasobi-yoru', 'yonezu-lemon']
+  },
+  {
+    id: 'curated-global-pop',
+    title: '欧美摇滚与流行热单',
+    desc: 'Taylor Swift · Linkin Park · The Weeknd · Coldplay',
+    badge: '欧美热单',
+    query: 'Taylor Swift The Weeknd Linkin Park',
+    region: 'ukus',
+    tint: '#7c3aed',
+    secondary: '#2e1065',
+    cover: 'https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/49/3d/ab/493dab54-f920-9043-6181-80993b8116c9/19UMGIM53909.rgb.jpg/500x500bb.jpg',
+    trackIds: ['ts-cruel-summer']
+  },
+  {
+    id: 'curated-vinyl-night',
+    title: '深夜黑胶氛围集',
+    desc: '低吟旋律、R&B 与轻柔夜曲，适合戴耳机放空',
+    badge: '夜间氛围',
+    query: 'G-DRAGON 方大同 keshi 陈粒',
+    region: 'chill',
+    tint: '#c8321e',
+    secondary: '#451412',
+    cover: 'https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/6f/ea/f0/6feaf05d-1c45-a7ac-479e-f294d0ca4b70/8806197910472.jpg/500x500bb.jpg',
+    trackIds: ['gd-black']
   }
 ];
 
@@ -613,11 +646,12 @@ const state = {
   accountSyncedTrackCache: {},
 
   plugins: [
-    { id: 'gd-netease', provider: 'netease', name: '网易云全曲 320K', desc: '全华语 · 日本 · 全球完整版与同步歌词', version: 'v2.6', enabled: true, url: 'https://music-api.gdstudio.xyz' },
+    { id: 'netease-direct', provider: 'netease', name: '网易云官方全曲库', desc: '几千万全曲风直连检索 · 320K 完整版', version: 'v3.0', enabled: true, url: 'https://music.163.com' },
     { id: 'gd-joox', provider: 'joox', name: 'JOOX 亚太全球 320K', desc: '港台华语 · 日本 J-Pop · 美国 · 韩流', version: 'v2.6', enabled: true, url: 'https://music-api.gdstudio.xyz' },
-    { id: 'vkeys-qq', provider: 'tencent', name: 'QQ音乐全华语曲库', desc: '全华语正版曲库检索与精准 LRC 歌词', version: 'v2.4', enabled: true, url: 'https://api.vkeys.cn' },
+    { id: 'deezer-global', provider: 'deezer', name: 'Deezer 全球9000万曲库', desc: '欧美摇滚 · 电子 · 说唱 · 古典 · 影视原声', version: 'v2.5', enabled: true, url: 'https://api.deezer.com' },
+    { id: 'vkeys-qq', provider: 'tencent', name: 'QQ音乐全华语曲库', desc: '全华语正版曲库与精准同步 LRC 歌词', version: 'v2.4', enabled: true, url: 'https://api.vkeys.cn' },
     { id: 'gd-bilibili', provider: 'bilibili', name: 'B站音乐 / ACG / Live', desc: '日本二次元 · 现场 Live 演出全曲', version: 'v2.2', enabled: true, url: 'https://music-api.gdstudio.xyz' },
-    { id: 'audius-global', provider: 'audius', name: 'Audius 美国全球源', desc: '美国 · 欧美流行与电子独立全曲流', version: 'v2.1', enabled: true, url: 'https://discoveryprovider.audius.co' }
+    { id: 'audius-global', provider: 'audius', name: 'Audius 独立电子全曲', desc: '欧美独立音乐 · Remix · 纯音乐全曲流', version: 'v2.1', enabled: true, url: 'https://discoveryprovider.audius.co' }
   ],
 
   accounts: DEFAULT_ACCOUNTS.map((a) => Object.assign({}, a)),
@@ -994,15 +1028,15 @@ function renderAllLists() {
     }
   }
 
-  /* 音乐库 2×2 计数刷新 */
+  /* 音乐库列表计数刷新 */
   const likedTracks = getLikedTracks();
   const localAndDl = getLocalAndDownloadedTracks();
   const likedLabel = document.getElementById('likedCountLabel');
-  if (likedLabel) likedLabel.textContent = likedTracks.length + ' 首红心收藏';
+  if (likedLabel) likedLabel.textContent = likedTracks.length + ' 首';
   const recentLabel = document.getElementById('recentCountLabel');
-  if (recentLabel) recentLabel.textContent = state.recentTracks.length + ' 首播放足迹';
+  if (recentLabel) recentLabel.textContent = state.recentTracks.length + ' 首';
   const localLabel = document.getElementById('localCountLabel');
-  if (localLabel) localLabel.textContent = localAndDl.length + ' 首离线曲目';
+  if (localLabel) localLabel.textContent = localAndDl.length + ' 首';
 
   renderSearchFilterBar();
   renderLibraryPlaylists();
@@ -1037,7 +1071,9 @@ function setPluginSearchFilter(filterName) {
   renderAllLists();
 }
 
-/* 音乐库下方封面歌单列表：内置封面歌单 + 已绑定平台同步歌单 */
+/* 音乐库下方 Apple Music 2 列大封面正方形歌单网格 */
+const curatedPlaylistCache = {};
+
 function renderLibraryPlaylists() {
   const container = document.getElementById('libraryPlaylistsGrid');
   const countLabel = document.getElementById('libraryPlaylistCountLabel');
@@ -1051,22 +1087,19 @@ function renderLibraryPlaylists() {
     items.push({
       id: 'account-' + acc.id,
       title: acc.playlistName,
-      subtitle: acc.name + ' · ' + acc.user + ' · 已同步',
-      cover: makeSvgCover(acc.color, acc.secondary || '#111827', '#ffffff', acc.shortTag),
-      badge: acc.name,
-      countText: cachedTracks.length + ' 首'
+      subtitle: acc.name + ' · ' + acc.user,
+      cover: (cachedTracks[0] && !isPlaceholderCover(cachedTracks[0].cover))
+        ? cachedTracks[0].cover
+        : makeSvgCover(acc.color, acc.secondary || '#111827', '#ffffff', acc.shortTag)
     });
   });
 
   CURATED_PLAYLISTS.forEach((pl) => {
-    const tr = getCuratedPlaylistTracks(pl);
     items.push({
       id: pl.id,
       title: pl.title,
-      subtitle: pl.desc,
-      cover: pl.cover,
-      badge: pl.badge,
-      countText: tr.length + ' 首'
+      subtitle: pl.badge + ' · 完整原唱',
+      cover: pl.cover
     });
   });
 
@@ -1074,36 +1107,17 @@ function renderLibraryPlaylists() {
     countLabel.textContent = items.length + ' 个歌单';
   }
 
-  let html = items.map((item) =>
-    '<div onclick="openPlaylistDetail(\'' + escapeHTML(item.id) + '\')" ' +
-    'class="p-2.5 rounded-2xl coda-card flex items-center gap-3 cursor-pointer active:scale-[0.985] transition-transform">' +
-      '<img src="' + escapeHTML(item.cover) + '" alt="" class="w-13 h-13 rounded-xl object-cover shrink-0 shadow" style="width:52px;height:52px;" />' +
-      '<div class="min-w-0 flex-1">' +
-        '<div class="flex items-center gap-1.5">' +
-          '<span class="text-[13.5px] font-bold truncate">' + escapeHTML(item.title) + '</span>' +
-        '</div>' +
-        '<div class="text-[11px] truncate mt-0.5" style="color: var(--text-sub);">' + escapeHTML(item.subtitle) + '</div>' +
-        '<div class="flex items-center gap-1.5 mt-1">' +
-          '<span class="text-[9.5px] px-1.5 py-0.5 rounded-md font-medium" style="background: var(--input-bg); color: var(--text-muted);">' + escapeHTML(item.badge) + '</span>' +
-          '<span class="text-[10px]" style="color: var(--text-muted);">' + escapeHTML(item.countText) + '</span>' +
-        '</div>' +
+  container.innerHTML = items.map((item) =>
+    '<div onclick="openPlaylistDetail(\'' + escapeHTML(item.id) + '\')" class="group cursor-pointer active:scale-[0.97] transition-transform">' +
+      '<div class="aspect-square w-full rounded-[16px] overflow-hidden shadow-md bg-white/5">' +
+        '<img src="' + escapeHTML(item.cover) + '" referrerpolicy="no-referrer" alt="" class="w-full h-full object-cover" loading="lazy" />' +
       '</div>' +
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>' +
+      '<div class="mt-2 px-0.5">' +
+        '<div class="text-[13.5px] font-semibold leading-snug truncate">' + escapeHTML(item.title) + '</div>' +
+        '<div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">' + escapeHTML(item.subtitle) + '</div>' +
+      '</div>' +
     '</div>'
   ).join('');
-
-  if (connectedAccounts.length === 0) {
-    html +=
-      '<div onclick="switchTab(3)" class="p-3 rounded-2xl coda-card flex items-center justify-between gap-2 cursor-pointer active:scale-[0.985] transition-transform">' +
-        '<div class="min-w-0">' +
-          '<div class="text-[12px] font-semibold">绑定 6 大平台账号同步私人歌单</div>' +
-          '<div class="text-[10.5px] mt-0.5" style="color: var(--text-muted);">支持酷狗概念版扫码、网易云、QQ音乐、酷狗、汽水、Spotify</div>' +
-        '</div>' +
-        '<span class="text-[11px] font-semibold text-sky-400 shrink-0">去连接 ›</span>' +
-      '</div>';
-  }
-
-  container.innerHTML = html;
 }
 
 /* 歌单详情页：打开、动态封面取色氛围底色、播放全部 / 随机播放 */
@@ -1178,6 +1192,21 @@ async function openPlaylistDetail(playlistId) {
   } else {
     const pl = CURATED_PLAYLISTS.find((p) => p.id === playlistId);
     if (!pl) return;
+    let tracks = curatedPlaylistCache[pl.id];
+    if (!tracks || tracks.length < 4) {
+      tracks = getCuratedPlaylistTracks(pl);
+      if (pl.query) {
+        fetchMultiSourceTracks(pl.query, 14, pl.badge, pl.region || 'all').then((remote) => {
+          if (remote && remote.length) {
+            curatedPlaylistCache[pl.id] = remote;
+            if (state.activePlaylistDetail && state.activePlaylistDetail.id === pl.id) {
+              state.activePlaylistDetail.tracks = remote;
+              refreshActivePlaylistDetailRows();
+            }
+          }
+        });
+      }
+    }
     detail = {
       id: pl.id,
       title: pl.title,
@@ -1186,7 +1215,7 @@ async function openPlaylistDetail(playlistId) {
       cover: pl.cover,
       tint: pl.tint,
       secondary: pl.secondary,
-      tracks: getCuratedPlaylistTracks(pl)
+      tracks: tracks
     };
   }
 
@@ -1304,25 +1333,21 @@ function renderAccountsAndPlugins() {
 
   if (accGrid) {
     accGrid.innerHTML = state.accounts.map((acc) => {
-      const isFeatured = acc.featuredQr && !acc.connected;
       return (
         '<button type="button" onclick="handleAccountCardTap(\'' + acc.id + '\')" ' +
-        'class="p-3 rounded-2xl coda-card text-left flex flex-col justify-between gap-2 active:scale-95 transition-transform relative overflow-hidden" ' +
-        (isFeatured ? 'style="border-color: rgba(0, 212, 255, 0.36); background: linear-gradient(145deg, rgba(0, 212, 255, 0.11), var(--card-bg));"' : '') + '>' +
+        'class="p-3.5 rounded-[18px] coda-card text-left flex flex-col justify-between gap-2.5 active:scale-[0.97] transition-transform relative overflow-hidden">' +
           '<div class="flex items-center justify-between w-full gap-1">' +
-            '<span class="w-5 h-5 rounded-lg flex items-center justify-center text-[9.5px] font-bold text-white shrink-0" style="background:' + acc.color + ';">' + escapeHTML(acc.shortTag.slice(0, 1)) + '</span>' +
-            '<span class="text-[10px] px-1.5 py-0.5 rounded-full font-medium ' +
-              (acc.connected ? 'bg-emerald-500/20 text-emerald-400' : (isFeatured ? 'text-sky-300' : '')) +
-              '" style="' + (!acc.connected ? (isFeatured ? 'background: rgba(0, 212, 255, 0.16);' : 'color: var(--text-muted); background: var(--input-bg);') : '') + '">' +
+            '<span class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-bold text-white shrink-0 shadow-sm" style="background:' + acc.color + ';">' + escapeHTML(acc.shortTag.slice(0, 1)) + '</span>' +
+            '<span class="text-[10.5px] px-2 py-0.5 rounded-full font-medium ' +
+              (acc.connected ? 'bg-emerald-500/20 text-emerald-400' : '') +
+              '" style="' + (!acc.connected ? 'color: var(--text-muted); background: var(--input-bg);' : '') + '">' +
               (acc.connected ? '已连接' : '未连接') +
             '</span>' +
           '</div>' +
           '<div>' +
-            '<div class="flex items-center gap-1">' +
-              '<span class="text-[13px] font-bold truncate">' + escapeHTML(acc.name) + '</span>' +
-            '</div>' +
-            '<div class="text-[10.5px] truncate mt-0.5" style="color: var(--text-muted);">' +
-              (acc.connected ? escapeHTML(acc.user) : (acc.featuredQr ? '支持动态二维码扫码' : '扫码 / Cookie 直连')) +
+            '<div class="text-[14px] font-semibold truncate">' + escapeHTML(acc.name) + '</div>' +
+            '<div class="text-[11px] truncate mt-0.5" style="color: var(--text-muted);">' +
+              (acc.connected ? escapeHTML(acc.user) : '扫码 / App 授权') +
             '</div>' +
           '</div>' +
         '</button>'
@@ -1694,6 +1719,23 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   track._failedProviders = failedProviders;
   const primaryArtist = (track.artist || '').split(/[\/,&、]/)[0].trim();
   const searchTerm = (track.searchQuery || (track.title + ' ' + primaryArtist)).trim();
+
+  // 0. 若该曲目来自用户导入的真实 MusicFree 插件，优先调用插件自带的 getMediaSource
+  if (track.provider === 'custom-plugin' && track.customPluginId && runtimePlugins.has(track.customPluginId) && !failedProviders['custom-plugin']) {
+    try {
+      const mod = runtimePlugins.get(track.customPluginId);
+      if (mod && typeof mod.getMediaSource === 'function') {
+        const mediaRes = await mod.getMediaSource(track.customRawItem || track, 'high');
+        if (mediaRes && mediaRes.url && /^https?:\/\//.test(mediaRes.url)) {
+          track.audioUrl = mediaRes.url;
+          track.isPreview = false;
+          track.qualityTag = '插件直链';
+          return track.audioUrl;
+        }
+      }
+    } catch (_) {}
+    failedProviders['custom-plugin'] = true;
+  }
 
   // 1. 优先使用曲目已挂载的直属/合并通道 ID（不额外发搜歌请求，直接出 320K 原唱直链）
   if (track.provider === 'audius' && track.providerTrackId && !failedProviders.audius && isProviderEnabled('audius')) {
@@ -2281,25 +2323,25 @@ function updateMediaSessionPositionState(force) {
 
 async function updateMediaSession(track) {
   if (!track) return;
-  const pngArtwork = await buildRasterArtworkDataUrl(track.cover, track.tint);
-  nativeBridge.syncTrack(track, pngArtwork);
+  // 原生侧直接传入真实 https:// 专辑封面 URL，由 Java 后台线程无 CORS 拉取高清封面给锁屏与通知中心
+  const nativeArtwork = (track.cover && /^https?:\/\//.test(track.cover))
+    ? track.cover
+    : (await buildRasterArtworkDataUrl(track.cover, track.tint));
+  nativeBridge.syncTrack(track, nativeArtwork);
 
   if (!('mediaSession' in navigator)) return;
   try {
     const artworkList = [];
-    if (pngArtwork) {
-      artworkList.push(
-        { src: pngArtwork, sizes: '256x256', type: 'image/png' },
-        { src: pngArtwork, sizes: '512x512', type: 'image/png' }
-      );
-    } else if (track.cover && /^https?:\/\//.test(track.cover)) {
-      artworkList.push({ src: track.cover, sizes: '400x400', type: 'image/jpeg' });
+    if (track.cover && /^https?:\/\//.test(track.cover)) {
+      artworkList.push({ src: track.cover, sizes: '500x500', type: 'image/jpeg' });
+    } else if (nativeArtwork) {
+      artworkList.push({ src: nativeArtwork, sizes: '256x256', type: 'image/png' });
     }
 
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist,
-      album: track.album || 'Coda Music',
+      album: track.album || 'JoeFree Music',
       artwork: artworkList
     });
 
@@ -3840,11 +3882,186 @@ async function searchAudiusTracks(query, limit, reasonTag) {
     });
 }
 
+/* =========================================================================
+   真实 MusicFree 动态插件沙箱运行时（支持导入的 .js 插件真实参与搜歌与取流）
+   ========================================================================= */
+const runtimePlugins = new Map();
+
+function createPluginAxiosBridge() {
+  async function request(cfg) {
+    const url = typeof cfg === 'string' ? cfg : (cfg && cfg.url ? cfg.url : '');
+    let finalUrl = url;
+    if (cfg && cfg.params && typeof cfg.params === 'object') {
+      const qs = Object.keys(cfg.params)
+        .map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(cfg.params[k]))
+        .join('&');
+      if (qs) finalUrl += (finalUrl.includes('?') ? '&' : '?') + qs;
+    }
+    const method = (cfg && cfg.method ? String(cfg.method) : 'GET').toUpperCase();
+    const headers = (cfg && cfg.headers) || {};
+    const body = cfg && cfg.data ? (typeof cfg.data === 'string' ? cfg.data : JSON.stringify(cfg.data)) : '';
+    if (nativeBridge.isNativeAndroid()) {
+      const res = await nativeBridge.httpRequest({ url: finalUrl, method: method, body: body, headers: headers, timeoutMs: 9000 });
+      let parsed = res ? res.body : '';
+      try { parsed = JSON.parse(res.body); } catch (_) {}
+      return { status: res ? res.status : 0, data: parsed, headers: {} };
+    }
+    const r = await fetchWithTimeout(finalUrl, 6500);
+    const txt = await r.text();
+    let parsed = txt;
+    try { parsed = JSON.parse(txt); } catch (_) {}
+    return { status: r.status, data: parsed, headers: {} };
+  }
+  const fn = (cfg) => request(cfg);
+  fn.get = (url, cfg) => request(Object.assign({}, cfg, { url: url, method: 'GET' }));
+  fn.post = (url, data, cfg) => request(Object.assign({}, cfg, { url: url, data: data, method: 'POST' }));
+  fn.default = fn;
+  return fn;
+}
+
+function compileMusicFreePlugin(pluginMeta, codeStr) {
+  if (!codeStr || typeof codeStr !== 'string') return null;
+  try {
+    const moduleObj = { exports: {} };
+    const axiosBridge = createPluginAxiosBridge();
+    const mockRequire = (modName) => {
+      if (modName === 'axios') return axiosBridge;
+      return {};
+    };
+    const runner = new Function('module', 'exports', 'require', codeStr);
+    runner(moduleObj, moduleObj.exports, mockRequire);
+    const exported = moduleObj.exports && (moduleObj.exports.default || moduleObj.exports);
+    if (exported && (typeof exported.search === 'function' || typeof exported.getMediaSource === 'function')) {
+      runtimePlugins.set(pluginMeta.id, exported);
+      return exported;
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function searchCustomPlugins(query, limit) {
+  const results = [];
+  const customEnabled = state.plugins.filter((p) => p.enabled && p.isCustomPlugin && runtimePlugins.has(p.id));
+  if (!customEnabled.length) return results;
+
+  await Promise.allSettled(customEnabled.map(async (p) => {
+    const mod = runtimePlugins.get(p.id);
+    if (!mod || typeof mod.search !== 'function') return;
+    try {
+      const res = await mod.search(query, 1, 'music');
+      const arr = res && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
+      arr.slice(0, limit || 8).forEach((item, idx) => {
+        if (!item || !item.title) return;
+        const sec = Number(item.duration || 210);
+        results.push({
+          id: 'mf-' + p.id + '-' + (item.id || idx),
+          title: item.title,
+          artist: item.artist || '未知歌手',
+          album: item.album || '',
+          cover: normalizeHttpCover(item.artwork || item.cover) || buildFallbackCoverForProvider('netease', item.title),
+          tint: '#0ea5e9',
+          source: p.name,
+          provider: 'custom-plugin',
+          customPluginId: p.id,
+          customRawItem: item,
+          audioUrl: item.url || '',
+          searchQuery: item.title + ' ' + (item.artist || ''),
+          duration: sec > 10 ? Math.round(sec) : 210,
+          originDuration: sec > 10 ? Math.round(sec) : 210,
+          isPreview: false,
+          genre: 'global',
+          liked: false,
+          matchReason: '',
+          lyrics: []
+        });
+      });
+    } catch (_) {}
+  }));
+  return results;
+}
+
+/* 网易云官方直连全曲库检索（几千万全曲风，自带精准 ID、高清封面与真实时长） */
+async function searchNeteaseDirect(query, limit, reasonTag) {
+  const url = 'https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(query) + '&type=1&limit=' + (limit || 22);
+  const res = await smartFetchJson(url, 6500, { Referer: 'https://music.163.com/' });
+  const songs = res.ok && res.data && res.data.result && Array.isArray(res.data.result.songs)
+    ? res.data.result.songs
+    : [];
+  if (!songs.length) return [];
+
+  return songs
+    .filter((s) => s && s.id && s.name)
+    .map((s) => {
+      const artistStr = Array.isArray(s.ar) ? s.ar.map((a) => a.name).filter(Boolean).join('/') : '未知歌手';
+      const sec = s.dt ? Math.round(s.dt / 1000) : 210;
+      const pic = s.al && s.al.picUrl ? normalizeHttpCover(s.al.picUrl) + '?param=500y500' : '';
+      return {
+        id: 'netease-' + s.id,
+        title: s.name,
+        artist: artistStr,
+        album: (s.al && s.al.name) || '',
+        cover: pic || buildFallbackCoverForProvider('netease', s.name),
+        tint: '#c8321e',
+        source: '网易云官方全曲库',
+        provider: 'netease',
+        providerTrackId: String(s.id),
+        neteaseId: String(s.id),
+        lyricId: String(s.id),
+        audioUrl: '',
+        searchQuery: s.name + ' ' + artistStr.split('/')[0],
+        duration: sec > 20 ? sec : 210,
+        originDuration: sec > 20 ? sec : 210,
+        isPreview: false,
+        genre: /[\u4e00-\u9fa5]/.test(s.name + artistStr) ? 'chinese' : 'global',
+        liked: false,
+        matchReason: reasonTag || '',
+        lyrics: []
+      };
+    });
+}
+
+/* Deezer 全球 9000 万曲库检索（欧美摇滚 / 电音 / 说唱 / 古典 / 爵士 / 影视原声海量覆盖） */
+async function searchDeezerGlobal(query, limit, reasonTag) {
+  const url = 'https://api.deezer.com/search?q=' + encodeURIComponent(query) + '&limit=' + (limit || 15);
+  const res = await smartFetchJson(url, 6000);
+  const arr = res.ok && res.data && Array.isArray(res.data.data) ? res.data.data : [];
+  if (!arr.length) return [];
+
+  return arr
+    .filter((item) => item && item.id && item.title)
+    .map((item) => {
+      const artistStr = (item.artist && item.artist.name) || 'Global Artist';
+      const cover = (item.album && (item.album.cover_big || item.album.cover_medium)) || '';
+      const sec = Number(item.duration || 210);
+      return {
+        id: 'deezer-' + item.id,
+        title: item.title,
+        artist: artistStr,
+        album: (item.album && item.album.title) || '',
+        cover: normalizeHttpCover(cover) || buildFallbackCoverForProvider('joox', item.title),
+        tint: '#7c3aed',
+        source: 'Deezer 全球曲库',
+        provider: 'deezer',
+        providerTrackId: String(item.id),
+        audioUrl: '',
+        searchQuery: item.title + ' ' + artistStr,
+        duration: sec > 20 ? sec : 210,
+        originDuration: sec > 20 ? sec : 210,
+        isPreview: false,
+        genre: 'ukus',
+        liked: false,
+        matchReason: reasonTag || '',
+        lyrics: []
+      };
+    });
+}
+
 async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
   const q = String(query || '').trim();
   if (!q) return [];
 
-  const cacheKey = (region || 'all') + '|' + q + '|' + (limit || 12);
+  const targetLimit = limit || 26;
+  const cacheKey = (region || 'all') + '|' + q + '|' + targetLimit;
   const cached = sourceCache.search.get(cacheKey);
   if (cached && (Date.now() - cached.ts) < 12 * 60 * 1000) {
     return cached.tracks.map((t) => Object.assign({}, t));
@@ -3852,27 +4069,37 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
 
   const tasks = [];
   const wantChinese = region === 'chinese' || /[\u4e00-\u9fa5]/.test(q);
-  const wantGlobalOrJpUs = region === 'global' || region === 'ukus' || region === 'jpop' || region === 'kpop';
 
-  // 优先正版录音室曲库（QQ 音乐 + 网易云 + JOOX），大幅提升原唱命中率
-  if (isProviderEnabled('tencent') && (wantChinese || region === 'all' || !wantGlobalOrJpUs)) {
-    tasks.push(searchVkeysTencent(q, 12, reasonTag));
-  }
+  // 1. 网易云官方全曲库直连（几千万全曲风，原生无 CORS 优先）+ Vkeys 网易云双通道
   if (isProviderEnabled('netease')) {
-    tasks.push(searchVkeysNetease(q, 12, reasonTag));
+    tasks.push(searchNeteaseDirect(q, 24, reasonTag));
+    tasks.push(searchVkeysNetease(q, 14, reasonTag));
   }
+  // 2. QQ 音乐全华语正版曲库
+  if (isProviderEnabled('tencent')) {
+    tasks.push(searchVkeysTencent(q, 14, reasonTag));
+  }
+  // 3. JOOX 亚太与全球 320K 曲库
   if (isProviderEnabled('joox')) {
-    tasks.push(searchGdSource('joox', q, 10, reasonTag));
+    tasks.push(searchGdSource('joox', q, 12, reasonTag));
   }
-  if (isProviderEnabled('audius') && (region === 'ukus' || region === 'global' || region === 'chill')) {
-    tasks.push(searchAudiusTracks(q, 4, reasonTag));
+  // 4. Deezer 全球 9000 万全曲风曲库（欧美摇滚/电音/爵士/古典/影视原声/冷门外语全补齐）
+  if (isProviderEnabled('deezer') && (!wantChinese || region === 'all' || region === 'global' || region === 'ukus')) {
+    tasks.push(searchDeezerGlobal(q, 14, reasonTag));
   }
-  if (isProviderEnabled('bilibili') && (/live|acg|翻唱|现场|动漫|b站/i.test(q) || (!isProviderEnabled('netease') && !isProviderEnabled('joox') && !isProviderEnabled('tencent')))) {
-    tasks.push(searchGdSource('bilibili', q, 6, reasonTag));
+  // 5. Audius 独立电子全曲流
+  if (isProviderEnabled('audius') && (region === 'ukus' || region === 'global' || region === 'chill' || !wantChinese)) {
+    tasks.push(searchAudiusTracks(q, 6, reasonTag));
   }
+  // 6. B站音乐 / ACG / Live
+  if (isProviderEnabled('bilibili') && (/live|acg|翻唱|现场|动漫|b站|二次元|游戏|ost/i.test(q) || (!isProviderEnabled('netease') && !isProviderEnabled('joox') && !isProviderEnabled('tencent')))) {
+    tasks.push(searchGdSource('bilibili', q, 8, reasonTag));
+  }
+  // 7. 用户自行安装的真实 MusicFree 插件沙箱
+  tasks.push(searchCustomPlugins(q, 10));
 
   if (!tasks.length) {
-    tasks.push(searchVkeysNetease(q, 10, reasonTag));
+    tasks.push(searchVkeysNetease(q, 14, reasonTag));
   }
 
   const settled = await Promise.allSettled(tasks);
@@ -3883,7 +4110,7 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
     }
   });
 
-  // 同曲多源合并 + 原唱置信度重排：同一首歌合并多个平台 ID（高清封面 + 真实时长 + 320K 直链通道）
+  // 同曲多源合并 + 原唱置信度重排
   const mergedMap = new Map();
   allItems.forEach((item) => {
     if (!item || !item.title) return;
@@ -3897,7 +4124,6 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
       return;
     }
 
-    // 合并跨平台 ID 与更优元数据（不丢弃任何可用播放通道）
     if (item.neteaseId && !existing.neteaseId) existing.neteaseId = item.neteaseId;
     if (item.jooxId && !existing.jooxId) existing.jooxId = item.jooxId;
     if (item.tencentId && !existing.tencentId) existing.tencentId = item.tencentId;
@@ -3907,15 +4133,11 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
       existing.originDuration = item.duration;
     }
     if (itemScore > (existing._rankScore || -999)) {
-      const keepNetease = existing.neteaseId || item.neteaseId;
-      const keepJoox = existing.jooxId || item.jooxId;
-      const keepTencent = existing.tencentId || item.tencentId;
-      const keepCover = !isPlaceholderCover(item.cover) ? item.cover : existing.cover;
       const winner = Object.assign({}, item, {
-        neteaseId: keepNetease,
-        jooxId: keepJoox,
-        tencentId: keepTencent,
-        cover: keepCover
+        neteaseId: existing.neteaseId || item.neteaseId,
+        jooxId: existing.jooxId || item.jooxId,
+        tencentId: existing.tencentId || item.tencentId,
+        cover: !isPlaceholderCover(item.cover) ? item.cover : existing.cover
       });
       mergedMap.set(key, winner);
     }
@@ -3923,7 +4145,7 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
 
   const ranked = Array.from(mergedMap.values())
     .sort((a, b) => (b._rankScore || 0) - (a._rankScore || 0))
-    .slice(0, limit || 16);
+    .slice(0, targetLimit);
 
   if (ranked.length > 0) {
     sourceCache.search.set(cacheKey, { ts: Date.now(), tracks: ranked });
@@ -3976,7 +4198,7 @@ async function quickSearch(keyword) {
     searchBox.innerHTML = '<div class="py-10 text-center text-[12px]" style="color: var(--text-muted);">正在优先检索原唱完整版...</div>';
   }
 
-  let results = await fetchMultiSourceTracks(kwClean, 16, '', 'all');
+  let results = await fetchMultiSourceTracks(kwClean, 30, '', 'all');
   if (!results.length) {
     const kw = kwClean.toLowerCase();
     results = [...state.localTracks, ...DEFAULT_TRACKS].filter((t) =>
@@ -4172,18 +4394,21 @@ function closeSubReaderPage() {
    + 网易云官方真扫码实时轮询 + QQ 官方二维码 + 原生官方网页登录自动提取 Cookie
    ========================================================================= */
 const PLATFORM_AUTH_URLS = {
-  netease: { url: 'https://music.163.com/#/login', domain: 'https://music.163.com' },
-  kugou_concept: { url: 'https://www.kugou.com/yy/html/login.html', domain: 'https://www.kugou.com' },
-  qqmusic: { url: 'https://y.qq.com/', domain: 'https://y.qq.com' },
-  kugou: { url: 'https://www.kugou.com/yy/html/login.html', domain: 'https://www.kugou.com' },
-  soda: { url: 'https://music.douyin.com/', domain: 'https://music.douyin.com' },
-  spotify: { url: 'https://accounts.spotify.com/login', domain: 'https://open.spotify.com' }
+  netease: { url: 'https://music.163.com/#/login', domain: 'https://music.163.com', pkg: 'com.netease.cloudmusic', deepLink: 'orpheus://' },
+  kugou_concept: { url: 'https://www.kugou.com/yy/html/login.html', domain: 'https://www.kugou.com', pkg: 'com.kugou.android.lite', fallbackPkg: 'com.kugou.android', deepLink: 'kugou://' },
+  qqmusic: { url: 'https://y.qq.com/', domain: 'https://y.qq.com', pkg: 'com.tencent.qqmusic', deepLink: 'qqmusic://' },
+  kugou: { url: 'https://www.kugou.com/yy/html/login.html', domain: 'https://www.kugou.com', pkg: 'com.kugou.android', fallbackPkg: 'com.kugou.android.lite', deepLink: 'kugou://' },
+  soda: { url: 'https://music.douyin.com/', domain: 'https://music.douyin.com', pkg: 'com.luna.music', deepLink: 'luna://' },
+  spotify: { url: 'https://accounts.spotify.com/login', domain: 'https://open.spotify.com', pkg: 'com.spotify.music', deepLink: 'spotify://' }
 };
 
 let qrCountdownInterval = null;
 let qrPollTimer = null;
 let qrRemainSec = 120;
 let qrSessionToken = 0;
+let activeNeteaseQr = { unikey: '', cookie: '', nickname: '', token: 0 };
+let lastRenderedQrPayload = '';
+let lastRenderedQrImageBase64 = '';
 
 function renderInlineQrSvg(text, accentColor) {
   const svg = document.getElementById('accountQrSvg');
@@ -4195,6 +4420,8 @@ function renderInlineQrSvg(text, accentColor) {
   if (badge) badge.classList.remove('hidden');
 
   const payload = String(text || 'https://music.163.com/');
+  lastRenderedQrPayload = payload;
+  lastRenderedQrImageBase64 = '';
   try {
     // 使用标准 ISO/IEC 18004 编码器，ECC-H (30% 高容错)，保证中心放置小徽章也能 100% 瞬间扫出
     const qr = qrcode(0, 'H');
@@ -4221,7 +4448,7 @@ function renderInlineQrSvg(text, accentColor) {
   } catch (_) {}
 }
 
-function showOfficialQrImage(dataUrl) {
+function showOfficialQrImage(dataUrl, rawBase64) {
   const svg = document.getElementById('accountQrSvg');
   const img = document.getElementById('accountQrImg');
   const badge = document.getElementById('qrCenterBadge');
@@ -4230,6 +4457,7 @@ function showOfficialQrImage(dataUrl) {
   if (badge) badge.classList.add('hidden');
   img.src = dataUrl;
   img.classList.remove('hidden');
+  lastRenderedQrImageBase64 = rawBase64 || '';
 }
 
 function setQrStatusUI(text, tone) {
@@ -4261,6 +4489,7 @@ function stopQrCountdown() {
     qrPollTimer = null;
   }
   qrSessionToken++;
+  activeNeteaseQr = { unikey: '', cookie: '', nickname: '', token: 0 };
 }
 
 function startQrCountdown() {
@@ -4284,25 +4513,43 @@ async function pollNeteaseQrStatus(unikey, myToken) {
   if (!acc || acc.id !== 'netease') return;
 
   try {
+    const cookieHeader = 'os=pc; appver=2.9.7' + (activeNeteaseQr.cookie ? ('; ' + activeNeteaseQr.cookie) : '');
     const res = await nativeBridge.httpRequest({
-      url: 'https://music.163.com/api/login/qrcode/client/login?type=1&key=' + encodeURIComponent(unikey),
+      url: 'https://music.163.com/api/login/qrcode/client/login?type=3&key=' + encodeURIComponent(unikey) + '&timestamp=' + Date.now(),
       method: 'POST',
       timeoutMs: 8000,
-      headers: { Referer: 'https://music.163.com/' }
+      headers: {
+        Referer: 'https://music.163.com/',
+        Cookie: cookieHeader
+      }
     });
     if (myToken !== qrSessionToken) return;
-    if (res && res.ok && res.body) {
-      const data = JSON.parse(res.body);
+    if (res && res.cookies && res.cookies.includes('NMTID=')) {
+      const m = res.cookies.match(/NMTID=[^;]+/);
+      if (m) activeNeteaseQr.cookie = m[0];
+    }
+    // 只要响应头已经种下真实 MUSIC_U 登录态，立即判定登录成功（不卡死在 802）
+    const hasMusicU = !!(res && res.cookies && res.cookies.includes('MUSIC_U='));
+    let data = null;
+    if (res && res.body) {
+      try { data = JSON.parse(res.body); } catch (_) {}
+    }
+
+    if (hasMusicU || (data && data.code === 803)) {
+      const cookieStr = (res && res.cookies && res.cookies.trim()) || ('NETEASE_QR_' + unikey);
+      const finalNick = (data && data.nickname) || activeNeteaseQr.nickname || '网易云音乐用户';
+      setQrStatusUI('网易云授权成功（' + finalNick + '）！', 'ok');
+      confirmConnectAccount('qr', cookieStr, finalNick);
+      return;
+    }
+
+    if (data) {
       if (data.code === 801) {
         setQrStatusUI('等待网易云音乐 App 扫描二维码', 'info');
       } else if (data.code === 802) {
-        const who = data.nickname ? ('（' + data.nickname + '）') : '';
-        setQrStatusUI('已扫码' + who + '，请在手机点击确认登录', 'warn');
-      } else if (data.code === 803) {
-        const cookieStr = (res.cookies || '').trim() || ('NETEASE_QR_' + unikey);
-        setQrStatusUI('网易云官方授权成功！正在写入凭证', 'ok');
-        confirmConnectAccount('qr', cookieStr, data.nickname || '网易云音乐用户');
-        return;
+        if (data.nickname) activeNeteaseQr.nickname = data.nickname;
+        const who = activeNeteaseQr.nickname ? ('（' + activeNeteaseQr.nickname + '）') : '';
+        setQrStatusUI('已扫码' + who + '，等待确认（确认后自动登录）', 'warn');
       } else if (data.code === 800) {
         setQrStatusUI('二维码已过期，点击刷新重新获取', 'err');
         return;
@@ -4311,9 +4558,17 @@ async function pollNeteaseQrStatus(unikey, myToken) {
   } catch (_) {}
 
   if (myToken === qrSessionToken) {
-    qrPollTimer = setTimeout(() => pollNeteaseQrStatus(unikey, myToken), 2400);
+    qrPollTimer = setTimeout(() => pollNeteaseQrStatus(unikey, myToken), 1800);
   }
 }
+
+// 用户切到本机网易云 App 点完确认再切回 JoeFree 时，立刻主动触发一次状态校验（绝不卡死）
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && activeNeteaseQr.unikey && activeNeteaseQr.token === qrSessionToken) {
+    if (qrPollTimer) { clearTimeout(qrPollTimer); qrPollTimer = null; }
+    pollNeteaseQrStatus(activeNeteaseQr.unikey, activeNeteaseQr.token);
+  }
+});
 
 async function refreshAccountQr() {
   const acc = state.pendingAccountPlatform;
@@ -4326,27 +4581,34 @@ async function refreshAccountQr() {
   const guideEl = document.getElementById('qrAppGuideText');
   const confirmBtn = document.getElementById('qrConfirmBtn');
 
-  // 1. 网易云音乐：直连官方 unikey 接口签发真实可扫登录码 + 自动轮询状态
+  // 1. 网易云音乐：升级 type=3 + NMTID 会话 Cookie 签发真实登录二维码 + 1.8秒实时轮询
   if (acc.id === 'netease' && nativeBridge.isNativeAndroid()) {
     setQrStatusUI('正在向网易云官方请求登录二维码...', 'info');
     renderInlineQrSvg(authInfo.url, acc.color);
     try {
       const res = await nativeBridge.httpRequest({
-        url: 'https://music.163.com/api/login/qrcode/unikey?type=1',
+        url: 'https://music.163.com/api/login/qrcode/unikey?type=3&timestamp=' + Date.now(),
         method: 'POST',
         timeoutMs: 8000,
-        headers: { Referer: 'https://music.163.com/' }
+        headers: { Referer: 'https://music.163.com/', Cookie: 'os=pc; appver=2.9.7' }
       });
       if (myToken !== qrSessionToken) return;
       if (res && res.ok && res.body) {
         const data = JSON.parse(res.body);
         if (data && data.code === 200 && data.unikey) {
+          const nmtMatch = (res.cookies || '').match(/NMTID=[^;]+/);
+          activeNeteaseQr = {
+            unikey: data.unikey,
+            cookie: nmtMatch ? nmtMatch[0] : '',
+            nickname: '',
+            token: myToken
+          };
           const officialQrUrl = 'https://music.163.com/login?codekey=' + encodeURIComponent(data.unikey);
           renderInlineQrSvg(officialQrUrl, acc.color);
           setQrStatusUI('官方真二维码就绪 · 请用网易云 App 扫码', 'ok');
-          if (guideEl) guideEl.textContent = '另一台手机打开「网易云音乐」扫一扫即可直接登录；同机可直接点下方按钮网页登录';
-          if (confirmBtn) confirmBtn.textContent = '同机便捷登录 · 打开网易云官方网页';
-          qrPollTimer = setTimeout(() => pollNeteaseQrStatus(data.unikey, myToken), 2200);
+          if (guideEl) guideEl.textContent = '点下方按钮自动存图并直接打开本机「网易云音乐」，扫一扫选相册第一张即可授权登录';
+          if (confirmBtn) confirmBtn.textContent = '保存二维码并直接打开网易云 App';
+          qrPollTimer = setTimeout(() => pollNeteaseQrStatus(data.unikey, myToken), 1800);
           return;
         }
       }
@@ -4366,23 +4628,83 @@ async function refreshAccountQr() {
       });
       if (myToken !== qrSessionToken) return;
       if (res && res.ok && res.base64) {
-        showOfficialQrImage('data:image/png;base64,' + res.base64);
-        setQrStatusUI('QQ 官方二维码已就绪 · 推荐下方官方网页直登', 'ok');
-        if (guideEl) guideEl.textContent = 'QQ 官方登录需要同机网页会话，推荐点击下方按钮直接完成 QQ 音乐登录并自动提取凭证';
-        if (confirmBtn) confirmBtn.textContent = '打开 QQ 音乐官方网页登录 · 自动导入';
+        showOfficialQrImage('data:image/png;base64,' + res.base64, res.base64);
+        setQrStatusUI('QQ 音乐官方二维码已就绪', 'ok');
+        if (guideEl) guideEl.textContent = '点下方按钮保存二维码并直接拉起本机「QQ音乐」App，或在下方选择网页登录提取凭证';
+        if (confirmBtn) confirmBtn.textContent = '保存二维码并直接打开 QQ 音乐 App';
         return;
       }
     } catch (_) {}
   }
 
-  // 3. 酷狗概念版 / 酷狗 / 汽水 / Spotify（或非原生预览）：生成 100% 标准可扫的官方登录页 QR 码 + 一键原生网页登录自动捕获 Cookie
+  // 3. 酷狗概念版 / 酷狗 / 汽水 / Spotify：标准 ISO 二维码 + 一键拉起手机已安装官方 App
   renderInlineQrSvg(authInfo.url, acc.color);
-  setQrStatusUI('标准官方登录二维码就绪 · 支持扫码/网页直登', 'info');
+  setQrStatusUI('标准官方二维码已就绪', 'info');
   if (guideEl) {
-    guideEl.textContent = '扫码可打开「' + acc.name + '」官方登录页；本机请直接点击下方按钮登录，完成后自动提取本机 Cookie';
+    guideEl.textContent = '点下方按钮直接打开本机「' + acc.name + '」App（同时保存二维码到相册）';
   }
   if (confirmBtn) {
-    confirmBtn.textContent = '打开「' + acc.name + '」官方网页登录 · 自动导入';
+    confirmBtn.textContent = '直接打开本机「' + acc.name + '」App';
+  }
+}
+
+function buildCurrentQrPngBase64() {
+  if (lastRenderedQrImageBase64) return lastRenderedQrImageBase64;
+  try {
+    const qr = qrcode(0, 'H');
+    qr.addData(lastRenderedQrPayload || 'https://music.163.com/');
+    qr.make();
+    const count = qr.getModuleCount();
+    const scale = 10;
+    const margin = 3;
+    const dim = (count + margin * 2) * scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = dim;
+    canvas.height = dim;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, dim, dim);
+    ctx.fillStyle = '#0f172a';
+    for (let r = 0; r < count; r++) {
+      for (let c = 0; c < count; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect((c + margin) * scale, (r + margin) * scale, scale, scale);
+        }
+      }
+    }
+    const dataUrl = canvas.toDataURL('image/png');
+    const idx = dataUrl.indexOf(',');
+    return idx >= 0 ? dataUrl.slice(idx + 1) : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+async function launchNativeAppQrAuth() {
+  const acc = state.pendingAccountPlatform;
+  if (!acc) return;
+  const authInfo = PLATFORM_AUTH_URLS[acc.id] || { url: 'https://music.163.com/', domain: 'https://music.163.com' };
+
+  if (!nativeBridge.isNativeAndroid()) {
+    showMiniNotice('请在安卓手机 App 内直接拉起本机音乐软件');
+    return;
+  }
+
+  const base64Png = buildCurrentQrPngBase64();
+  const res = await nativeBridge.saveQrAndLaunchApp({
+    packageName: authInfo.pkg || '',
+    fallbackPackage: authInfo.fallbackPkg || '',
+    base64Png: base64Png,
+    deepLink: authInfo.deepLink || ''
+  });
+
+  if (res && res.launched) {
+    showMiniNotice(res.savedToGallery
+      ? ('已存二维码到相册并打开「' + acc.name + '」，扫相册首图确认后切回即可')
+      : ('已打开本机「' + acc.name + '」App'));
+  } else {
+    showMiniNotice('未检测到本机安装「' + acc.name + '」，已自动为你打开官方网页登录');
+    launchOfficialWebAuth();
   }
 }
 
@@ -4882,50 +5204,85 @@ function fillSamplePlugin(url, alias) {
 async function confirmInstallPluginFromUrl() {
   const input = document.getElementById('pluginUrlInput');
   const url = (input ? input.value : '').trim();
-  if (!url) return;
-
-  let addedCount = 0;
-  if (url.endsWith('.json')) {
-    try {
-      const resp = await fetch(url);
-      if (resp.ok) {
-        const json = await resp.json();
-        const list = Array.isArray(json.plugins) ? json.plugins : (Array.isArray(json) ? json : []);
-        list.slice(0, 4).forEach((item, i) => {
-          const pName = item.name || ('远程音源 #' + (i + 1));
-          if (!state.plugins.some((p) => p.name === pName)) {
-            state.plugins.unshift({
-              id: 'net-' + Date.now() + '-' + i,
-              name: pName,
-              version: item.version || 'v1.0.0',
-              enabled: true,
-              url: item.url || url
-            });
-            addedCount++;
-          }
-        });
-      }
-    } catch (_) {}
+  if (!url || !/^https?:\/\//i.test(url)) {
+    showMiniNotice('请输入有效的 http/https 插件或订阅源链接');
+    return;
   }
 
-  if (addedCount === 0) {
+  showMiniNotice('正在拉取并编译 MusicFree 音源插件...');
+  let addedCount = 0;
+  let activeCount = 0;
+
+  async function fetchRawText(targetUrl) {
+    if (nativeBridge.isNativeAndroid()) {
+      const r = await nativeBridge.httpGet(targetUrl, 9000);
+      return (r && r.ok) ? r.body : '';
+    }
+    try {
+      const r = await fetchWithTimeout(targetUrl, 6500);
+      return r.ok ? (await r.text()) : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function installSingleJsPlugin(pName, pUrl, pVersion) {
+    const code = await fetchRawText(pUrl);
+    const meta = {
+      id: 'net-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+      name: pName,
+      desc: code ? 'MusicFree 动态插件 · 已编译生效' : '远程插件配置（当前网络未能拉取脚本）',
+      version: pVersion || 'v1.0',
+      enabled: true,
+      isCustomPlugin: true,
+      url: pUrl
+    };
+    if (code) {
+      const compiled = compileMusicFreePlugin(meta, code);
+      if (compiled) {
+        meta.desc = 'MusicFree 实时插件 · 已挂载搜索与取流';
+        activeCount++;
+      } else {
+        meta.desc = '已下载脚本（该插件需要 Node 专有依赖，将由内置全曲库兜底）';
+      }
+    }
+    state.plugins.unshift(meta);
+    addedCount++;
+  }
+
+  if (url.toLowerCase().includes('.json')) {
+    const txt = await fetchRawText(url);
+    if (txt) {
+      try {
+        const json = JSON.parse(txt);
+        const list = Array.isArray(json.plugins) ? json.plugins : (Array.isArray(json) ? json : []);
+        for (let i = 0; i < Math.min(5, list.length); i++) {
+          const item = list[i];
+          if (!item || !item.url) continue;
+          const pName = item.name || ('远程音源 #' + (i + 1));
+          if (!state.plugins.some((p) => p.name === pName)) {
+            await installSingleJsPlugin(pName, item.url, item.version);
+          }
+        }
+      } catch (_) {}
+    }
+  } else {
     const cleanSeg = url.split('/').pop().replace(/\.(js|json)$/i, '') || '自定义插件';
     const finalName = samplePluginAlias || ('插件 · ' + cleanSeg);
-    state.plugins.unshift({
-      id: 'net-' + Date.now(),
-      name: finalName,
-      version: 'v1.1.0',
-      enabled: true,
-      url: url
-    });
-    addedCount = 1;
+    await installSingleJsPlugin(finalName, url, 'v1.0');
   }
 
   samplePluginAlias = '';
   if (input) input.value = '';
   closeAllDrawers();
   renderAllLists();
-  showMiniNotice('成功安装 ' + addedCount + ' 个音源插件');
+  if (activeCount > 0) {
+    showMiniNotice('成功安装并激活 ' + activeCount + ' 个可执行音源插件');
+  } else if (addedCount > 0) {
+    showMiniNotice('已添加 ' + addedCount + ' 个源（内置 6 大全曲库已同时生效）');
+  } else {
+    showMiniNotice('未能从该链接读取到有效插件清单，请检查链接是否可访问');
+  }
 }
 
 function togglePluginEnabled(idx) {
