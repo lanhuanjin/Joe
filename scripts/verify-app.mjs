@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-const root = path.resolve(import.meta.dirname, '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const html = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www/styles.css'), 'utf8');
 const twCss = fs.readFileSync(path.join(root, 'www/tailwind.css'), 'utf8');
