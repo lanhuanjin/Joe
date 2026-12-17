@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 线性马达清脆触觉反馈权限 -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 可选：系统级全局悬浮灵动岛权限 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 应用内自动检查并一键安装 GitHub 最新版本 APK 权限 -->

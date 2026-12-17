@@ -376,7 +376,45 @@
             <span>返回</span>
           </button>
           <span id="plDetailTopTitle" class="text-[13px] font-bold truncate max-w-[54%]">歌单详情</span>
-          <div class="w-14 shrink-0"></div>
+          <!-- 歌单内搜索放大镜（Apple Music 顶栏对称位置，不违和、一秒搜 663 首歌） -->
+          <button
+            id="plDetailSearchToggleBtn"
+            type="button"
+            onclick="togglePlaylistDetailSearch()"
+            aria-label="在当前歌单中搜索"
+            class="w-9 h-9 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7.5"></circle>
+              <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- 歌单内即时搜索条（点击右上角放大镜平滑展开） -->
+        <div id="plDetailSearchWrap" class="hidden px-4 pb-2 shrink-0">
+          <div class="relative">
+            <input
+              id="plDetailSearchInput"
+              type="text"
+              placeholder="在当前歌单中搜索歌名或歌手..."
+              oninput="handlePlaylistDetailSearch(this.value)"
+              class="w-full h-9 pl-9 pr-9 rounded-full text-[13px] coda-input focus:outline-none"
+            />
+            <svg class="absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style="color: var(--text-muted);" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <button
+              type="button"
+              onclick="clearPlaylistDetailSearch()"
+              aria-label="清空歌单搜索"
+              class="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full flex items-center justify-center text-[12px]"
+              style="color: var(--text-muted);"
+            >
+              ×
+            </button>
+          </div>
         </div>
 
         <div class="playlist-detail-scroll flex-1 overflow-y-auto no-scrollbar space-y-4">
@@ -1213,7 +1251,19 @@
           </svg>
         </button>
 
-        <!-- 关于软件（点击自动检查 GitHub 最新版本并应用内一键覆盖更新） -->
+        <!-- 问题反馈（直达 GitHub Issues 开源评论与建议反馈区） -->
+        <button
+          type="button"
+          onclick="openGithubFeedback()"
+          class="w-full rounded-2xl coda-card p-2.5 flex items-center justify-between text-left shrink-0 active:scale-[0.98] transition-transform"
+        >
+          <span class="text-[12.5px] font-semibold">问题反馈 · GitHub 讨论区</span>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted);">
+            <polyline points="9 18 15 12 9 6"></polyline>
+          </svg>
+        </button>
+
+        <!-- 关于软件（点击自动检查 GitHub 最新版本并支持本地无 VPN 安装包一键覆盖更新） -->
         <button
           type="button"
           onclick="openAboutUpdateDrawer()"
@@ -1221,7 +1271,7 @@
         >
           <span class="text-[12.5px] font-semibold">关于软件 · 检查更新</span>
           <div class="flex items-center gap-1">
-            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.9</span>
+            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.10</span>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted);">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
@@ -1381,12 +1431,12 @@
           </button>
         </div>
         <p class="text-[12px] leading-relaxed" style="color: var(--text-sub);">
-          在网易云音乐打开任意个人歌单 → 点分享「复制链接」粘贴到下方（或直接输入歌单数字 ID），即可把整张歌单的真实歌曲一首不差同步到音乐库并永久保存：
+          支持粘贴 <strong>网易云音乐</strong> 或 <strong>QQ 音乐</strong> 歌单分享链接（或直接输入歌单数字 ID），一首不差同步整张真实歌单并永久保存在音乐库：
         </p>
         <input
           id="importPlaylistInput"
           type="text"
-          placeholder="粘贴网易云歌单链接或数字 ID（如 3778678）"
+          placeholder="粘贴网易云 / QQ音乐歌单链接或数字 ID"
           class="w-full h-10 px-3.5 rounded-xl text-[12.5px] coda-input focus:outline-none"
         />
         <button
@@ -1416,7 +1466,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.9</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.10</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
@@ -1459,8 +1509,69 @@
             class="h-10 rounded-xl text-[12.5px] font-semibold text-white active:scale-95 transition-transform"
             style="background: linear-gradient(135deg, #0284c7, #2563eb);"
           >
-            立即下载并更新
+            云端在线更新
           </button>
+        </div>
+
+        <!-- 免 VPN 离线本地安装包更新：直接选取手机里收到的 JoeFree.apk 一键覆盖升级，歌单与收藏 0 丢失 -->
+        <button
+          type="button"
+          onclick="startLocalApkUpdate()"
+          class="w-full py-2.5 px-3.5 rounded-xl coda-card flex items-center justify-between text-left active:scale-[0.98] transition-transform"
+        >
+          <div class="min-w-0">
+            <div class="text-[12.5px] font-semibold">本地安装包更新（免 VPN）</div>
+            <div class="text-[10.5px] mt-0.5" style="color: var(--text-muted);">选择手机里收到的 JoeFree.apk 直接覆盖升级，收藏不丢失</div>
+          </div>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="shrink-0 ml-2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        </button>
+      </div>
+
+      <!-- 底部抽屉 8：自定义壁纸裁剪 & 模糊度 / 遮罩亮度实时编辑器 -->
+      <div id="wallpaperStudioDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3.5 max-h-[88%] overflow-y-auto no-scrollbar">
+        <div class="flex justify-center pb-0.5">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-[15px] font-bold">调整自定义壁纸</h3>
+            <p class="text-[11px] mt-0.5" style="color: var(--text-muted);">拖动图片裁剪构图，自由调节缩放、模糊度与暗角</p>
+          </div>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭壁纸编辑" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <!-- 实时交互裁剪取景框（支持手指拖拽移动构图） -->
+        <div class="flex justify-center">
+          <div id="wpCropViewport" class="relative w-[166px] h-[300px] rounded-[24px] overflow-hidden shadow-xl touch-none select-none cursor-grab" style="border: 1.5px solid var(--nav-border); background: #0d0e13;">
+            <img id="wpCropPreviewImg" src="" alt="壁纸预览" class="absolute top-1/2 left-1/2 max-w-none pointer-events-none" />
+            <div id="wpCropPreviewVeil" class="absolute inset-0 pointer-events-none" style="background: rgba(10,11,16,0.45); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);"></div>
+            <div class="absolute inset-x-3 bottom-3 pointer-events-none space-y-1.5">
+              <div class="h-2 w-16 rounded-full bg-white/75"></div>
+              <div class="h-1.5 w-24 rounded-full bg-white/45"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-2.5 p-3.5 rounded-2xl coda-card">
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11.5px]"><span>缩放裁剪</span><span id="wpScaleVal" class="tabular-nums" style="color: var(--text-muted);">100%</span></div>
+            <input id="wpScaleSlider" type="range" min="100" max="240" value="100" oninput="updateWallpaperStudioPreview()" class="am-volume-slider w-full" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11.5px]"><span>背景模糊度</span><span id="wpBlurVal" class="tabular-nums" style="color: var(--text-muted);">6px</span></div>
+            <input id="wpBlurSlider" type="range" min="0" max="24" value="6" oninput="updateWallpaperStudioPreview()" class="am-volume-slider w-full" />
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-[11.5px]"><span>文字可读遮罩</span><span id="wpDimVal" class="tabular-nums" style="color: var(--text-muted);">45%</span></div>
+            <input id="wpDimSlider" type="range" min="15" max="80" value="45" oninput="updateWallpaperStudioPreview()" class="am-volume-slider w-full" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" onclick="resetWallpaperCrop()" class="h-10 rounded-xl coda-card text-[12.5px] font-semibold active:scale-95 transition-transform">恢复默认构图</button>
+          <button type="button" onclick="applyWallpaperFromStudio()" class="h-10 rounded-xl text-[12.5px] font-semibold text-white active:scale-95 transition-transform" style="background: linear-gradient(135deg, #fa233b, #e11d48);">应用壁纸</button>
         </div>
       </div>
 

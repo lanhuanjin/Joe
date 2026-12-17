@@ -245,18 +245,51 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.9', versionCode: 9, isWebPreview: true };
+      return { versionName: '1.0.10', versionCode: 10, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.9',
-        versionCode: Number((res && res.versionCode) || 9),
+        versionName: (res && res.versionName) || '1.0.10',
+        versionCode: Number((res && res.versionCode) || 10),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.9', versionCode: 9, isWebPreview: false };
+      return { versionName: '1.0.10', versionCode: 10, isWebPreview: false };
     }
+  },
+
+  haptic(style) {
+    const plugin = this.getPlugin();
+    if (plugin && typeof plugin.hapticFeedback === 'function') {
+      try {
+        plugin.hapticFeedback({ style: style || 'click' });
+        return;
+      } catch (_) {}
+    }
+    try {
+      if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
+        navigator.vibrate(style === 'tick' ? 8 : 14);
+      }
+    } catch (_) {}
+  },
+
+  async openExternalUrl(url) {
+    const plugin = this.getPlugin();
+    if (plugin && typeof plugin.openExternalUrl === 'function') {
+      try {
+        await plugin.openExternalUrl({ url: url });
+        return true;
+      } catch (_) {}
+    }
+    try { window.open(url, '_blank'); } catch (_) {}
+    return false;
+  },
+
+  async pickAndInstallLocalApk() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.pickAndInstallLocalApk !== 'function') return null;
+    return await plugin.pickAndInstallLocalApk();
   },
 
   async saveUserDataBackup(key, payload) {
@@ -737,10 +770,13 @@ function buildVaultSnapshotJson() {
     }
   });
   return JSON.stringify({
-    v: 2,
+    v: 3,
     savedAt: Date.now(),
     likedTracks: (state.likedTracks || []).map(serializeTrackForVault).filter(Boolean).slice(0, 300),
     recentTracks: (state.recentTracks || []).map(serializeTrackForVault).filter(Boolean).slice(0, 80),
+    lastQueue: (state.queue || []).map(serializeTrackForVault).filter(Boolean).slice(0, 50),
+    lastCurrentIndex: Math.max(0, Number(state.currentIndex || 0)),
+    lastPositionSec: Math.max(0, Math.round(state.currentTime || 0)),
     importedPlaylists: (state.importedPlaylists || []).slice(0, 30).map((pl) => ({
       id: pl.id,
       title: pl.title,
@@ -775,6 +811,21 @@ function applyVaultSnapshot(rawJson) {
     }
     if (Array.isArray(vault.recentTracks) && vault.recentTracks.length > 0 && state.recentTracks.length === 0) {
       state.recentTracks = vault.recentTracks.map((t) => Object.assign({}, t, { lyrics: [] }));
+    }
+    // 精准恢复退出前最后播放的队列、最后一首歌和进度（彻底解决图 1 每次重进变回 Black）
+    if (Array.isArray(vault.lastQueue) && vault.lastQueue.length > 0) {
+      state.queue = vault.lastQueue.map((t) => Object.assign({}, t, { lyrics: [] }));
+      const idx = Number(vault.lastCurrentIndex || 0);
+      state.currentIndex = (idx >= 0 && idx < state.queue.length) ? idx : 0;
+      const cur = state.queue[state.currentIndex];
+      if (cur) {
+        state.duration = cur.duration || cur.originDuration || 210;
+        const savedPos = Number(vault.lastPositionSec || 0);
+        state.currentTime = (savedPos > 0 && savedPos < state.duration - 2) ? savedPos : 0;
+      }
+    } else if (state.recentTracks.length > 0) {
+      state.queue = state.recentTracks.slice(0, 30).map((t) => Object.assign({}, t));
+      state.currentIndex = 0;
     }
     if (Array.isArray(vault.importedPlaylists) && vault.importedPlaylists.length > 0 && state.importedPlaylists.length === 0) {
       state.importedPlaylists = vault.importedPlaylists;
@@ -1544,41 +1595,101 @@ async function fetchMultiArtistCollection(artists, limitTotal, badge, region) {
   return merged;
 }
 
-/* 歌单详情页：打开、动态封面取色氛围底色、播放全部 / 随机播放 */
+/* Apple Music 风格精致系统歌单渐变图标封面（彻底消灭图 2/3/4 丑陋斜杠圆圈 LOVE/HIST/LOCAL） */
+function makeAppleSystemCover(type) {
+  let c1 = '#fa233b', c2 = '#6d1227', iconPath = '';
+  if (type === 'liked') {
+    c1 = '#fb3b56'; c2 = '#6b1025';
+    iconPath = '<path d="M100 144l-8.4-7.6C62 109.6 44 93.2 44 73.5 44 57.2 56.8 44.5 73 44.5c9.2 0 18.1 4.3 23.8 11.1L100 59.5l3.2-3.9c5.7-6.8 14.6-11.1 23.8-11.1 16.2 0 29 12.7 29 29 0 19.7-18 36.1-47.6 62.9L100 144z" fill="#ffffff" opacity="0.94"/>';
+  } else if (type === 'recent') {
+    c1 = '#7c3aed'; c2 = '#24124d';
+    iconPath = '<circle cx="100" cy="100" r="46" fill="none" stroke="#ffffff" stroke-width="11" opacity="0.92"/><polyline points="100,72 100,102 122,116" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" opacity="0.95"/>';
+  } else {
+    c1 = '#059669'; c2 = '#0b382a';
+    iconPath = '<path d="M62 128v10a14 14 0 0 0 14 14h48a14 14 0 0 0 14-14v-10" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/><polyline points="74,98 100,124 126,98" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/><line x1="100" y1="54" x2="100" y2="120" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>';
+  }
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">' +
+    '<defs><linearGradient id="ag" x1="0%" y1="0%" x2="100%" y2="100%">' +
+    '<stop offset="0%" stop-color="' + c1 + '"/>' +
+    '<stop offset="100%" stop-color="' + c2 + '"/>' +
+    '</linearGradient></defs>' +
+    '<rect width="200" height="200" fill="url(#ag)"/>' +
+    iconPath +
+    '</svg>';
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
+/* 歌单详情页：打开、动态封面取色氛围底色、歌单内搜索过滤、播放全部 / 随机播放 */
+let plDetailSearchKeyword = '';
+
+function togglePlaylistDetailSearch() {
+  const wrap = document.getElementById('plDetailSearchWrap');
+  const inp = document.getElementById('plDetailSearchInput');
+  if (!wrap) return;
+  const hidden = wrap.classList.toggle('hidden');
+  if (!hidden && inp) {
+    inp.focus();
+  } else {
+    clearPlaylistDetailSearch();
+  }
+}
+
+function handlePlaylistDetailSearch(val) {
+  plDetailSearchKeyword = String(val || '').trim().toLowerCase();
+  refreshActivePlaylistDetailRows();
+}
+
+function clearPlaylistDetailSearch() {
+  plDetailSearchKeyword = '';
+  const inp = document.getElementById('plDetailSearchInput');
+  if (inp) inp.value = '';
+  refreshActivePlaylistDetailRows();
+}
+
 async function openPlaylistDetail(playlistId) {
+  plDetailSearchKeyword = '';
+  const sw = document.getElementById('plDetailSearchWrap');
+  const si = document.getElementById('plDetailSearchInput');
+  if (sw) sw.classList.add('hidden');
+  if (si) si.value = '';
   let detail = null;
 
   if (playlistId === 'liked') {
     const tracks = getLikedTracks();
+    const firstRealCover = tracks.find((t) => t && !isPlaceholderCover(t.cover));
     detail = {
       id: 'liked',
       title: '我喜欢的音乐',
-      desc: '点亮红心的跨音源单曲都会自动收藏于此',
+      desc: '点亮红心的跨音源单曲都会永久收藏于此',
       badge: '红心收藏',
-      cover: makeSvgCover('#f43f5e', '#4c0519', '#fda4af', 'LOVE'),
+      cover: (firstRealCover && firstRealCover.cover) || makeAppleSystemCover('liked'),
       tint: '#e11d48',
       secondary: '#4c0519',
       tracks: tracks
     };
   } else if (playlistId === 'recent') {
+    const tracks = state.recentTracks.slice();
+    const firstRealCover = tracks.find((t) => t && !isPlaceholderCover(t.cover));
     detail = {
       id: 'recent',
       title: '最近播放',
       desc: '按聆听时间倒序记录你最近播放过的曲目',
       badge: '播放足迹',
-      cover: makeSvgCover('#9333ea', '#2e1065', '#e9d5ff', 'HIST'),
+      cover: (firstRealCover && firstRealCover.cover) || makeAppleSystemCover('recent'),
       tint: '#9333ea',
       secondary: '#2e1065',
-      tracks: state.recentTracks.slice()
+      tracks: tracks
     };
   } else if (playlistId === 'local') {
     const tracks = getLocalAndDownloadedTracks();
+    const firstRealCover = tracks.find((t) => t && !isPlaceholderCover(t.cover));
     detail = {
       id: 'local',
       title: '本地与已下载',
       desc: '手机本地文件夹导入的无损音乐与已下载离线曲目',
       badge: '本地离线',
-      cover: makeSvgCover('#10b981', '#064e3b', '#a7f3d0', 'LOCAL'),
+      cover: (firstRealCover && firstRealCover.cover) || makeAppleSystemCover('local'),
       tint: '#10b981',
       secondary: '#064e3b',
       tracks: tracks
@@ -1782,17 +1893,25 @@ function refreshActivePlaylistDetailRows() {
       '</div>';
     return;
   }
-  if (!detail.tracks.length) {
+  const allTracks = detail.tracks || [];
+  const kw = plDetailSearchKeyword;
+  const displayEntries = kw
+    ? allTracks.map((t, i) => ({ t: t, idx: i })).filter((x) =>
+        ((x.t.title || '') + ' ' + (x.t.artist || '') + ' ' + (x.t.album || '')).toLowerCase().includes(kw)
+      )
+    : allTracks.map((t, i) => ({ t: t, idx: i }));
+
+  if (!displayEntries.length) {
     box.innerHTML =
       '<div class="py-12 text-center space-y-2">' +
-        '<p class="text-[13px] font-semibold" style="color: var(--text-sub);">当前歌单还没有曲目</p>' +
+        '<p class="text-[13px] font-semibold" style="color: var(--text-sub);">' + (kw ? '当前歌单里未找到匹配歌曲' : '当前歌单还没有曲目') + '</p>' +
         '<p class="text-[11px]" style="color: var(--text-muted);">' +
-          (detail.id === 'local' ? '点击「导入本地音频」或下载单曲后会自动收入这里' : '在播放页点亮红心或播放单曲后会自动同步') +
+          (kw ? '换个关键词试试，或清空搜索查看全部' : (detail.id === 'local' ? '点击「导入本地音频」或下载单曲后会自动收入这里' : '在播放页点亮红心或播放单曲后会自动同步')) +
         '</p>' +
       '</div>';
     return;
   }
-  box.innerHTML = detail.tracks.map((t, i) => createTrackRowHTML(t, 'playlist', i)).join('');
+  box.innerHTML = displayEntries.map((entry) => createTrackRowHTML(entry.t, 'playlist', entry.idx)).join('');
 }
 
 function closePlaylistDetail() {
@@ -2679,11 +2798,7 @@ function setPlayingState(playing) {
 }
 
 function togglePlayPause(fromFullMainBtn) {
-  try {
-    if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
-      navigator.vibrate(10);
-    }
-  } catch (_) {}
+  nativeBridge.haptic('click');
   const pulseBtn = document.getElementById(fromFullMainBtn ? 'fullPlayMainBtn' : 'miniPlayPauseBtn');
   if (pulseBtn) {
     pulseBtn.classList.remove('pulsing');
@@ -3263,12 +3378,42 @@ function launchArcAnimation(rootRect, fromRect, toRect, opening, token) {
 
 function openFullPlayer() {
   if (state.fullPlayerOpen) return;
-  runVinylHeroFlight(true);
+  const overlay = document.getElementById('fullPlayerOverlay');
+  const fullCarrier = document.getElementById('fullVinylCarrier');
+  const miniDisc = document.getElementById('miniVinylDisc');
+  const capsule = document.getElementById('capsuleMiniPlayer');
+  if (!overlay) return;
+
+  nativeBridge.haptic('tick');
+  state.fullPlayerOpen = true;
+  state.lyricsViewOpen = false;
+  closeUtilityPopovers();
+  overlay.classList.remove('lyrics-mode', 'recessed');
+  overlay.style.transform = '';
+  if (fullCarrier) {
+    fullCarrier.style.opacity = '1';
+    fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
+  }
+  if (miniDisc) miniDisc.style.opacity = '1';
+  if (capsule) {
+    capsule.style.transform = '';
+    capsule.style.opacity = '';
+  }
+  requestAnimationFrame(() => {
+    overlay.classList.add('open');
+  });
 }
 
 function closeFullPlayer() {
   if (!state.fullPlayerOpen) return;
-  runVinylHeroFlight(false);
+  const overlay = document.getElementById('fullPlayerOverlay');
+  if (!overlay) return;
+  state.fullPlayerOpen = false;
+  state.lyricsViewOpen = false;
+  closeUtilityPopovers();
+  overlay.classList.remove('open', 'recessed', 'lyrics-mode');
+  overlay.style.transform = '';
+  applyLyricsViewTransform(true);
 }
 
 (function initFullPlayerPullDown() {
@@ -3376,8 +3521,13 @@ function closeFullPlayer() {
 
     if (swiping) {
       lastSwipeTs = Date.now();
-      if (dx <= -40) playNextTrack(true);
-      else if (dx >= 40) playPrevTrack();
+      if (dx <= -36) {
+        nativeBridge.haptic('click');
+        playNextTrack(true);
+      } else if (dx >= 36) {
+        nativeBridge.haptic('click');
+        playPrevTrack();
+      }
       swiping = false;
     }
   };
@@ -3418,11 +3568,7 @@ function handleNavTabTap(idx) {
   let hoverIdx = state.activeTab;
 
   function triggerDetentHaptic() {
-    try {
-      if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
-        navigator.vibrate(8);
-      }
-    } catch (_) {}
+    nativeBridge.haptic('tick');
   }
 
   function highlightTabButtons(idx) {
@@ -4151,6 +4297,7 @@ async function downloadCurrentTrack() {
 function toggleCurrentLike() {
   const track = state.queue[state.currentIndex];
   if (!track) return;
+  nativeBridge.haptic('click');
   const nowLiked = !track.liked;
   track.liked = nowLiked;
 
@@ -5321,6 +5468,9 @@ function openSubReaderPage(type) {
         '<p class="text-[15px] leading-8 font-medium" style="color: var(--text-main);">' +
           '首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一款安卓软件。' +
         '</p>' +
+        '<p class="text-[14px] leading-7" style="color: var(--text-sub);">' +
+          '设计这款软件主页是开发者本人的平时操作和使用习惯。参考设计有Apple Music的方案。' +
+        '</p>' +
       '</div>' +
       '<div class="rounded-2xl coda-card p-4 space-y-2">' +
         '<div class="text-[12px] font-semibold" style="color: var(--text-sub);">开源致谢</div>' +
@@ -5348,7 +5498,15 @@ function openSubReaderPage(type) {
         '</div>' +
         '<div class="space-y-1.5">' +
           '<h3 class="text-[14px] font-bold">4. 安卓系统权限说明</h3>' +
-          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">应用仅在必要场景申请后台媒体播放前台服务权限（保障锁屏与息屏不断播）、通知栏控播权限以及可选的悬浮灵动岛展示权限，不申请通讯录、定位、相机等无关隐私权限。</p>' +
+          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">应用仅在必要场景申请后台媒体播放前台服务权限（保障锁屏与息屏不断播）、通知栏控播权限、震动触觉反馈权限、应用更新安装权限以及可选的全局悬浮岛权限，绝不申请通讯录、定位、相机、麦克风等无关隐私权限。</p>' +
+        '</div>' +
+        '<div class="space-y-1.5">' +
+          '<h3 class="text-[14px] font-bold">5. 本地双写备份与离线更新安全</h3>' +
+          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">您的收藏、导入歌单与壁纸参数仅保存在本机应用私有目录中以保障版本覆盖升级不丢失；使用「本地安装包更新」时，应用仅读取您主动选中的 APK 文件并交由安卓系统原生安装器校验安装，绝不扫描手机其他文件或后台静默安装。</p>' +
+        '</div>' +
+        '<div class="space-y-1.5">' +
+          '<h3 class="text-[14px] font-bold">6. 开源学习声明与版权合规</h3>' +
+          '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">JoeFree 为非商业开源学习客户端，不自建曲库、不存储或分发受版权保护的音频内容。如您对接口或内容有任何建议与反馈，欢迎通过「设置 → 问题反馈」前往 GitHub 讨论区联系开发者。</p>' +
         '</div>' +
       '</div>';
   }
@@ -5826,7 +5984,8 @@ function handleAccountCardTap(accId) {
     }
     document.getElementById('accountNickInput').value = '';
     document.getElementById('accountCookieInput').value = '';
-    switchAccountAuthTab('qr');
+    // 网易云默认扫码（原生实测 100% 真实轮询同步）；其他 5 大平台优先展示官方网页直登/Cookie（避免跳转下错 App 或官方私有签名失效）
+    switchAccountAuthTab(acc.id === 'netease' ? 'qr' : 'cookie');
   }
 
   openBackdrop();
@@ -5909,7 +6068,79 @@ function closeAllDrawers() {
   if (moreEl) moreEl.classList.remove('open');
   const qEl = document.getElementById('qualitySourceDrawer');
   if (qEl) qEl.classList.remove('open');
+  const wpEl = document.getElementById('wallpaperStudioDrawer');
+  if (wpEl) wpEl.classList.remove('open');
   document.getElementById('fullPlayerOverlay').classList.remove('recessed');
+}
+
+function openGithubFeedback() {
+  closeAllDrawers();
+  nativeBridge.haptic('click');
+  nativeBridge.openExternalUrl('https://github.com/lanhuanjin/Joe/issues');
+}
+
+/* 免 VPN 本地 APK 更新（选取手机本地收到的 JoeFree.apk 一键覆盖升级） */
+async function startLocalApkUpdate() {
+  nativeBridge.haptic('click');
+  if (!nativeBridge.isNativeAndroid()) {
+    showMiniNotice('请在安卓手机 App 内使用本地安装包更新');
+    return;
+  }
+  try {
+    const res = await nativeBridge.pickAndInstallLocalApk();
+    if (!res || res.cancelled) return;
+    if (res.needPermission) {
+      setUpdateStatusUI('需要安装权限', '请在系统设置中允许 JoeFree 安装未知应用，开启后回来再点一次即可本地更新。', 'err');
+      showMiniNotice('请先允许 JoeFree 安装应用更新');
+    } else if (res.startedInstall) {
+      setUpdateStatusUI('已唤起本地安装', '本地 APK 校验通过，请在系统弹窗中点击「更新 / 安装」即可无损覆盖升级。', 'ok');
+      showMiniNotice('正在调起系统安装器覆盖更新...');
+    }
+  } catch (e) {
+    showMiniNotice('本地更新失败：' + (e && e.message ? e.message : '请选择正确的 APK 文件'));
+  }
+}
+
+/* QQ 音乐公开歌单真实解析（支持粘贴 y.qq.com 歌单链接或数字 ID） */
+async function fetchQqPlaylistById(disstid) {
+  const url = 'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&disstid=' + encodeURIComponent(disstid) + '&format=json';
+  const r = await smartFetchJson(url, 8500, { Referer: 'https://y.qq.com/' });
+  const cd = r.ok && r.data && Array.isArray(r.data.cdlist) ? r.data.cdlist[0] : null;
+  if (!cd || !Array.isArray(cd.songlist) || !cd.songlist.length) return null;
+
+  const tracks = cd.songlist.slice(0, 100).filter((s) => s && s.songname).map((s) => {
+    const singer = Array.isArray(s.singer) ? s.singer.map((a) => a.name).filter(Boolean).join('/') : '未知歌手';
+    const cover = s.albummid ? ('https://y.gtimg.cn/music/photo_new/T002R500x500M000' + s.albummid + '.jpg') : DEFAULT_TRACKS[1].cover;
+    const sec = Number(s.interval || 210);
+    return {
+      id: 'qq-' + (s.songid || s.songmid),
+      title: s.songname,
+      artist: singer,
+      album: s.albumname || '',
+      cover: cover,
+      tint: '#10b981',
+      source: 'QQ音乐歌单导入',
+      provider: 'tencent',
+      providerTrackId: String(s.songid || s.songmid),
+      tencentId: String(s.songid || ''),
+      audioUrl: '',
+      searchQuery: s.songname + ' ' + singer.split('/')[0],
+      duration: sec > 20 ? sec : 210,
+      originDuration: sec > 20 ? sec : 210,
+      isPreview: false,
+      genre: /[\u4e00-\u9fa5]/.test(s.songname + singer) ? 'chinese' : 'global',
+      liked: false,
+      lyrics: []
+    };
+  });
+
+  return {
+    id: 'qq-' + disstid,
+    title: String(cd.dissname || ('QQ歌单 #' + disstid)).replace(/&#\d+;/g, ''),
+    desc: 'QQ音乐真实导入 · 共 ' + tracks.length + ' 首',
+    cover: normalizeHttpCover(cd.logo) || (tracks[0] ? tracks[0].cover : DEFAULT_TRACKS[1].cover),
+    tracks: tracks
+  };
 }
 
 function openImportPlaylistDrawer() {
@@ -5924,24 +6155,31 @@ async function confirmImportExternalPlaylist() {
   const btn = document.getElementById('importPlaylistSubmitBtn');
   const raw = (input ? input.value : '').trim();
   if (!raw) {
-    showMiniNotice('请先粘贴网易云歌单链接或数字 ID');
+    showMiniNotice('请先粘贴网易云或 QQ 音乐歌单链接 / 数字 ID');
     return;
   }
-  const idMatch = raw.match(/[?&]id=(\d+)/) || raw.match(/playlist\/(\d+)/) || raw.match(/(\d{5,})/);
+  const isQqLink = /qq\.com|gtimg\.cn/i.test(raw);
+  const idMatch = raw.match(/[?&](?:id|disstid)=(\d+)/) || raw.match(/playlist\/(\d+)/) || raw.match(/(\d{5,})/);
   if (!idMatch) {
-    showMiniNotice('未识别到有效歌单 ID，请复制网易云歌单链接或数字 ID');
+    showMiniNotice('未识别到有效歌单 ID，请复制网易云或 QQ 音乐歌单链接');
     return;
   }
   const plId = idMatch[1];
   if (btn) btn.textContent = '正在拉取真实歌单曲目...';
 
-  const acc = state.accounts.find((a) => a.id === 'netease' && a.connected && a.localToken);
-  const cookieStr = acc ? (acc.localToken.includes('=') ? acc.localToken : ('MUSIC_U=' + acc.localToken)) : '';
-  const loaded = await fetchNeteasePlaylistById(plId, cookieStr, 100);
+  let loaded = null;
+  if (isQqLink) {
+    loaded = await fetchQqPlaylistById(plId);
+  } else {
+    const acc = state.accounts.find((a) => a.id === 'netease' && a.connected && a.localToken);
+    const cookieStr = acc ? (acc.localToken.includes('=') ? acc.localToken : ('MUSIC_U=' + acc.localToken)) : '';
+    loaded = await fetchNeteasePlaylistById(plId, cookieStr, 100);
+    if (!loaded) loaded = await fetchQqPlaylistById(plId);
+  }
 
   if (btn) btn.textContent = '立即解析并永久导入';
   if (!loaded || !loaded.tracks || !loaded.tracks.length) {
-    showMiniNotice('拉取失败（请确认该歌单非私密，或先连接网易云账号）');
+    showMiniNotice('拉取失败（请确认该歌单设为公开，或先连接对应账号）');
     return;
   }
 
@@ -5950,9 +6188,9 @@ async function confirmImportExternalPlaylist() {
     id: loaded.id,
     title: loaded.title,
     desc: loaded.desc,
-    badge: '导入歌单',
+    badge: isQqLink ? 'QQ音乐导入' : '导入歌单',
     cover: loaded.cover,
-    tint: '#fa233b',
+    tint: isQqLink ? '#10b981' : '#fa233b',
     tracks: loaded.tracks
   });
   persistUserVault();
@@ -6232,24 +6470,192 @@ function switchTheme(targetTheme, evt) {
   applyDomTheme();
 }
 
+/* =========================================================================
+   自定义壁纸裁剪 + 缩放 + 模糊度 + 暗角遮罩实时编辑器（持久化不丢失）
+   ========================================================================= */
+const wpStudio = {
+  rawDataUrl: '',
+  imgEl: null,
+  offsetX: 0,
+  offsetY: 0,
+  scale: 100,
+  blur: 6,
+  dim: 45
+};
+
+function applyWallpaperCssSettings(dataUrl, blurPx, dimPct) {
+  const layer = document.getElementById('customWallpaperLayer');
+  if (!layer) return;
+  if (dataUrl) {
+    layer.style.backgroundImage = 'url("' + dataUrl + '")';
+    layer.classList.add('active');
+    document.documentElement.style.setProperty('--wallpaper-blur', (Number(blurPx) || 0) + 'px');
+    const alpha = Math.max(0.1, Math.min(0.85, (Number(dimPct) || 45) / 100)).toFixed(2);
+    const veilColor = state.theme === 'light'
+      ? ('rgba(244, 246, 251, ' + alpha + ')')
+      : ('rgba(10, 11, 16, ' + alpha + ')');
+    const veil = layer.querySelector('.custom-wallpaper-veil');
+    if (veil) veil.style.background = veilColor;
+    const clearBtn = document.getElementById('clearWallpaperBtn');
+    if (clearBtn) clearBtn.classList.remove('hidden');
+  }
+}
+
 function handleWallpaperFile(e) {
   const file = e.target && e.target.files && e.target.files[0];
   if (!file) return;
-  if (state.customWallpaperUrl) URL.revokeObjectURL(state.customWallpaperUrl);
-  const url = URL.createObjectURL(file);
-  state.customWallpaperUrl = url;
-
-  const layer = document.getElementById('customWallpaperLayer');
-  if (layer) {
-    layer.style.backgroundImage = 'url("' + url + '")';
-    layer.classList.add('active');
-  }
-  const clearBtn = document.getElementById('clearWallpaperBtn');
-  if (clearBtn) clearBtn.classList.remove('hidden');
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = String(reader.result || '');
+    if (!dataUrl) return;
+    wpStudio.rawDataUrl = dataUrl;
+    wpStudio.offsetX = 0;
+    wpStudio.offsetY = 0;
+    wpStudio.scale = 100;
+    wpStudio.blur = 6;
+    wpStudio.dim = 45;
+    const previewImg = document.getElementById('wpCropPreviewImg');
+    if (previewImg) {
+      previewImg.onload = () => {
+        wpStudio.imgEl = previewImg;
+        updateWallpaperStudioPreview();
+      };
+      previewImg.src = dataUrl;
+    }
+    const sSlider = document.getElementById('wpScaleSlider');
+    const bSlider = document.getElementById('wpBlurSlider');
+    const dSlider = document.getElementById('wpDimSlider');
+    if (sSlider) sSlider.value = '100';
+    if (bSlider) bSlider.value = '6';
+    if (dSlider) dSlider.value = '45';
+    closeAllDrawers();
+    openBackdrop();
+    const drawer = document.getElementById('wallpaperStudioDrawer');
+    if (drawer) drawer.classList.add('open');
+  };
+  reader.readAsDataURL(file);
   e.target.value = '';
 }
 
+function updateWallpaperStudioPreview() {
+  const sSlider = document.getElementById('wpScaleSlider');
+  const bSlider = document.getElementById('wpBlurSlider');
+  const dSlider = document.getElementById('wpDimSlider');
+  wpStudio.scale = Number(sSlider ? sSlider.value : 100);
+  wpStudio.blur = Number(bSlider ? bSlider.value : 6);
+  wpStudio.dim = Number(dSlider ? dSlider.value : 45);
+
+  const sVal = document.getElementById('wpScaleVal');
+  const bVal = document.getElementById('wpBlurVal');
+  const dVal = document.getElementById('wpDimVal');
+  if (sVal) sVal.textContent = wpStudio.scale + '%';
+  if (bVal) bVal.textContent = wpStudio.blur + 'px';
+  if (dVal) dVal.textContent = wpStudio.dim + '%';
+
+  const img = document.getElementById('wpCropPreviewImg');
+  const vp = document.getElementById('wpCropViewport');
+  const veil = document.getElementById('wpCropPreviewVeil');
+  if (img && vp && img.naturalWidth && img.naturalHeight) {
+    const vpW = vp.clientWidth || 166;
+    const vpH = vp.clientHeight || 300;
+    const baseScale = Math.max(vpW / img.naturalWidth, vpH / img.naturalHeight);
+    const drawW = img.naturalWidth * baseScale * (wpStudio.scale / 100);
+    const drawH = img.naturalHeight * baseScale * (wpStudio.scale / 100);
+    const maxOffX = Math.max(0, (drawW - vpW) / 2);
+    const maxOffY = Math.max(0, (drawH - vpH) / 2);
+    wpStudio.offsetX = Math.max(-maxOffX, Math.min(maxOffX, wpStudio.offsetX));
+    wpStudio.offsetY = Math.max(-maxOffY, Math.min(maxOffY, wpStudio.offsetY));
+    img.style.width = drawW.toFixed(1) + 'px';
+    img.style.height = drawH.toFixed(1) + 'px';
+    img.style.transform = 'translate(calc(-50% + ' + wpStudio.offsetX.toFixed(1) + 'px), calc(-50% + ' + wpStudio.offsetY.toFixed(1) + 'px))';
+  }
+  if (veil) {
+    veil.style.backdropFilter = 'blur(' + wpStudio.blur + 'px)';
+    veil.style.webkitBackdropFilter = 'blur(' + wpStudio.blur + 'px)';
+    veil.style.background = 'rgba(10, 11, 16, ' + (wpStudio.dim / 100).toFixed(2) + ')';
+  }
+}
+
+function resetWallpaperCrop() {
+  wpStudio.offsetX = 0;
+  wpStudio.offsetY = 0;
+  wpStudio.scale = 100;
+  wpStudio.blur = 6;
+  wpStudio.dim = 45;
+  const s = document.getElementById('wpScaleSlider'); if (s) s.value = '100';
+  const b = document.getElementById('wpBlurSlider'); if (b) b.value = '6';
+  const d = document.getElementById('wpDimSlider'); if (d) d.value = '45';
+  updateWallpaperStudioPreview();
+}
+
+function applyWallpaperFromStudio() {
+  const img = document.getElementById('wpCropPreviewImg');
+  const vp = document.getElementById('wpCropViewport');
+  if (!img || !vp || !img.naturalWidth) {
+    closeAllDrawers();
+    return;
+  }
+  try {
+    // 按 720×1300 高清手机纵横比将用户裁剪构图渲染为紧凑 JPEG 持久化保存
+    const outW = 720;
+    const outH = 1300;
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    const vpW = vp.clientWidth || 166;
+    const vpH = vp.clientHeight || 300;
+    const ratio = outW / vpW;
+    const baseScale = Math.max(vpW / img.naturalWidth, vpH / img.naturalHeight);
+    const drawW = img.naturalWidth * baseScale * (wpStudio.scale / 100) * ratio;
+    const drawH = img.naturalHeight * baseScale * (wpStudio.scale / 100) * ratio;
+    const dx = (outW - drawW) / 2 + wpStudio.offsetX * ratio;
+    const dy = (outH - drawH) / 2 + wpStudio.offsetY * ratio;
+    ctx.fillStyle = '#0d0e13';
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.drawImage(img, dx, dy, drawW, drawH);
+    const croppedDataUrl = canvas.toDataURL('image/jpeg', 0.84);
+    state.customWallpaperUrl = croppedDataUrl;
+    applyWallpaperCssSettings(croppedDataUrl, wpStudio.blur, wpStudio.dim);
+    try {
+      localStorage.setItem('joefree_wallpaper_v1', JSON.stringify({
+        dataUrl: croppedDataUrl,
+        blur: wpStudio.blur,
+        dim: wpStudio.dim
+      }));
+    } catch (_) {}
+    nativeBridge.haptic('click');
+    closeAllDrawers();
+    showMiniNotice('自定义壁纸已裁剪应用');
+  } catch (_) {
+    closeAllDrawers();
+  }
+}
+
+(function initWallpaperCropDrag() {
+  const vp = document.getElementById('wpCropViewport');
+  if (!vp) return;
+  let dragging = false;
+  let sx = 0, sy = 0, ox = 0, oy = 0;
+  vp.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    sx = e.clientX; sy = e.clientY;
+    ox = wpStudio.offsetX; oy = wpStudio.offsetY;
+    try { vp.setPointerCapture(e.pointerId); } catch (_) {}
+  });
+  vp.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    wpStudio.offsetX = ox + (e.clientX - sx);
+    wpStudio.offsetY = oy + (e.clientY - sy);
+    updateWallpaperStudioPreview();
+  });
+  const end = () => { dragging = false; };
+  vp.addEventListener('pointerup', end);
+  vp.addEventListener('pointercancel', end);
+})();
+
 function clearCustomWallpaper() {
+  state.customWallpaperUrl = '';
   const layer = document.getElementById('customWallpaperLayer');
   if (layer) {
     layer.classList.remove('active');
@@ -6257,6 +6663,7 @@ function clearCustomWallpaper() {
   }
   const clearBtn = document.getElementById('clearWallpaperBtn');
   if (clearBtn) clearBtn.classList.add('hidden');
+  try { localStorage.removeItem('joefree_wallpaper_v1'); } catch (_) {}
 }
 
 function selectFpsMode(mode) {
@@ -6445,8 +6852,28 @@ function bootCodaApp() {
     });
   } catch (_) {}
   try { syncLocalVersionLabels(); } catch (_) {}
+  try {
+    const savedWp = localStorage.getItem('joefree_wallpaper_v1');
+    if (savedWp) {
+      const parsedWp = JSON.parse(savedWp);
+      if (parsedWp && parsedWp.dataUrl) {
+        state.customWallpaperUrl = parsedWp.dataUrl;
+        applyWallpaperCssSettings(parsedWp.dataUrl, parsedWp.blur, parsedWp.dim);
+      }
+    }
+    const savedBr = localStorage.getItem('joefree_preferred_br_v1');
+    if (savedBr) state.preferredQuality = savedBr;
+  } catch (_) {}
   try { syncTrackMetaToUI(); } catch (_) {}
   requestAnimationFrame(masterRenderLoop);
+
+  // 切后台或关闭前静默落盘当前播放歌曲与进度，保证下次重进胶囊停在最后一首
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      persistUserVault();
+    }
+  });
+  window.addEventListener('pagehide', () => { persistUserVault(); });
 
   // 冷启动从 Android 原生 SharedPreferences 双端容灾恢复红心收藏/歌单/账号（覆盖更新永不丢！）
   if (nativeBridge.isNativeAndroid()) {

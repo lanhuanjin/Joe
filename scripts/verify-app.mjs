@@ -162,6 +162,11 @@ assert(html.includes('id="importPlaylistDrawer"') && html.includes('id="searchCl
 assert(html.includes('id="moreActionDrawer"') && html.includes('id="qualitySourceDrawer"') && html.includes('id="libraryPlaylistSegments"') && html.includes('id="volumeRangeSlider"'), 'Missing sleep timer drawer, quality selector drawer, library segments, or volume slider');
 assert(srcJs.includes('setSleepTimer') && srcJs.includes('selectAudioQuality') && srcJs.includes('resolveNeteaseAuthenticatedUrl') && srcJs.includes('pinResolvedSourceToTrack') && srcJs.includes('pollQqQrStatus'), 'Missing sleep timer, quality switcher, Netease auth player, source pinning, or QQ QR polling');
 assert(css.includes('.am-platform-glyph') && css.includes('.am-editorial-card'), 'Missing Apple monochrome platform glyphs or editorial chart cards');
+assert(mediaPlugin.includes('public void pickAndInstallLocalApk(') && mediaPlugin.includes('public void hapticFeedback(') && mediaPlugin.includes('public void openExternalUrl('), 'Missing local APK updater, native haptics, or GitHub feedback browser launcher');
+assert(manifest.includes('android.permission.VIBRATE'), 'Missing VIBRATE permission for Android haptics');
+assert(html.includes('id="wallpaperStudioDrawer"') && html.includes('id="plDetailSearchInput"') && html.includes('startLocalApkUpdate()') && html.includes('openGithubFeedback()'), 'Missing wallpaper studio, in-playlist search, local APK update, or GitHub feedback button');
+assert(srcJs.includes('设计这款软件主页是开发者本人的平时操作和使用习惯。参考设计有Apple Music的方案。') && srcJs.includes('lastQueue:') && srcJs.includes('makeAppleSystemCover') && srcJs.includes('fetchQqPlaylistById'), 'Missing updated dev notes, last-played persistence, Apple system covers, or QQ playlist importer');
+assert(css.includes('touch-action: pan-y;') && css.includes('transform: translate3d(0, 100%, 0);'), 'Missing capsule pan-y horizontal swipe fix or smooth GPU full-player transition');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

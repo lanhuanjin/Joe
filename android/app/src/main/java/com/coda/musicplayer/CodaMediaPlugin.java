@@ -13,6 +13,9 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Base64;
@@ -29,6 +32,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
@@ -37,6 +41,7 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
@@ -283,6 +288,150 @@ public class CodaMediaPlugin extends Plugin {
     /**
      * 原生 SharedPreferences 双写容灾备份（跨版本覆盖更新、WebView 清理永不丢失用户红心收藏/歌单/记录）
      */
+    /**
+     * 原生 Android 10+ 线性马达清脆触觉反馈（替代容易被国产 ROM 静音的 WebView navigator.vibrate）
+     */
+    @PluginMethod
+    public void hapticFeedback(PluginCall call) {
+        String style = call.getString("style", "click");
+        try {
+            Context ctx = getContext();
+            Vibrator vibrator = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                VibratorManager vm = (VibratorManager) ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                if (vm != null) vibrator = vm.getDefaultVibrator();
+            } else {
+                vibrator = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                int effectId = VibrationEffect.EFFECT_CLICK;
+                if ("tick".equals(style)) effectId = VibrationEffect.EFFECT_TICK;
+                else if ("heavy".equals(style)) effectId = VibrationEffect.EFFECT_HEAVY_CLICK;
+                vibrator.vibrate(VibrationEffect.createPredefined(effectId));
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    /**
+     * 用系统默认浏览器打开外部链接（如 GitHub Issues 反馈讨论区）
+     */
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String url = call.getString("url", "");
+        if (url == null || (!url.startsWith("http://") && !url.startsWith("https://"))) {
+            call.reject("Invalid URL");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Open URL failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 无 VPN 离线本地安装包更新：拉起系统文件选择器选取本机 APK 并通过 FileProvider 一键覆盖升级
+     */
+    @PluginMethod
+    public void pickAndInstallLocalApk(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            if (!ctx.getPackageManager().canRequestPackageInstalls()) {
+                Intent permIntent = new Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + ctx.getPackageName())
+                );
+                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(permIntent);
+                JSObject ret = new JSObject();
+                ret.put("needPermission", true);
+                call.resolve(ret);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+
+        try {
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            picker.addCategory(Intent.CATEGORY_OPENABLE);
+            picker.setType("*/*");
+            picker.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    "application/vnd.android.package-archive",
+                    "application/octet-stream"
+            });
+            startActivityForResult(call, picker, "handleLocalApkPicked");
+        } catch (Exception e) {
+            call.reject("无法打开文件选择器：" + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void handleLocalApkPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            JSObject ret = new JSObject();
+            ret.put("cancelled", true);
+            call.resolve(ret);
+            return;
+        }
+        final Uri pickedUri = result.getData().getData();
+        final Context ctx = getContext();
+        final Activity activity = getActivity();
+
+        HTTP_EXECUTOR.execute(() -> {
+            try {
+                File updateDir = new File(ctx.getCacheDir(), "updates");
+                if (!updateDir.exists()) updateDir.mkdirs();
+                File localApk = new File(updateDir, "JoeFree-local-update.apk");
+                if (localApk.exists()) localApk.delete();
+
+                try (InputStream is = ctx.getContentResolver().openInputStream(pickedUri);
+                     FileOutputStream fos = new FileOutputStream(localApk)) {
+                    if (is == null) throw new Exception("无法读取所选文件");
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        fos.write(buf, 0, n);
+                    }
+                    fos.flush();
+                }
+
+                if (localApk.length() < 512 * 1024) {
+                    localApk.delete();
+                    call.reject("所选文件不是有效的 APK 安装包");
+                    return;
+                }
+
+                Uri apkUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", localApk);
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (activity != null) {
+                    activity.runOnUiThread(() -> {
+                        try {
+                            activity.startActivity(installIntent);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                } else {
+                    ctx.startActivity(installIntent);
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("startedInstall", true);
+                ret.put("fileSize", localApk.length());
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("本地安装包解析失败：" + e.getMessage());
+            }
+        });
+    }
+
     @PluginMethod
     public void saveUserDataBackup(PluginCall call) {
         String key = call.getString("key", "vault_v1");

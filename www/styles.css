@@ -446,8 +446,8 @@ html, body {
   left: 0;
   pointer-events: none;
   background: var(--wallpaper-veil);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(var(--wallpaper-blur, 6px));
+  -webkit-backdrop-filter: blur(var(--wallpaper-blur, 6px));
 }
 
 /* 主页面方向性丝滑切页动画 */
@@ -504,6 +504,7 @@ html, body {
   padding-left: 7px;
   padding-right: 14px;
   cursor: pointer;
+  touch-action: pan-y;
   will-change: transform, opacity;
   transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
 }
@@ -967,7 +968,7 @@ html, body {
 }
 
 /* =========================================================================
-   全屏播放页：纯合成线程高初速展开 + 队列弹出时 3D 景深微缩后退
+   全屏播放页：纯 GPU 单通道合成层 120Hz 丝滑底部上推（0 同步回流、0 掉帧）
    ========================================================================= */
 .full-player-overlay {
   position: absolute;
@@ -988,32 +989,25 @@ html, body {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate3d(0, 34px, 0) scale(0.96);
-  transform-origin: 50% 88%;
+  transform: translate3d(0, 100%, 0);
   will-change: transform, opacity;
   transition:
-    opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.34s ease,
-    filter 0.34s ease,
+    transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.24s ease,
     visibility 0s linear 0.36s;
 }
 .full-player-overlay.open {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translate3d(0, 0, 0) scale(1);
+  transform: translate3d(0, 0, 0);
   transition:
-    opacity 0.34s cubic-bezier(0.18, 0.96, 0.26, 1),
-    transform 0.38s cubic-bezier(0.18, 0.96, 0.26, 1),
-    border-radius 0.34s ease,
-    filter 0.34s ease,
+    transform 0.38s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease,
     visibility 0s linear 0s;
 }
 .full-player-overlay.open.recessed {
-  transform: translate3d(0, 8px, 0) scale(0.945);
-  border-radius: 28px;
-  filter: brightness(0.76);
+  transform: translate3d(0, 10px, 0) scale(0.95);
 }
 
 /* Apple Music 风格纯透明主控键（彻底消除任何灰白圆圈残留，靠图标本体物理弹簧缩放提供清脆触感） */
