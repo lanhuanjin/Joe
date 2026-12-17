@@ -6,6 +6,10 @@
   <meta name="color-scheme" content="dark light" />
   <meta name="theme-color" content="#0d0e13" />
   <script>
+    window.__JOEFREE_LAST_ERR__ = '';
+    window.onerror = function (msg, src, line) {
+      window.__JOEFREE_LAST_ERR__ = String(msg || 'Error') + ' (L' + (line || 0) + ')';
+    };
     try {
       var savedScheme = localStorage.getItem('coda_theme_v3');
       if (savedScheme === 'light' || savedScheme === 'dark') {
@@ -1273,17 +1277,18 @@
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js" onerror="window.__JOEFREE_LAST_ERR__='app.js加载失败'"></script>
   <script>
     setTimeout(function () {
       if (!window.__JOEFREE_BOOTED__) {
         var el = document.getElementById('miniNotice');
         if (el) {
-          el.textContent = '内核兼容提示：脚本初始化未完成，请升级系统 WebView';
+          var detail = window.__JOEFREE_LAST_ERR__ || ('UA:' + (navigator.userAgent.match(/Chrome\/[\d.]+/) || ['WebView'])[0]);
+          el.textContent = '初始化异常：' + detail;
           el.classList.add('show');
         }
       }
-    }, 1800);
+    }, 2000);
   </script>
 </body>
 </html>

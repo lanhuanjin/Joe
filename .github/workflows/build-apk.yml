@@ -46,9 +46,9 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install --no-audit --no-fund
 
-      - name: Build offline Tailwind CSS & verify web assets
+      - name: Build offline CSS & ES5 JS & verify web assets
         run: |
-          npm run build:css
+          npm run build
           npm run verify
 
       - name: Sync Capacitor Android project
@@ -69,15 +69,19 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/JoeFree.apk
           ls -lh dist/JoeFree.apk
 
-      - name: Publish JoeFree.apk to GitHub Releases (Mobile Direct Download)
+      - name: Clean up duplicate v1.0.6 release if present
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete v1.0.6 --yes --cleanup-tag || true
+
+      - name: Publish JoeFree.apk to single GitHub Release (overwrite latest)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: JoeFree v1.0.${{ github.run_number }} 安卓安装包
+          tag_name: latest
+          name: JoeFree 是一款免费音乐软件
           body: |
-            - 应用名称：**JoeFree**
-            - 构建编号：`v1.0.${{ github.run_number }}`（提交 `${{ github.sha }}`）
-            - 手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（无需解压）。
+            手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（无需解压，每次更新自动覆盖为最新版 · 构建 `#${{ github.run_number }}`）。
           files: dist/JoeFree.apk
           make_latest: true
 

@@ -8,6 +8,7 @@ const html = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'www/styles.css'), 'utf8');
 const twCss = fs.readFileSync(path.join(root, 'www/tailwind.css'), 'utf8');
 const js = fs.readFileSync(path.join(root, 'www/app.js'), 'utf8');
+const srcJs = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
 const manifest = fs.readFileSync(path.join(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
 
 const errors = [];
@@ -127,23 +128,24 @@ for (const id of jsIdRefs) {
 }
 
 // 6. Feature-specific requirement checks
+assert(!/\basync\s+function\b/.test(js), 'Compiled www/app.js must be ES5 (no async function)');
 assert(html.includes('viewport-fit=cover'), 'Missing viewport-fit=cover');
 assert(css.includes('safe-area-inset-top') && css.includes('safe-area-inset-bottom'), 'Missing safe-area-inset-* CSS');
 assert(css.includes('border-radius: 9999px'), 'Missing 9999px floating capsule bottom nav');
-assert(js.includes('首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。'), 'Verbatim developer notes text missing');
+assert(srcJs.includes('首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。'), 'Verbatim developer notes text missing');
 assert(html.includes('id="subReaderPage"'), 'Missing Plan B full-screen sub-reader page');
 assert(html.includes('id="playlistDetailPage"'), 'Missing playlist detail page');
 assert(html.includes('id="dynamicIslandCapsule"'), 'Missing Dynamic Island capsule');
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('V1.0.0'), 'Missing static About V1.0.0');
 
-const accBlock = js.slice(js.indexOf('const DEFAULT_ACCOUNTS = ['), js.indexOf('];', js.indexOf('const DEFAULT_ACCOUNTS = [')));
+const accBlock = srcJs.slice(srcJs.indexOf('const DEFAULT_ACCOUNTS = ['), srcJs.indexOf('];', srcJs.indexOf('const DEFAULT_ACCOUNTS = [')));
 for (const id of ['kugou_concept', 'netease', 'qqmusic', 'kugou', 'soda', 'spotify']) {
   assert(accBlock.includes(`id: '${id}'`), `Missing account platform: ${id}`);
 }
 assert(!accBlock.includes('connected: true'), 'All 6 accounts must default to connected: false');
 
-assert(js.includes('setPositionState') && js.includes("'seekto'") && js.includes('artwork:'), 'Incomplete MediaSession implementation');
+assert(srcJs.includes('setPositionState') && srcJs.includes("'seekto'") && srcJs.includes('artwork:'), 'Incomplete MediaSession implementation');
 assert(manifest.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK') && manifest.includes('WAKE_LOCK') && manifest.includes('CodaPlaybackService'), 'AndroidManifest missing playback service or permissions');
 
 if (errors.length > 0) {
