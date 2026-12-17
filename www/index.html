@@ -94,31 +94,34 @@
             <button type="button" onclick="loadQuickChart('chill')" class="px-3.5 py-1.5 rounded-full coda-card text-[12px] font-medium shrink-0 active:scale-95 transition-transform">深夜轻柔</button>
           </div>
 
-          <!-- 为你推荐列表（Apple Music 无框分隔线风） -->
+          <!-- 为你推荐列表（Spotify 三路召回 + MMR 多样性 + 下滑无限刷新至 50 首 + 底部峰终刷新胶囊） -->
           <div class="space-y-2.5">
             <div class="flex items-end justify-between px-0.5">
               <div class="min-w-0">
                 <h2 class="text-[19px] font-bold tracking-tight">为你推荐</h2>
-                <p id="spotifyProfileSummary" class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">实时学习听歌偏好 · 原唱精选</p>
+                <p id="spotifyProfileSummary" class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">Spotify 三路混合算法 · 下滑自动加载更多</p>
               </div>
               <button
                 id="spotifyRefreshBtn"
                 type="button"
-                onclick="runSpotifySmartRecommend()"
-                class="px-3 py-1.5 rounded-full coda-card text-[11.5px] font-semibold flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+                onclick="runSpotifySmartRecommend(false, true)"
+                aria-label="刷新推荐"
+                class="w-8 h-8 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
                 style="color: var(--text-sub);"
               >
-                <svg id="spotifyRefreshIcon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <svg id="spotifyRefreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
                   <path d="M3 3v5h5"></path>
                   <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
                   <path d="M16 16h5v5"></path>
                 </svg>
-                <span>换一批</span>
               </button>
             </div>
 
             <div id="discoverTrackList" class="am-track-list"></div>
+
+            <!-- 底部无限加载提示 / 满 50 首峰终定律大刷新胶囊（无需滑回顶部！） -->
+            <div id="discoverFooterArea" class="pt-3 pb-2 text-center"></div>
           </div>
         </section>
 
@@ -258,38 +261,93 @@
             </div>
             <div class="min-w-0">
               <div class="flex items-center gap-2">
-                <h1 class="text-[23px] font-bold tracking-tight leading-none">JoeFree</h1>
-                <span class="text-[10px] px-2 py-0.5 rounded-full font-medium" style="background: var(--card-bg); color: var(--text-sub);">免费无损</span>
+                <h1 class="text-[24px] font-bold tracking-tight leading-none">JoeFree</h1>
+                <span class="text-[10.5px] px-2 py-0.5 rounded-full font-medium" style="background: var(--card-bg); color: var(--text-sub);">无损音乐</span>
               </div>
               <p class="text-[12px] truncate mt-1" style="color: var(--text-muted);">
-                个人账号与全球音源 · <span id="topPluginBadge">5 音源在线</span>
+                个人资产本地加密容灾 · 覆盖升级永不丢失
               </p>
             </div>
           </div>
 
-          <!-- 六大音乐平台账号连接 -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between px-0.5">
-              <h2 class="text-[16px] font-bold tracking-tight">平台账号</h2>
-              <span id="connectedAccountBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">0/6 已连接</span>
-            </div>
-            <div id="accountCardsGrid" class="grid grid-cols-2 gap-2.5"></div>
+          <!-- 心理学/归属感设计：个人听歌资产 3 列概览卡（一点直达，减少冰冷设置感） -->
+          <div class="grid grid-cols-3 gap-2.5">
+            <button type="button" onclick="openPlaylistDetail('liked')" class="am-stat-tile">
+              <span id="mineLikedStat" class="text-[20px] font-bold tabular-nums leading-tight">0</span>
+              <span class="text-[11px] mt-1" style="color: var(--text-muted);">红心喜欢</span>
+            </button>
+            <button type="button" onclick="openPlaylistDetail('recent')" class="am-stat-tile">
+              <span id="mineRecentStat" class="text-[20px] font-bold tabular-nums leading-tight">0</span>
+              <span class="text-[11px] mt-1" style="color: var(--text-muted);">最近听过</span>
+            </button>
+            <button type="button" onclick="openImportPlaylistDrawer()" class="am-stat-tile">
+              <span id="minePlaylistStat" class="text-[20px] font-bold tabular-nums leading-tight">0</span>
+              <span class="text-[11px] mt-1" style="color: var(--text-muted);">导入歌单</span>
+            </button>
           </div>
 
-          <!-- Apple Inset Grouped 风格音源列表 -->
-          <div class="space-y-2.5">
-            <div class="flex items-center justify-between px-0.5">
-              <h2 class="text-[16px] font-bold tracking-tight">音源通道</h2>
+          <!-- 格式塔统一分组：六大平台账号 & 链接导入歌单（从 6 块碎砖升级为 1 张浑然天成的 iOS Inset Grouped 列表） -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <h2 class="text-[13px] font-semibold uppercase tracking-wide" style="color: var(--text-muted);">音乐账号与歌单同步</h2>
+              <span id="connectedAccountBadge" class="text-[11.5px] font-medium" style="color: var(--text-muted);">0/6 已连接</span>
+            </div>
+            <div id="accountCardsGrid" class="am-grouped-card"></div>
+          </div>
+
+          <!-- 歌单直导入口（支持粘贴网易云分享链接 / 歌单 ID，一首不差还原个人歌单） -->
+          <button
+            type="button"
+            onclick="openImportPlaylistDrawer()"
+            class="w-full am-grouped-card px-4 py-3.5 flex items-center justify-between text-left active:scale-[0.985] transition-transform"
+          >
+            <div class="flex items-center gap-3 min-w-0">
+              <span class="w-8 h-8 rounded-xl flex items-center justify-center shrink-0" style="background: rgba(250, 35, 59, 0.14); color: #fa233b;">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                </svg>
+              </span>
+              <div class="min-w-0">
+                <div class="text-[14px] font-semibold">通过链接 / ID 导入外部歌单</div>
+                <div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">粘贴网易云歌单链接或 ID，原样同步整张歌单</div>
+              </div>
+            </div>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
+
+          <!-- 渐进式披露（希克定律降噪）：音源通道默认折叠成一条整洁概览，点击展开管理与安装 -->
+          <div class="space-y-2">
+            <div class="am-grouped-card">
               <button
                 type="button"
-                onclick="openPluginInstallDrawer()"
-                class="text-[12.5px] font-semibold active:opacity-70 transition-opacity"
-                style="color: #38bdf8;"
+                onclick="toggleMineSourcesFold()"
+                class="w-full px-4 py-3.5 flex items-center justify-between text-left"
               >
-                + 安装源
+                <div class="min-w-0">
+                  <div class="text-[14px] font-semibold">全球音源引擎</div>
+                  <div class="text-[11.5px] mt-0.5" style="color: var(--text-muted);"><span id="topPluginBadge">6 音源在线</span> · 点击管理开关或安装自定义源</div>
+                </div>
+                <svg id="mineSourcesArrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" class="transition-transform duration-200 shrink-0" style="color: var(--text-muted);">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
               </button>
+              <div id="mineSourcesBody" class="accordion-body">
+                <div class="accordion-inner">
+                  <div class="px-4 pb-2.5 pt-1 flex justify-end" style="border-top: 0.5px solid var(--divider);">
+                    <button
+                      type="button"
+                      onclick="openPluginInstallDrawer()"
+                      class="text-[12px] font-semibold active:opacity-70"
+                      style="color: #38bdf8;"
+                    >
+                      + 安装 MusicFree 插件源
+                    </button>
+                  </div>
+                  <div id="pluginListContainer"></div>
+                </div>
+              </div>
             </div>
-            <div id="pluginListContainer" class="am-grouped-card"></div>
           </div>
         </section>
       </main>
@@ -315,7 +373,7 @@
           <div class="flex items-center gap-3.5 pt-1">
             <img id="plDetailCover" src="" alt="歌单封面" class="w-[94px] h-[94px] rounded-2xl object-cover shadow-xl shrink-0" style="border: 1px solid rgba(255,255,255,0.16);" />
             <div class="min-w-0 flex-1 space-y-1">
-              <span id="plDetailBadge" class="inline-block text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background: rgba(255,255,255,0.12); color: var(--text-main);">Coda 精选</span>
+              <span id="plDetailBadge" class="inline-block text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background: rgba(255,255,255,0.12); color: var(--text-main);">JoeFree 精选</span>
               <h2 id="plDetailTitle" class="text-[18px] font-bold leading-snug truncate">我喜欢的音乐</h2>
               <p id="plDetailDesc" class="text-[11.5px] leading-relaxed line-clamp-2" style="color: var(--text-sub);">跨音源红心收藏曲目</p>
               <p id="plDetailMeta" class="text-[11px] font-medium" style="color: var(--text-muted);">共 0 首</p>
@@ -472,12 +530,25 @@
               id="globalSearchInput"
               type="text"
               placeholder="搜索歌手、歌曲或专辑..."
-              class="search-morph-input w-full pl-10 pr-16 text-[14.5px] focus:outline-none"
+              oninput="handleSearchInputTyping()"
+              onfocus="setSearchKeyboardFocus(true)"
+              onblur="setSearchKeyboardFocus(false)"
+              class="search-morph-input w-full pl-10 pr-24 text-[14.5px] focus:outline-none"
             />
             <svg class="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" style="color: var(--text-muted);" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
+            <button
+              id="searchClearBtn"
+              type="button"
+              onclick="clearSearchInputText()"
+              aria-label="清空搜索框"
+              class="hidden absolute right-16 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[13px] active:scale-90"
+              style="background: var(--input-bg); color: var(--text-sub);"
+            >
+              ×
+            </button>
             <button type="submit" class="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 px-3.5 rounded-full text-[12.5px] font-semibold text-white active:scale-95 transition-transform" style="background: linear-gradient(135deg, #fa233b, #fb5c74);">
               搜索
             </button>
@@ -1142,13 +1213,44 @@
         >
           <span class="text-[12.5px] font-semibold">关于软件 · 检查更新</span>
           <div class="flex items-center gap-1">
-            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.7</span>
+            <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.8</span>
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-muted);">
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
           </div>
         </button>
       </aside>
+
+      <!-- 底部抽屉 5：通过链接 / ID 一键导入外部真实歌单（网易云 / 分享链接，100% 原样同步永久保存） -->
+      <div id="importPlaylistDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3.5">
+        <div class="flex justify-center pb-0.5">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-[15px] font-bold">导入外部真实歌单</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭歌单导入" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <p class="text-[12px] leading-relaxed" style="color: var(--text-sub);">
+          在网易云音乐打开任意个人歌单 → 点分享「复制链接」粘贴到下方（或直接输入歌单数字 ID），即可把整张歌单的真实歌曲一首不差同步到音乐库并永久保存：
+        </p>
+        <input
+          id="importPlaylistInput"
+          type="text"
+          placeholder="粘贴网易云歌单链接或数字 ID（如 3778678）"
+          class="w-full h-10 px-3.5 rounded-xl text-[12.5px] coda-input focus:outline-none"
+        />
+        <button
+          id="importPlaylistSubmitBtn"
+          type="button"
+          onclick="confirmImportExternalPlaylist()"
+          class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
+          style="background: linear-gradient(135deg, #fa233b, #e11d48);"
+        >
+          立即解析并永久导入
+        </button>
+      </div>
 
       <!-- 底部抽屉 4：关于 JoeFree & GitHub 自动检查更新（支持应用内实时进度下载与免卸载一键覆盖升级） -->
       <div id="aboutUpdateDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-4">
@@ -1166,7 +1268,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.7</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.8</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">

@@ -154,6 +154,11 @@ assert(css.includes('.floating-nav-wrap.search-morphed') && html.includes('id="b
 assert(srcJs.includes('searchNeteaseDirect') && srcJs.includes('searchDeezerGlobal') && srcJs.includes('compileMusicFreePlugin'), 'Missing expanded global catalogs or real MusicFree plugin runner');
 assert(srcJs.includes('type=3') && srcJs.includes('launchNativeAppQrAuth'), 'Missing Netease type=3 QR fix or direct app launch auth');
 assert(html.includes('am-lib-list') && css.includes('.am-lib-row'), 'Missing Apple Music minimalist library layout');
+assert(mediaPlugin.includes('public void saveUserDataBackup(') && srcJs.includes('persistUserVault'), 'Missing dual-write persistent user data vault');
+assert(!srcJs.slice(srcJs.indexOf('const DEFAULT_TRACKS = ['), srcJs.indexOf('const DEFAULT_ACCOUNTS = [')).includes('liked: true'), 'DEFAULT_TRACKS must not ship with fake pre-liked songs');
+assert(srcJs.includes('AI_SING_PATTERN') && srcJs.includes('loadMoreSpotifyRecommendations') && srcJs.includes('syncRealNeteaseUserPlaylists'), 'Missing AI/cover filter, 50-track infinite Spotify feed, or real Netease playlist sync');
+assert(!css.includes('.capsule-ctrl-btn::after'), 'Mini capsule button white glow ring ::after must be removed');
+assert(html.includes('id="importPlaylistDrawer"') && html.includes('id="searchClearBtn"') && html.includes('id="discoverFooterArea"'), 'Missing external playlist importer, search clear button, or 50-track footer area');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

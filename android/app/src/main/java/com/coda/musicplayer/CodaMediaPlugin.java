@@ -280,6 +280,42 @@ public class CodaMediaPlugin extends Plugin {
         notifyListeners("updateProgress", payload, true);
     }
 
+    /**
+     * 原生 SharedPreferences 双写容灾备份（跨版本覆盖更新、WebView 清理永不丢失用户红心收藏/歌单/记录）
+     */
+    @PluginMethod
+    public void saveUserDataBackup(PluginCall call) {
+        String key = call.getString("key", "vault_v1");
+        String payload = call.getString("payload", "");
+        try {
+            Context ctx = getContext();
+            ctx.getSharedPreferences("joefree_persistent_vault", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(key, payload)
+                    .apply();
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Backup save failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void loadUserDataBackup(PluginCall call) {
+        String key = call.getString("key", "vault_v1");
+        try {
+            Context ctx = getContext();
+            String payload = ctx.getSharedPreferences("joefree_persistent_vault", Context.MODE_PRIVATE)
+                    .getString(key, "");
+            JSObject ret = new JSObject();
+            ret.put("payload", payload != null ? payload : "");
+            call.resolve(ret);
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("payload", "");
+            call.resolve(ret);
+        }
+    }
+
     @PluginMethod
     public void moveToBackground(PluginCall call) {
         Activity act = getActivity();

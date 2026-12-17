@@ -649,32 +649,54 @@ html, body {
   pointer-events: none;
 }
 
-/* 胶囊右侧环形按钮与队列按钮克制触感反馈 */
+/* 个人听歌资产概览三联卡片（我的页面） */
+.am-stat-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 8px;
+  border-radius: 18px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  color: var(--text-main);
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+.am-stat-tile:active {
+  transform: scale(0.95);
+  background: var(--card-hover);
+}
+
+/* 搜索框弹出软键盘时优雅收起迷你黑胶胶囊，防止把搜索列表夹扁 */
+.android-frame.keyboard-focused .floating-mini-wrap {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 18px, 0) scale(0.96);
+}
+.floating-mini-wrap {
+  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 迷你胶囊右侧播放/队列按钮：彻底删除刺眼白光圈 ::after，改用纯透明 SVG 物理弹簧反馈 */
 .capsule-ctrl-btn {
   position: relative;
   border-radius: 9999px;
+  background: transparent !important;
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.capsule-ctrl-btn::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  border-radius: 9999px;
-  background: currentColor;
-  opacity: 0;
-  transform: scale(0.75);
-  transition: opacity 0.22s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
+.capsule-ctrl-btn svg {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
-.capsule-ctrl-btn:active {
-  transform: scale(0.86);
+.capsule-ctrl-btn:active svg {
+  transform: scale(0.78);
 }
-.capsule-ctrl-btn:active::after {
-  opacity: 0.13;
-  transform: scale(1.04);
+.capsule-ctrl-btn.pulsing svg {
+  animation: appleSpringPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 胶囊曲目切歌方向滑入 */
