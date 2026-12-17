@@ -2831,8 +2831,8 @@ var nativeBridge = {
               break;
             }
             return _context9.a(2, {
-              versionName: '1.0.13',
-              versionCode: 13,
+              versionName: '1.0.14',
+              versionCode: 14,
               isWebPreview: true
             });
           case 1:
@@ -2842,27 +2842,23 @@ var nativeBridge = {
           case 2:
             res = _context9.v;
             return _context9.a(2, {
-              versionName: res && res.versionName || '1.0.13',
-              versionCode: Number(res && res.versionCode || 13),
+              versionName: res && res.versionName || '1.0.14',
+              versionCode: Number(res && res.versionCode || 14),
               isWebPreview: false
             });
           case 3:
             _context9.p = 3;
             _t8 = _context9.v;
             return _context9.a(2, {
-              versionName: '1.0.13',
-              versionCode: 13,
+              versionName: '1.0.14',
+              versionCode: 14,
               isWebPreview: false
             });
         }
       }, _callee9, null, [[1, 3]]);
     }))();
   },
-  canUseNativeExoPlayer: function canUseNativeExoPlayer() {
-    var plugin = this.getPlugin();
-    return !!(this.isNativeAndroid() && plugin && typeof plugin.nativePlayTrack === 'function');
-  },
-  playNativeTrack: function playNativeTrack(track, url, startPosSec, volume) {
+  setNotificationStyle: function setNotificationStyle(style) {
     var _this0 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee0() {
       var plugin, _t9;
@@ -2870,14 +2866,87 @@ var nativeBridge = {
         while (1) switch (_context0.p = _context0.n) {
           case 0:
             plugin = _this0.getPlugin();
-            if (!(!plugin || typeof plugin.nativePlayTrack !== 'function')) {
+            if (!(!plugin || typeof plugin.setNotificationStyle !== 'function')) {
               _context0.n = 1;
               break;
             }
-            return _context0.a(2, false);
+            return _context0.a(2, {
+              style: style || 'auto',
+              isVivo: false
+            });
           case 1:
             _context0.p = 1;
             _context0.n = 2;
+            return plugin.setNotificationStyle({
+              style: style || 'auto'
+            });
+          case 2:
+            return _context0.a(2, _context0.v);
+          case 3:
+            _context0.p = 3;
+            _t9 = _context0.v;
+            return _context0.a(2, {
+              style: style || 'auto',
+              isVivo: false
+            });
+        }
+      }, _callee0, null, [[1, 3]]);
+    }))();
+  },
+  getNotificationStyle: function getNotificationStyle() {
+    var _this1 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee1() {
+      var plugin, _t0;
+      return _regenerator().w(function (_context1) {
+        while (1) switch (_context1.p = _context1.n) {
+          case 0:
+            plugin = _this1.getPlugin();
+            if (!(!plugin || typeof plugin.getNotificationStyle !== 'function')) {
+              _context1.n = 1;
+              break;
+            }
+            return _context1.a(2, {
+              style: 'auto',
+              isVivo: false
+            });
+          case 1:
+            _context1.p = 1;
+            _context1.n = 2;
+            return plugin.getNotificationStyle();
+          case 2:
+            return _context1.a(2, _context1.v);
+          case 3:
+            _context1.p = 3;
+            _t0 = _context1.v;
+            return _context1.a(2, {
+              style: 'auto',
+              isVivo: false
+            });
+        }
+      }, _callee1, null, [[1, 3]]);
+    }))();
+  },
+  canUseNativeExoPlayer: function canUseNativeExoPlayer() {
+    var plugin = this.getPlugin();
+    return !!(this.isNativeAndroid() && plugin && typeof plugin.nativePlayTrack === 'function');
+  },
+  playNativeTrack: function playNativeTrack(track, url, startPosSec, volume) {
+    var _this10 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10() {
+      var plugin, durSec, _t1;
+      return _regenerator().w(function (_context10) {
+        while (1) switch (_context10.p = _context10.n) {
+          case 0:
+            plugin = _this10.getPlugin();
+            if (!(!plugin || typeof plugin.nativePlayTrack !== 'function')) {
+              _context10.n = 1;
+              break;
+            }
+            return _context10.a(2, false);
+          case 1:
+            _context10.p = 1;
+            durSec = Number(track.duration || track.originDuration || state.duration || 210);
+            _context10.n = 2;
             return plugin.nativePlayTrack({
               id: track.id,
               title: track.title,
@@ -2886,81 +2955,20 @@ var nativeBridge = {
               url: url,
               artwork: track.cover && /^https?:\/\//.test(track.cover) ? track.cover : '',
               startPositionMs: Math.max(0, Math.round((startPosSec || 0) * 1000)),
+              durationMs: Math.max(10000, Math.round(durSec * 1000)),
               volume: Math.max(0, Math.min(1, volume == null ? 1.0 : volume))
             });
           case 2:
-            return _context0.a(2, true);
-          case 3:
-            _context0.p = 3;
-            _t9 = _context0.v;
-            return _context0.a(2, false);
-        }
-      }, _callee0, null, [[1, 3]]);
-    }))();
-  },
-  setNativePlaying: function setNativePlaying(playing) {
-    var _this1 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee1() {
-      var plugin, _t0;
-      return _regenerator().w(function (_context1) {
-        while (1) switch (_context1.p = _context1.n) {
-          case 0:
-            plugin = _this1.getPlugin();
-            if (!(!plugin || typeof plugin.nativeSetPlaying !== 'function')) {
-              _context1.n = 1;
-              break;
-            }
-            return _context1.a(2);
-          case 1:
-            _context1.p = 1;
-            _context1.n = 2;
-            return plugin.nativeSetPlaying({
-              isPlaying: !!playing
-            });
-          case 2:
-            _context1.n = 4;
-            break;
-          case 3:
-            _context1.p = 3;
-            _t0 = _context1.v;
-          case 4:
-            return _context1.a(2);
-        }
-      }, _callee1, null, [[1, 3]]);
-    }))();
-  },
-  seekNativeTo: function seekNativeTo(sec) {
-    var _this10 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee10() {
-      var plugin, _t1;
-      return _regenerator().w(function (_context10) {
-        while (1) switch (_context10.p = _context10.n) {
-          case 0:
-            plugin = _this10.getPlugin();
-            if (!(!plugin || typeof plugin.nativeSeekTo !== 'function')) {
-              _context10.n = 1;
-              break;
-            }
-            return _context10.a(2);
-          case 1:
-            _context10.p = 1;
-            _context10.n = 2;
-            return plugin.nativeSeekTo({
-              positionMs: Math.max(0, Math.round((sec || 0) * 1000))
-            });
-          case 2:
-            _context10.n = 4;
-            break;
+            return _context10.a(2, true);
           case 3:
             _context10.p = 3;
             _t1 = _context10.v;
-          case 4:
-            return _context10.a(2);
+            return _context10.a(2, false);
         }
       }, _callee10, null, [[1, 3]]);
     }))();
   },
-  stopNative: function stopNative() {
+  setNativePlaying: function setNativePlaying(playing) {
     var _this11 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee11() {
       var plugin, _t10;
@@ -2968,7 +2976,7 @@ var nativeBridge = {
         while (1) switch (_context11.p = _context11.n) {
           case 0:
             plugin = _this11.getPlugin();
-            if (!(!plugin || typeof plugin.nativeStop !== 'function')) {
+            if (!(!plugin || typeof plugin.nativeSetPlaying !== 'function')) {
               _context11.n = 1;
               break;
             }
@@ -2976,7 +2984,9 @@ var nativeBridge = {
           case 1:
             _context11.p = 1;
             _context11.n = 2;
-            return plugin.nativeStop();
+            return plugin.nativeSetPlaying({
+              isPlaying: !!playing
+            });
           case 2:
             _context11.n = 4;
             break;
@@ -2987,6 +2997,66 @@ var nativeBridge = {
             return _context11.a(2);
         }
       }, _callee11, null, [[1, 3]]);
+    }))();
+  },
+  seekNativeTo: function seekNativeTo(sec) {
+    var _this12 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12() {
+      var plugin, _t11;
+      return _regenerator().w(function (_context12) {
+        while (1) switch (_context12.p = _context12.n) {
+          case 0:
+            plugin = _this12.getPlugin();
+            if (!(!plugin || typeof plugin.nativeSeekTo !== 'function')) {
+              _context12.n = 1;
+              break;
+            }
+            return _context12.a(2);
+          case 1:
+            _context12.p = 1;
+            _context12.n = 2;
+            return plugin.nativeSeekTo({
+              positionMs: Math.max(0, Math.round((sec || 0) * 1000))
+            });
+          case 2:
+            _context12.n = 4;
+            break;
+          case 3:
+            _context12.p = 3;
+            _t11 = _context12.v;
+          case 4:
+            return _context12.a(2);
+        }
+      }, _callee12, null, [[1, 3]]);
+    }))();
+  },
+  stopNative: function stopNative() {
+    var _this13 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee13() {
+      var plugin, _t12;
+      return _regenerator().w(function (_context13) {
+        while (1) switch (_context13.p = _context13.n) {
+          case 0:
+            plugin = _this13.getPlugin();
+            if (!(!plugin || typeof plugin.nativeStop !== 'function')) {
+              _context13.n = 1;
+              break;
+            }
+            return _context13.a(2);
+          case 1:
+            _context13.p = 1;
+            _context13.n = 2;
+            return plugin.nativeStop();
+          case 2:
+            _context13.n = 4;
+            break;
+          case 3:
+            _context13.p = 3;
+            _t12 = _context13.v;
+          case 4:
+            return _context13.a(2);
+        }
+      }, _callee13, null, [[1, 3]]);
     }))();
   },
   bindPlaybackTick: function bindPlaybackTick(cb) {
@@ -3015,121 +3085,59 @@ var nativeBridge = {
     } catch (_) {}
   },
   openExternalUrl: function openExternalUrl(url) {
-    var _this12 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee12() {
-      var plugin, _t11;
-      return _regenerator().w(function (_context12) {
-        while (1) switch (_context12.p = _context12.n) {
-          case 0:
-            plugin = _this12.getPlugin();
-            if (!(plugin && typeof plugin.openExternalUrl === 'function')) {
-              _context12.n = 4;
-              break;
-            }
-            _context12.p = 1;
-            _context12.n = 2;
-            return plugin.openExternalUrl({
-              url: url
-            });
-          case 2:
-            return _context12.a(2, true);
-          case 3:
-            _context12.p = 3;
-            _t11 = _context12.v;
-          case 4:
-            try {
-              window.open(url, '_blank');
-            } catch (_) {}
-            return _context12.a(2, false);
-        }
-      }, _callee12, null, [[1, 3]]);
-    }))();
-  },
-  pickAndInstallLocalApk: function pickAndInstallLocalApk() {
-    var _this13 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee13() {
-      var plugin;
-      return _regenerator().w(function (_context13) {
-        while (1) switch (_context13.n) {
-          case 0:
-            plugin = _this13.getPlugin();
-            if (!(!plugin || typeof plugin.pickAndInstallLocalApk !== 'function')) {
-              _context13.n = 1;
-              break;
-            }
-            return _context13.a(2, null);
-          case 1:
-            _context13.n = 2;
-            return plugin.pickAndInstallLocalApk();
-          case 2:
-            return _context13.a(2, _context13.v);
-        }
-      }, _callee13);
-    }))();
-  },
-  saveUserDataBackup: function saveUserDataBackup(key, payload) {
     var _this14 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee14() {
-      var plugin, _t12;
+      var plugin, _t13;
       return _regenerator().w(function (_context14) {
         while (1) switch (_context14.p = _context14.n) {
           case 0:
             plugin = _this14.getPlugin();
-            if (!(!plugin || typeof plugin.saveUserDataBackup !== 'function')) {
-              _context14.n = 1;
+            if (!(plugin && typeof plugin.openExternalUrl === 'function')) {
+              _context14.n = 4;
               break;
             }
-            return _context14.a(2);
-          case 1:
             _context14.p = 1;
             _context14.n = 2;
-            return plugin.saveUserDataBackup({
-              key: key || 'vault_v1',
-              payload: String(payload || '')
+            return plugin.openExternalUrl({
+              url: url
             });
           case 2:
-            _context14.n = 4;
-            break;
+            return _context14.a(2, true);
           case 3:
             _context14.p = 3;
-            _t12 = _context14.v;
+            _t13 = _context14.v;
           case 4:
-            return _context14.a(2);
+            try {
+              window.open(url, '_blank');
+            } catch (_) {}
+            return _context14.a(2, false);
         }
       }, _callee14, null, [[1, 3]]);
     }))();
   },
-  loadUserDataBackup: function loadUserDataBackup(key) {
+  pickAndInstallLocalApk: function pickAndInstallLocalApk() {
     var _this15 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee15() {
-      var plugin, res, _t13;
+      var plugin;
       return _regenerator().w(function (_context15) {
-        while (1) switch (_context15.p = _context15.n) {
+        while (1) switch (_context15.n) {
           case 0:
             plugin = _this15.getPlugin();
-            if (!(!plugin || typeof plugin.loadUserDataBackup !== 'function')) {
+            if (!(!plugin || typeof plugin.pickAndInstallLocalApk !== 'function')) {
               _context15.n = 1;
               break;
             }
-            return _context15.a(2, '');
+            return _context15.a(2, null);
           case 1:
-            _context15.p = 1;
             _context15.n = 2;
-            return plugin.loadUserDataBackup({
-              key: key || 'vault_v1'
-            });
+            return plugin.pickAndInstallLocalApk();
           case 2:
-            res = _context15.v;
-            return _context15.a(2, res && res.payload ? String(res.payload) : '');
-          case 3:
-            _context15.p = 3;
-            _t13 = _context15.v;
-            return _context15.a(2, '');
+            return _context15.a(2, _context15.v);
         }
-      }, _callee15, null, [[1, 3]]);
+      }, _callee15);
     }))();
   },
-  saveQrAndLaunchApp: function saveQrAndLaunchApp(opts) {
+  saveUserDataBackup: function saveUserDataBackup(key, payload) {
     var _this16 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee16() {
       var plugin, _t14;
@@ -3137,14 +3145,76 @@ var nativeBridge = {
         while (1) switch (_context16.p = _context16.n) {
           case 0:
             plugin = _this16.getPlugin();
-            if (!(!plugin || typeof plugin.saveQrAndLaunchApp !== 'function')) {
+            if (!(!plugin || typeof plugin.saveUserDataBackup !== 'function')) {
               _context16.n = 1;
               break;
             }
-            return _context16.a(2, null);
+            return _context16.a(2);
           case 1:
             _context16.p = 1;
             _context16.n = 2;
+            return plugin.saveUserDataBackup({
+              key: key || 'vault_v1',
+              payload: String(payload || '')
+            });
+          case 2:
+            _context16.n = 4;
+            break;
+          case 3:
+            _context16.p = 3;
+            _t14 = _context16.v;
+          case 4:
+            return _context16.a(2);
+        }
+      }, _callee16, null, [[1, 3]]);
+    }))();
+  },
+  loadUserDataBackup: function loadUserDataBackup(key) {
+    var _this17 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee17() {
+      var plugin, res, _t15;
+      return _regenerator().w(function (_context17) {
+        while (1) switch (_context17.p = _context17.n) {
+          case 0:
+            plugin = _this17.getPlugin();
+            if (!(!plugin || typeof plugin.loadUserDataBackup !== 'function')) {
+              _context17.n = 1;
+              break;
+            }
+            return _context17.a(2, '');
+          case 1:
+            _context17.p = 1;
+            _context17.n = 2;
+            return plugin.loadUserDataBackup({
+              key: key || 'vault_v1'
+            });
+          case 2:
+            res = _context17.v;
+            return _context17.a(2, res && res.payload ? String(res.payload) : '');
+          case 3:
+            _context17.p = 3;
+            _t15 = _context17.v;
+            return _context17.a(2, '');
+        }
+      }, _callee17, null, [[1, 3]]);
+    }))();
+  },
+  saveQrAndLaunchApp: function saveQrAndLaunchApp(opts) {
+    var _this18 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee18() {
+      var plugin, _t16;
+      return _regenerator().w(function (_context18) {
+        while (1) switch (_context18.p = _context18.n) {
+          case 0:
+            plugin = _this18.getPlugin();
+            if (!(!plugin || typeof plugin.saveQrAndLaunchApp !== 'function')) {
+              _context18.n = 1;
+              break;
+            }
+            return _context18.a(2, null);
+          case 1:
+            _context18.p = 1;
+            _context18.n = 2;
             return plugin.saveQrAndLaunchApp({
               packageName: opts.packageName || '',
               fallbackPackage: opts.fallbackPackage || '',
@@ -3152,37 +3222,37 @@ var nativeBridge = {
               deepLink: opts.deepLink || ''
             });
           case 2:
-            return _context16.a(2, _context16.v);
+            return _context18.a(2, _context18.v);
           case 3:
-            _context16.p = 3;
-            _t14 = _context16.v;
-            return _context16.a(2, null);
+            _context18.p = 3;
+            _t16 = _context18.v;
+            return _context18.a(2, null);
         }
-      }, _callee16, null, [[1, 3]]);
+      }, _callee18, null, [[1, 3]]);
     }))();
   },
   downloadAndInstallApk: function downloadAndInstallApk(url) {
-    var _this17 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee17() {
+    var _this19 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee19() {
       var plugin;
-      return _regenerator().w(function (_context17) {
-        while (1) switch (_context17.n) {
+      return _regenerator().w(function (_context19) {
+        while (1) switch (_context19.n) {
           case 0:
-            plugin = _this17.getPlugin();
+            plugin = _this19.getPlugin();
             if (!(!plugin || typeof plugin.downloadAndInstallApk !== 'function')) {
-              _context17.n = 1;
+              _context19.n = 1;
               break;
             }
-            return _context17.a(2, null);
+            return _context19.a(2, null);
           case 1:
-            _context17.n = 2;
+            _context19.n = 2;
             return plugin.downloadAndInstallApk({
               url: url
             });
           case 2:
-            return _context17.a(2, _context17.v);
+            return _context19.a(2, _context19.v);
         }
-      }, _callee17);
+      }, _callee19);
     }))();
   },
   bindUpdateProgress: function bindUpdateProgress(cb) {
@@ -3195,74 +3265,9 @@ var nativeBridge = {
     } catch (_) {}
   },
   checkOverlayPermission: function checkOverlayPermission() {
-    var _this18 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee18() {
-      var plugin, res, _t15;
-      return _regenerator().w(function (_context18) {
-        while (1) switch (_context18.p = _context18.n) {
-          case 0:
-            plugin = _this18.getPlugin();
-            if (plugin) {
-              _context18.n = 1;
-              break;
-            }
-            return _context18.a(2, false);
-          case 1:
-            _context18.p = 1;
-            _context18.n = 2;
-            return plugin.checkOverlayPermission();
-          case 2:
-            res = _context18.v;
-            return _context18.a(2, !!(res && res.granted));
-          case 3:
-            _context18.p = 3;
-            _t15 = _context18.v;
-            return _context18.a(2, false);
-        }
-      }, _callee18, null, [[1, 3]]);
-    }))();
-  },
-  getOverlayStatus: function getOverlayStatus() {
-    var _this19 = this;
-    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee19() {
-      var plugin, res, _t16;
-      return _regenerator().w(function (_context19) {
-        while (1) switch (_context19.p = _context19.n) {
-          case 0:
-            plugin = _this19.getPlugin();
-            if (plugin) {
-              _context19.n = 1;
-              break;
-            }
-            return _context19.a(2, {
-              granted: false,
-              enabled: false
-            });
-          case 1:
-            _context19.p = 1;
-            _context19.n = 2;
-            return plugin.checkOverlayPermission();
-          case 2:
-            res = _context19.v;
-            return _context19.a(2, {
-              granted: !!(res && res.granted),
-              enabled: !!(res && res.enabled)
-            });
-          case 3:
-            _context19.p = 3;
-            _t16 = _context19.v;
-            return _context19.a(2, {
-              granted: false,
-              enabled: false
-            });
-        }
-      }, _callee19, null, [[1, 3]]);
-    }))();
-  },
-  requestOverlayPermission: function requestOverlayPermission() {
     var _this20 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee20() {
-      var plugin, _t17;
+      var plugin, res, _t17;
       return _regenerator().w(function (_context20) {
         while (1) switch (_context20.p = _context20.n) {
           case 0:
@@ -3275,9 +3280,10 @@ var nativeBridge = {
           case 1:
             _context20.p = 1;
             _context20.n = 2;
-            return plugin.requestOverlayPermission();
+            return plugin.checkOverlayPermission();
           case 2:
-            return _context20.a(2, true);
+            res = _context20.v;
+            return _context20.a(2, !!(res && res.granted));
           case 3:
             _context20.p = 3;
             _t17 = _context20.v;
@@ -3286,35 +3292,99 @@ var nativeBridge = {
       }, _callee20, null, [[1, 3]]);
     }))();
   },
-  saveAudioFile: function saveAudioFile(filename, mimeType, base64Data) {
+  getOverlayStatus: function getOverlayStatus() {
     var _this21 = this;
     return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee21() {
-      var plugin, _t18;
+      var plugin, res, _t18;
       return _regenerator().w(function (_context21) {
         while (1) switch (_context21.p = _context21.n) {
           case 0:
             plugin = _this21.getPlugin();
-            if (!(!plugin || typeof plugin.saveAudioFile !== 'function')) {
+            if (plugin) {
               _context21.n = 1;
               break;
             }
-            return _context21.a(2, null);
+            return _context21.a(2, {
+              granted: false,
+              enabled: false
+            });
           case 1:
             _context21.p = 1;
             _context21.n = 2;
+            return plugin.checkOverlayPermission();
+          case 2:
+            res = _context21.v;
+            return _context21.a(2, {
+              granted: !!(res && res.granted),
+              enabled: !!(res && res.enabled)
+            });
+          case 3:
+            _context21.p = 3;
+            _t18 = _context21.v;
+            return _context21.a(2, {
+              granted: false,
+              enabled: false
+            });
+        }
+      }, _callee21, null, [[1, 3]]);
+    }))();
+  },
+  requestOverlayPermission: function requestOverlayPermission() {
+    var _this22 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee22() {
+      var plugin, _t19;
+      return _regenerator().w(function (_context22) {
+        while (1) switch (_context22.p = _context22.n) {
+          case 0:
+            plugin = _this22.getPlugin();
+            if (plugin) {
+              _context22.n = 1;
+              break;
+            }
+            return _context22.a(2, false);
+          case 1:
+            _context22.p = 1;
+            _context22.n = 2;
+            return plugin.requestOverlayPermission();
+          case 2:
+            return _context22.a(2, true);
+          case 3:
+            _context22.p = 3;
+            _t19 = _context22.v;
+            return _context22.a(2, false);
+        }
+      }, _callee22, null, [[1, 3]]);
+    }))();
+  },
+  saveAudioFile: function saveAudioFile(filename, mimeType, base64Data) {
+    var _this23 = this;
+    return _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee23() {
+      var plugin, _t20;
+      return _regenerator().w(function (_context23) {
+        while (1) switch (_context23.p = _context23.n) {
+          case 0:
+            plugin = _this23.getPlugin();
+            if (!(!plugin || typeof plugin.saveAudioFile !== 'function')) {
+              _context23.n = 1;
+              break;
+            }
+            return _context23.a(2, null);
+          case 1:
+            _context23.p = 1;
+            _context23.n = 2;
             return plugin.saveAudioFile({
               filename: filename,
               mimeType: mimeType,
               base64: base64Data
             });
           case 2:
-            return _context21.a(2, _context21.v);
+            return _context23.a(2, _context23.v);
           case 3:
-            _context21.p = 3;
-            _t18 = _context21.v;
-            return _context21.a(2, null);
+            _context23.p = 3;
+            _t20 = _context23.v;
+            return _context23.a(2, null);
         }
-      }, _callee21, null, [[1, 3]]);
+      }, _callee23, null, [[1, 3]]);
     }))();
   },
   bindNativeMediaEvents: function bindNativeMediaEvents() {
@@ -3588,6 +3658,13 @@ var state = {
   isPlaying: false,
   fullPlayerOpen: false,
   lyricsViewOpen: false,
+  lyricsImmersiveHidden: false,
+  lyricTransEnabled: false,
+  lyricTransLang: 'zh-CN',
+  // 'zh-CN' | 'en' | 'ja' | 'ko' | 'fr' | 'es' | 'roma'
+  lyricTranslating: false,
+  notifStyle: 'auto',
+  // 'auto' | 'custom_centered' | 'system_media'
   isScrubbing: false,
   currentTime: 0,
   duration: 204,
@@ -3680,7 +3757,7 @@ var state = {
   accounts: DEFAULT_ACCOUNTS.map(function (a) {
     return Object.assign({}, a);
   }),
-  /* Spotify 本地混合推荐画像（持久化于 localStorage） */
+  /* JoeRec V2 协同图谱 + 隐式完播反馈 + Thompson Bandit 推荐画像（持久化于 localStorage） */
   tasteProfile: {
     artists: {
       'G-DRAGON': 8,
@@ -3690,6 +3767,8 @@ var state = {
       'Taylor Swift': 5,
       '陈粒': 4
     },
+    artistStats: {},
+    // { artist: { alpha: 1, beta: 1, lastTs: 0 } }
     genres: {
       kpop: 8,
       chinese: 8,
@@ -3697,7 +3776,14 @@ var state = {
       chill: 5,
       jpop: 4
     },
+    periodArtists: {
+      morning: {},
+      afternoon: {},
+      evening: {},
+      night: {}
+    },
     skippedIds: {},
+    dislikedIds: {},
     lastUpdated: Date.now()
   }
 };
@@ -4010,21 +4096,21 @@ var synthEngine = {
     osc.stop(now + dur + 0.05);
   },
   start: function start(fromTime, totalDur) {
-    var _this22 = this;
+    var _this24 = this;
     this.stop();
     this.active = true;
     this.virtualTime = fromTime || 0;
     this.virtualDuration = totalDur || 30;
     var chords = [[261.63, 329.63, 392.0], [220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [196.0, 246.94, 293.66]];
     var triggerArp = function triggerArp() {
-      if (!_this22.active) return;
-      var chord = chords[_this22.step % chords.length];
+      if (!_this24.active) return;
+      var chord = chords[_this24.step % chords.length];
       chord.forEach(function (f, idx) {
         setTimeout(function () {
-          if (_this22.active) _this22.playChordNote(f, 1.35);
+          if (_this24.active) _this24.playChordNote(f, 1.35);
         }, idx * 140);
       });
-      _this22.step++;
+      _this24.step++;
     };
     triggerArp();
     this.timer = setInterval(triggerArp, 1600);
@@ -4103,7 +4189,9 @@ function createTrackRowHTML(track, listType, idx) {
   var fallbackCover = buildFallbackCoverForProvider(track.provider || '', track.title);
   var subParts = [track.artist || '未知歌手'];
   if (track.album && !/单曲|电台/.test(track.album)) subParts.push(track.album);else if (track.source) subParts.push(track.source);
-  return '<div onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" class="am-track-row">' + '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'' + fallbackCover + '\'" alt="" class="w-12 h-12 rounded-[10px] object-cover shrink-0 shadow-sm bg-white/5" loading="lazy" />' + '<div class="min-w-0 flex-1">' + '<div class="text-[14.5px] font-semibold leading-snug truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' + '<div class="text-[12px] truncate mt-0.5" style="color: var(--text-sub);">' + escapeHTML(subParts.join(' · ')) + '</div>' + '</div>' + '<div class="flex items-center gap-2 shrink-0 pl-1">' + '<span class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">' + durLabel + '</span>' + (isCurrent && state.isPlaying ? '<div class="flex items-end gap-[2px] h-3.5 playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' : '') + '</div>' + '</div>';
+  var reasonTag = listType === 'discover' && track.recReason ? '<span class="discover-reason-tag">' + escapeHTML(track.recReason) + '</span>' : '';
+  var dislikeBtn = listType === 'discover' ? '<button type="button" onclick="dislikeDiscoverTrack(\'' + escapeHTML(track.id) + '\', event)" aria-label="不感兴趣" class="discover-dislike-btn" title="减少此类推荐">' + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' + '</button>' : '';
+  return '<div onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" class="am-track-row">' + '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'' + fallbackCover + '\'" alt="" class="w-12 h-12 rounded-[10px] object-cover shrink-0 shadow-sm bg-white/5" loading="lazy" />' + '<div class="min-w-0 flex-1">' + '<div class="text-[14.5px] font-semibold leading-snug truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' + '<div class="text-[12px] truncate mt-0.5" style="color: var(--text-sub);">' + reasonTag + escapeHTML(subParts.join(' · ')) + '</div>' + '</div>' + '<div class="flex items-center gap-1.5 shrink-0 pl-1">' + '<span class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">' + durLabel + '</span>' + (isCurrent && state.isPlaying ? '<div class="flex items-end gap-[2px] h-3.5 playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' : '') + dislikeBtn + '</div>' + '</div>';
 }
 function syncSearchStageMode() {
   var navWrap = document.getElementById('floatingNavWrap');
@@ -4372,10 +4460,10 @@ function fetchNeteasePlaylistById(_x, _x2, _x3) {
   return _fetchNeteasePlaylistById.apply(this, arguments);
 }
 function _fetchNeteasePlaylistById() {
-  _fetchNeteasePlaylistById = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee23(playlistId, cookieStr, limitCount) {
+  _fetchNeteasePlaylistById = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee25(playlistId, cookieStr, limitCount) {
     var headers, url, res, raw, r, pl, tracks;
-    return _regenerator().w(function (_context23) {
-      while (1) switch (_context23.n) {
+    return _regenerator().w(function (_context25) {
+      while (1) switch (_context25.n) {
         case 0:
           headers = {
             Referer: 'https://music.163.com/'
@@ -4384,10 +4472,10 @@ function _fetchNeteasePlaylistById() {
           url = 'https://music.163.com/api/v6/playlist/detail?id=' + encodeURIComponent(playlistId) + '&n=' + (limitCount || 60);
           res = null;
           if (!nativeBridge.isNativeAndroid()) {
-            _context23.n = 2;
+            _context25.n = 2;
             break;
           }
-          _context23.n = 1;
+          _context25.n = 1;
           return nativeBridge.httpRequest({
             url: url,
             method: 'POST',
@@ -4395,26 +4483,26 @@ function _fetchNeteasePlaylistById() {
             timeoutMs: 9000
           });
         case 1:
-          raw = _context23.v;
+          raw = _context25.v;
           if (raw && raw.ok && raw.body) {
             try {
               res = JSON.parse(raw.body);
             } catch (_) {}
           }
-          _context23.n = 4;
+          _context25.n = 4;
           break;
         case 2:
-          _context23.n = 3;
+          _context25.n = 3;
           return smartFetchJson(url, 6500, headers);
         case 3:
-          r = _context23.v;
+          r = _context25.v;
           if (r.ok) res = r.data;
         case 4:
           if (!(!res || res.code !== 200 || !res.playlist || !Array.isArray(res.playlist.tracks))) {
-            _context23.n = 5;
+            _context25.n = 5;
             break;
           }
-          return _context23.a(2, null);
+          return _context25.a(2, null);
         case 5:
           pl = res.playlist;
           tracks = pl.tracks.filter(function (s) {
@@ -4447,7 +4535,7 @@ function _fetchNeteasePlaylistById() {
               lyrics: []
             };
           });
-          return _context23.a(2, {
+          return _context25.a(2, {
             id: String(pl.id),
             title: pl.name || '歌单 #' + playlistId,
             desc: pl.description ? String(pl.description).slice(0, 80) : '共 ' + tracks.length + ' 首歌曲',
@@ -4456,7 +4544,7 @@ function _fetchNeteasePlaylistById() {
             tracks: tracks
           });
       }
-    }, _callee23);
+    }, _callee25);
   }));
   return _fetchNeteasePlaylistById.apply(this, arguments);
 }
@@ -4465,21 +4553,21 @@ function syncRealNeteaseUserPlaylists(_x4) {
   return _syncRealNeteaseUserPlaylists.apply(this, arguments);
 }
 function _syncRealNeteaseUserPlaylists() {
-  _syncRealNeteaseUserPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee24(acc) {
-    var cookieHeader, uid, accRes, accJson, plRes, plJson, syncedList, _t19;
-    return _regenerator().w(function (_context24) {
-      while (1) switch (_context24.p = _context24.n) {
+  _syncRealNeteaseUserPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee26(acc) {
+    var cookieHeader, uid, accRes, accJson, plRes, plJson, syncedList, _t21;
+    return _regenerator().w(function (_context26) {
+      while (1) switch (_context26.p = _context26.n) {
         case 0:
           if (!(!acc || acc.id !== 'netease' || !acc.localToken || !nativeBridge.isNativeAndroid())) {
-            _context24.n = 1;
+            _context26.n = 1;
             break;
           }
-          return _context24.a(2);
+          return _context26.a(2);
         case 1:
-          _context24.p = 1;
+          _context26.p = 1;
           cookieHeader = acc.localToken.includes('=') ? acc.localToken : 'MUSIC_U=' + acc.localToken;
           uid = acc.uid || ''; // 1. 通过真实 Cookie 查询当前登录用户的真实 UID 与昵称
-          _context24.n = 2;
+          _context26.n = 2;
           return nativeBridge.httpRequest({
             url: 'https://music.163.com/api/w/nuser/account/get',
             method: 'POST',
@@ -4490,7 +4578,7 @@ function _syncRealNeteaseUserPlaylists() {
             timeoutMs: 8500
           });
         case 2:
-          accRes = _context24.v;
+          accRes = _context26.v;
           if (accRes && accRes.ok && accRes.body) {
             accJson = JSON.parse(accRes.body);
             if (accJson && accJson.profile && accJson.profile.userId) {
@@ -4501,12 +4589,12 @@ function _syncRealNeteaseUserPlaylists() {
             }
           }
           if (uid) {
-            _context24.n = 3;
+            _context26.n = 3;
             break;
           }
-          return _context24.a(2);
+          return _context26.a(2);
         case 3:
-          _context24.n = 4;
+          _context26.n = 4;
           return nativeBridge.httpRequest({
             url: 'https://music.163.com/api/user/playlist?uid=' + encodeURIComponent(uid) + '&limit=20&offset=0',
             method: 'POST',
@@ -4517,7 +4605,7 @@ function _syncRealNeteaseUserPlaylists() {
             timeoutMs: 8500
           });
         case 4:
-          plRes = _context24.v;
+          plRes = _context26.v;
           if (plRes && plRes.ok && plRes.body) {
             plJson = JSON.parse(plRes.body);
             if (plJson && Array.isArray(plJson.playlist) && plJson.playlist.length > 0) {
@@ -4537,15 +4625,15 @@ function _syncRealNeteaseUserPlaylists() {
               showMiniNotice('已真实同步 ' + acc.user + ' 的 ' + syncedList.length + ' 张网易云个人歌单');
             }
           }
-          _context24.n = 6;
+          _context26.n = 6;
           break;
         case 5:
-          _context24.p = 5;
-          _t19 = _context24.v;
+          _context26.p = 5;
+          _t21 = _context26.v;
         case 6:
-          return _context24.a(2);
+          return _context26.a(2);
       }
-    }, _callee24, null, [[1, 5]]);
+    }, _callee26, null, [[1, 5]]);
   }));
   return _syncRealNeteaseUserPlaylists.apply(this, arguments);
 }
@@ -4554,24 +4642,24 @@ function fetchMultiArtistCollection(_x5, _x6, _x7, _x8) {
   return _fetchMultiArtistCollection.apply(this, arguments);
 }
 function _fetchMultiArtistCollection() {
-  _fetchMultiArtistCollection = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee25(artists, limitTotal, badge, region) {
+  _fetchMultiArtistCollection = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee27(artists, limitTotal, badge, region) {
     var list, settled, buckets, merged, seen, maxLen, i, b, t, k;
-    return _regenerator().w(function (_context25) {
-      while (1) switch (_context25.n) {
+    return _regenerator().w(function (_context27) {
+      while (1) switch (_context27.n) {
         case 0:
           list = Array.isArray(artists) ? artists : [];
           if (list.length) {
-            _context25.n = 1;
+            _context27.n = 1;
             break;
           }
-          return _context25.a(2, []);
+          return _context27.a(2, []);
         case 1:
-          _context25.n = 2;
+          _context27.n = 2;
           return Promise.allSettled(list.map(function (a) {
             return fetchMultiSourceTracks(a, 10, badge, region);
           }));
         case 2:
-          settled = _context25.v;
+          settled = _context27.v;
           buckets = settled.filter(function (s) {
             return s.status === 'fulfilled' && Array.isArray(s.value);
           }).map(function (s) {
@@ -4587,55 +4675,55 @@ function _fetchMultiArtistCollection() {
           i = 0;
         case 3:
           if (!(i < maxLen)) {
-            _context25.n = 10;
+            _context27.n = 10;
             break;
           }
           b = 0;
         case 4:
           if (!(b < buckets.length)) {
-            _context25.n = 8;
+            _context27.n = 8;
             break;
           }
           t = buckets[b][i];
           if (t) {
-            _context25.n = 5;
+            _context27.n = 5;
             break;
           }
-          return _context25.a(3, 7);
+          return _context27.a(3, 7);
         case 5:
           k = normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]);
           if (!seen.has(k)) {
-            _context25.n = 6;
+            _context27.n = 6;
             break;
           }
-          return _context25.a(3, 7);
+          return _context27.a(3, 7);
         case 6:
           seen.add(k);
           merged.push(t);
           if (!(merged.length >= (limitTotal || 24))) {
-            _context25.n = 7;
+            _context27.n = 7;
             break;
           }
-          return _context25.a(3, 8);
+          return _context27.a(3, 8);
         case 7:
           b++;
-          _context25.n = 4;
+          _context27.n = 4;
           break;
         case 8:
           if (!(merged.length >= (limitTotal || 24))) {
-            _context25.n = 9;
+            _context27.n = 9;
             break;
           }
-          return _context25.a(3, 10);
+          return _context27.a(3, 10);
         case 9:
           i++;
-          _context25.n = 3;
+          _context27.n = 3;
           break;
         case 10:
           syncLikedFlagsAcrossLists();
-          return _context25.a(2, merged);
+          return _context27.a(2, merged);
       }
-    }, _callee25);
+    }, _callee27);
   }));
   return _fetchMultiArtistCollection.apply(this, arguments);
 }
@@ -4688,10 +4776,10 @@ function openPlaylistDetail(_x9) {
   return _openPlaylistDetail.apply(this, arguments);
 }
 function _openPlaylistDetail() {
-  _openPlaylistDetail = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee27(playlistId) {
-    var sw, si, detail, tracks, firstRealCover, _tracks, _firstRealCover, _tracks2, _firstRealCover2, parts, accId, plId, arr, pl, acc, cookieStr, impId, _pl, _accId, _acc, syncedList, _tracks3, _pl2, cached;
-    return _regenerator().w(function (_context27) {
-      while (1) switch (_context27.n) {
+  _openPlaylistDetail = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee29(playlistId) {
+    var sw, si, detail, tracks, firstRealCover, _tracks, _firstRealCover, _tracks2, _firstRealCover2, parts, accId, plId, arr, pl, acc, cookieStr, authObj, gcid, impId, _pl, _accId, _acc, syncedList, _tracks3, _pl2, cached;
+    return _regenerator().w(function (_context29) {
+      while (1) switch (_context29.n) {
         case 0:
           plDetailSearchKeyword = '';
           sw = document.getElementById('plDetailSearchWrap');
@@ -4700,7 +4788,7 @@ function _openPlaylistDetail() {
           if (si) si.value = '';
           detail = null;
           if (!(playlistId === 'liked')) {
-            _context27.n = 1;
+            _context29.n = 1;
             break;
           }
           tracks = getLikedTracks();
@@ -4717,11 +4805,11 @@ function _openPlaylistDetail() {
             secondary: '#4c0519',
             tracks: tracks
           };
-          _context27.n = 12;
+          _context29.n = 12;
           break;
         case 1:
           if (!(playlistId === 'recent')) {
-            _context27.n = 2;
+            _context29.n = 2;
             break;
           }
           _tracks = state.recentTracks.slice();
@@ -4738,11 +4826,11 @@ function _openPlaylistDetail() {
             secondary: '#2e1065',
             tracks: _tracks
           };
-          _context27.n = 12;
+          _context29.n = 12;
           break;
         case 2:
           if (!(playlistId === 'local')) {
-            _context27.n = 3;
+            _context29.n = 3;
             break;
           }
           _tracks2 = getLocalAndDownloadedTracks();
@@ -4759,11 +4847,11 @@ function _openPlaylistDetail() {
             secondary: '#064e3b',
             tracks: _tracks2
           };
-          _context27.n = 12;
+          _context29.n = 12;
           break;
         case 3:
           if (!playlistId.startsWith('synced-')) {
-            _context27.n = 5;
+            _context29.n = 5;
             break;
           }
           parts = playlistId.split('-');
@@ -4774,10 +4862,10 @@ function _openPlaylistDetail() {
             return String(x.id) === String(plId);
           });
           if (pl) {
-            _context27.n = 4;
+            _context29.n = 4;
             break;
           }
-          return _context27.a(2);
+          return _context29.a(2);
         case 4:
           acc = state.accounts.find(function (a) {
             return a.id === accId;
@@ -4818,12 +4906,29 @@ function _openPlaylistDetail() {
                 }
               }
             });
+          } else if (!pl.tracks && (accId === 'kugou' || accId === 'kugou_concept')) {
+            authObj = parseKugouLocalAuth(acc ? acc.localToken : '');
+            gcid = pl.globalCollectionId || pl.id;
+            fetchKugouByGlobalCollectionId(gcid, pl.title, pl.cover, authObj).then(function (loaded) {
+              if (loaded && loaded.tracks.length) {
+                pl.tracks = loaded.tracks;
+                syncLikedFlagsAcrossLists();
+                if (state.activePlaylistDetail && state.activePlaylistDetail.id === playlistId) {
+                  state.activePlaylistDetail.loading = false;
+                  state.activePlaylistDetail.tracks = loaded.tracks;
+                  refreshActivePlaylistDetailRows();
+                }
+              } else if (state.activePlaylistDetail && state.activePlaylistDetail.id === playlistId) {
+                state.activePlaylistDetail.loading = false;
+                refreshActivePlaylistDetailRows();
+              }
+            });
           }
-          _context27.n = 12;
+          _context29.n = 12;
           break;
         case 5:
           if (!playlistId.startsWith('imported-')) {
-            _context27.n = 7;
+            _context29.n = 7;
             break;
           }
           impId = playlistId.replace('imported-', '');
@@ -4831,10 +4936,10 @@ function _openPlaylistDetail() {
             return String(p.id) === String(impId);
           });
           if (_pl) {
-            _context27.n = 6;
+            _context29.n = 6;
             break;
           }
-          return _context27.a(2);
+          return _context29.a(2);
         case 6:
           detail = {
             id: playlistId,
@@ -4846,11 +4951,11 @@ function _openPlaylistDetail() {
             secondary: '#0f172a',
             tracks: _pl.tracks || []
           };
-          _context27.n = 12;
+          _context29.n = 12;
           break;
         case 7:
           if (!playlistId.startsWith('account-')) {
-            _context27.n = 10;
+            _context29.n = 10;
             break;
           }
           _accId = playlistId.replace('account-', '');
@@ -4858,18 +4963,18 @@ function _openPlaylistDetail() {
             return a.id === _accId;
           });
           if (_acc) {
-            _context27.n = 8;
+            _context29.n = 8;
             break;
           }
-          return _context27.a(2);
+          return _context29.a(2);
         case 8:
           syncedList = state.accountSyncedPlaylists[_acc.id];
           if (!(Array.isArray(syncedList) && syncedList.length > 0)) {
-            _context27.n = 9;
+            _context29.n = 9;
             break;
           }
           openPlaylistDetail('synced-' + _acc.id + '-' + syncedList[0].id);
-          return _context27.a(2);
+          return _context29.a(2);
         case 9:
           _tracks3 = state.accountSyncedTrackCache[_acc.id] || [];
           detail = {
@@ -4895,17 +5000,17 @@ function _openPlaylistDetail() {
               }
             });
           }
-          _context27.n = 12;
+          _context29.n = 12;
           break;
         case 10:
           _pl2 = CURATED_PLAYLISTS.find(function (p) {
             return p.id === playlistId;
           });
           if (_pl2) {
-            _context27.n = 11;
+            _context29.n = 11;
             break;
           }
-          return _context27.a(2);
+          return _context29.a(2);
         case 11:
           cached = curatedPlaylistCache[_pl2.id];
           detail = {
@@ -4920,32 +5025,32 @@ function _openPlaylistDetail() {
             tracks: cached && cached.length >= 6 ? cached : []
           };
           if (!cached || cached.length < 6) {
-            _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee26() {
+            _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee28() {
               var loadedTracks, official, extra, seen;
-              return _regenerator().w(function (_context26) {
-                while (1) switch (_context26.n) {
+              return _regenerator().w(function (_context28) {
+                while (1) switch (_context28.n) {
                   case 0:
                     loadedTracks = [];
                     if (!_pl2.neteasePlaylistId) {
-                      _context26.n = 2;
+                      _context28.n = 2;
                       break;
                     }
-                    _context26.n = 1;
+                    _context28.n = 1;
                     return fetchNeteasePlaylistById(_pl2.neteasePlaylistId, '', 30);
                   case 1:
-                    official = _context26.v;
+                    official = _context28.v;
                     if (official && official.tracks && official.tracks.length) {
                       loadedTracks = official.tracks;
                     }
                   case 2:
                     if (!(loadedTracks.length < 15 && Array.isArray(_pl2.queries))) {
-                      _context26.n = 4;
+                      _context28.n = 4;
                       break;
                     }
-                    _context26.n = 3;
+                    _context28.n = 3;
                     return fetchMultiArtistCollection(_pl2.queries, 24, _pl2.badge, _pl2.region || 'all');
                   case 3:
-                    extra = _context26.v;
+                    extra = _context28.v;
                     seen = new Set(loadedTracks.map(function (t) {
                       return normalizeMusicText(t.title + '|' + t.artist.split('/')[0]);
                     }));
@@ -4971,9 +5076,9 @@ function _openPlaylistDetail() {
                       refreshActivePlaylistDetailRows();
                     }
                   case 5:
-                    return _context26.a(2);
+                    return _context28.a(2);
                 }
-              }, _callee26);
+              }, _callee28);
             }))();
           }
         case 12:
@@ -4995,9 +5100,9 @@ function _openPlaylistDetail() {
           syncFloatingGearVisibility();
           syncSearchStageMode();
         case 13:
-          return _context27.a(2);
+          return _context29.a(2);
       }
-    }, _callee27);
+    }, _callee29);
   }));
   return _openPlaylistDetail.apply(this, arguments);
 }
@@ -5082,25 +5187,25 @@ function openCurrentArtistPage() {
   return _openCurrentArtistPage.apply(this, arguments);
 }
 function _openCurrentArtistPage() {
-  _openCurrentArtistPage = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee28() {
+  _openCurrentArtistPage = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee30() {
     var track, primaryArtist, cacheKey, cached, detail, sw, si, fetched, artistNorm, pureArtistTracks, finalList;
-    return _regenerator().w(function (_context28) {
-      while (1) switch (_context28.n) {
+    return _regenerator().w(function (_context30) {
+      while (1) switch (_context30.n) {
         case 0:
           track = state.queue[state.currentIndex];
           if (!(!track || !track.artist)) {
-            _context28.n = 1;
+            _context30.n = 1;
             break;
           }
-          return _context28.a(2);
+          return _context30.a(2);
         case 1:
           primaryArtist = String(track.artist).split(/[\/,&、]/)[0].trim();
           if (!(!primaryArtist || primaryArtist === '未知歌手' || primaryArtist === '本地无损音频')) {
-            _context28.n = 2;
+            _context30.n = 2;
             break;
           }
           showMiniNotice('暂无该歌手的在线曲库信息');
-          return _context28.a(2);
+          return _context30.a(2);
         case 2:
           nativeBridge.haptic('click');
           if (state.fullPlayerOpen) {
@@ -5138,13 +5243,13 @@ function _openCurrentArtistPage() {
           syncFloatingGearVisibility();
           syncSearchStageMode();
           if (!(!cached || cached.length < 4)) {
-            _context28.n = 4;
+            _context30.n = 4;
             break;
           }
-          _context28.n = 3;
+          _context30.n = 3;
           return fetchMultiSourceTracks(primaryArtist, 32, '', 'all');
         case 3:
-          fetched = _context28.v;
+          fetched = _context30.v;
           artistNorm = normalizeMusicText(primaryArtist); // 严格筛选属于该歌手本人的原唱作品（排除无关同名翻唱/AI）
           pureArtistTracks = fetched.filter(function (t) {
             return !isLikelyAiOrCover(t) && normalizeMusicText(t.artist || '').includes(artistNorm);
@@ -5162,9 +5267,9 @@ function _openCurrentArtistPage() {
             refreshActivePlaylistDetailRows();
           }
         case 4:
-          return _context28.a(2);
+          return _context30.a(2);
       }
-    }, _callee28);
+    }, _callee30);
   }));
   return _openCurrentArtistPage.apply(this, arguments);
 }
@@ -5372,108 +5477,108 @@ function smartFetchJson(_x0, _x1, _x10) {
   return _smartFetchJson.apply(this, arguments);
 }
 function _smartFetchJson() {
-  _smartFetchJson = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee29(url, timeoutMs, headers) {
-    var res, r, data, _t20, _t21;
-    return _regenerator().w(function (_context29) {
-      while (1) switch (_context29.p = _context29.n) {
+  _smartFetchJson = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee31(url, timeoutMs, headers) {
+    var res, r, data, _t22, _t23;
+    return _regenerator().w(function (_context31) {
+      while (1) switch (_context31.p = _context31.n) {
         case 0:
           if (!nativeBridge.isNativeAndroid()) {
-            _context29.n = 6;
+            _context31.n = 6;
             break;
           }
-          _context29.n = 1;
+          _context31.n = 1;
           return nativeBridge.httpGet(url, timeoutMs || 9000, headers || {});
         case 1:
-          res = _context29.v;
+          res = _context31.v;
           if (res) {
-            _context29.n = 2;
+            _context31.n = 2;
             break;
           }
-          return _context29.a(2, {
+          return _context31.a(2, {
             ok: false,
             status: 0,
             data: null
           });
         case 2:
           if (!(res.status === 429)) {
-            _context29.n = 3;
+            _context31.n = 3;
             break;
           }
-          return _context29.a(2, {
+          return _context31.a(2, {
             ok: false,
             status: 429,
             data: null
           });
         case 3:
           if (!(!res.ok || !res.body)) {
-            _context29.n = 4;
+            _context31.n = 4;
             break;
           }
-          return _context29.a(2, {
+          return _context31.a(2, {
             ok: false,
             status: res.status || 0,
             data: null
           });
         case 4:
-          _context29.p = 4;
-          return _context29.a(2, {
+          _context31.p = 4;
+          return _context31.a(2, {
             ok: true,
             status: res.status,
             data: JSON.parse(res.body)
           });
         case 5:
-          _context29.p = 5;
-          _t20 = _context29.v;
-          return _context29.a(2, {
+          _context31.p = 5;
+          _t22 = _context31.v;
+          return _context31.a(2, {
             ok: false,
             status: res.status,
             data: null
           });
         case 6:
-          _context29.p = 6;
-          _context29.n = 7;
+          _context31.p = 6;
+          _context31.n = 7;
           return fetchWithTimeout(url, timeoutMs || 6500);
         case 7:
-          r = _context29.v;
+          r = _context31.v;
           if (!(r.status === 429)) {
-            _context29.n = 8;
+            _context31.n = 8;
             break;
           }
-          return _context29.a(2, {
+          return _context31.a(2, {
             ok: false,
             status: 429,
             data: null
           });
         case 8:
           if (r.ok) {
-            _context29.n = 9;
+            _context31.n = 9;
             break;
           }
-          return _context29.a(2, {
+          return _context31.a(2, {
             ok: false,
             status: r.status,
             data: null
           });
         case 9:
-          _context29.n = 10;
+          _context31.n = 10;
           return r.json();
         case 10:
-          data = _context29.v;
-          return _context29.a(2, {
+          data = _context31.v;
+          return _context31.a(2, {
             ok: true,
             status: r.status,
             data: data
           });
         case 11:
-          _context29.p = 11;
-          _t21 = _context29.v;
-          return _context29.a(2, {
+          _context31.p = 11;
+          _t23 = _context31.v;
+          return _context31.a(2, {
             ok: false,
             status: 0,
             data: null
           });
       }
-    }, _callee29, null, [[6, 11], [4, 5]]);
+    }, _callee31, null, [[6, 11], [4, 5]]);
   }));
   return _smartFetchJson.apply(this, arguments);
 }
@@ -5481,25 +5586,25 @@ function gdApiRequest(_x11) {
   return _gdApiRequest.apply(this, arguments);
 }
 function _gdApiRequest() {
-  _gdApiRequest = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee30(params) {
+  _gdApiRequest = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee32(params) {
     var now, gap, qs, url, res;
-    return _regenerator().w(function (_context30) {
-      while (1) switch (_context30.n) {
+    return _regenerator().w(function (_context32) {
+      while (1) switch (_context32.n) {
         case 0:
           now = Date.now();
           if (!(now < gdCooldownUntil)) {
-            _context30.n = 1;
+            _context32.n = 1;
             break;
           }
-          return _context30.a(2, null);
+          return _context32.a(2, null);
         case 1:
           // 温和节流，遵守 GD 音乐台频控
           gap = now - gdLastReqTs;
           if (!(gap < 380)) {
-            _context30.n = 2;
+            _context32.n = 2;
             break;
           }
-          _context30.n = 2;
+          _context32.n = 2;
           return new Promise(function (r) {
             return setTimeout(r, 380 - gap);
           });
@@ -5509,20 +5614,20 @@ function _gdApiRequest() {
             return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
           }).join('&');
           url = GD_API_BASE + '?' + qs;
-          _context30.n = 3;
+          _context32.n = 3;
           return smartFetchJson(url, 9000);
         case 3:
-          res = _context30.v;
+          res = _context32.v;
           if (!(res.status === 429)) {
-            _context30.n = 4;
+            _context32.n = 4;
             break;
           }
           gdCooldownUntil = Date.now() + 10000;
-          return _context30.a(2, null);
+          return _context32.a(2, null);
         case 4:
-          return _context30.a(2, res.ok ? res.data : null);
+          return _context32.a(2, res.ok ? res.data : null);
       }
-    }, _callee30);
+    }, _callee32);
   }));
   return _gdApiRequest.apply(this, arguments);
 }
@@ -5540,25 +5645,25 @@ function resolveNeteaseAuthenticatedUrl(_x12, _x13) {
   return _resolveNeteaseAuthenticatedUrl.apply(this, arguments);
 }
 function _resolveNeteaseAuthenticatedUrl() {
-  _resolveNeteaseAuthenticatedUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee31(neteaseId, preferredBr) {
-    var neAcc, cookieHeader, levelMap, targetLevel, res, json, item, actualBr, _t22;
-    return _regenerator().w(function (_context31) {
-      while (1) switch (_context31.p = _context31.n) {
+  _resolveNeteaseAuthenticatedUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee33(neteaseId, preferredBr) {
+    var neAcc, cookieHeader, levelMap, targetLevel, res, json, item, actualBr, _t24;
+    return _regenerator().w(function (_context33) {
+      while (1) switch (_context33.p = _context33.n) {
         case 0:
           if (!(!neteaseId || !nativeBridge.isNativeAndroid())) {
-            _context31.n = 1;
+            _context33.n = 1;
             break;
           }
-          return _context31.a(2, null);
+          return _context33.a(2, null);
         case 1:
           neAcc = state.accounts.find(function (a) {
             return a.id === 'netease' && a.connected && a.localToken;
           });
           if (neAcc) {
-            _context31.n = 2;
+            _context33.n = 2;
             break;
           }
-          return _context31.a(2, null);
+          return _context33.a(2, null);
         case 2:
           cookieHeader = neAcc.localToken.includes('=') ? neAcc.localToken : 'MUSIC_U=' + neAcc.localToken;
           levelMap = {
@@ -5569,8 +5674,8 @@ function _resolveNeteaseAuthenticatedUrl() {
             '128': 'standard'
           };
           targetLevel = levelMap[String(preferredBr || state.preferredQuality || '320')] || 'exhigh';
-          _context31.p = 3;
-          _context31.n = 4;
+          _context33.p = 3;
+          _context33.n = 4;
           return nativeBridge.httpRequest({
             url: 'https://music.163.com/api/song/enhance/player/url/v1?ids=[' + encodeURIComponent(String(neteaseId)) + ']&level=' + targetLevel + '&encodeType=mp3',
             method: 'POST',
@@ -5581,34 +5686,34 @@ function _resolveNeteaseAuthenticatedUrl() {
             timeoutMs: 8000
           });
         case 4:
-          res = _context31.v;
+          res = _context33.v;
           if (!(res && res.ok && res.body)) {
-            _context31.n = 5;
+            _context33.n = 5;
             break;
           }
           json = JSON.parse(res.body);
           item = json && Array.isArray(json.data) ? json.data[0] : null;
           if (!(item && item.url && typeof item.url === 'string' && item.url.startsWith('http') && !item.freeTrialInfo)) {
-            _context31.n = 5;
+            _context33.n = 5;
             break;
           }
           actualBr = item.br ? Math.round(item.br / 1000) : Number(preferredBr || 320);
-          return _context31.a(2, {
+          return _context33.a(2, {
             url: item.url.replace(/^http:\/\//, 'https://'),
             br: actualBr,
             size: Number(item.size || 0),
             source: 'netease-official'
           });
         case 5:
-          _context31.n = 7;
+          _context33.n = 7;
           break;
         case 6:
-          _context31.p = 6;
-          _t22 = _context31.v;
+          _context33.p = 6;
+          _t24 = _context33.v;
         case 7:
-          return _context31.a(2, null);
+          return _context33.a(2, null);
       }
-    }, _callee31, null, [[3, 6]]);
+    }, _callee33, null, [[3, 6]]);
   }));
   return _resolveNeteaseAuthenticatedUrl.apply(this, arguments);
 }
@@ -5616,43 +5721,43 @@ function resolveGdTrackUrl(_x14, _x15, _x16) {
   return _resolveGdTrackUrl.apply(this, arguments);
 }
 function _resolveGdTrackUrl() {
-  _resolveGdTrackUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee32(source, trackId, overrideBr) {
+  _resolveGdTrackUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee34(source, trackId, overrideBr) {
     var pref, cacheKey, cached, official, allOrder, startIdx, bitrates, i, data, sizeBytes, result;
-    return _regenerator().w(function (_context32) {
-      while (1) switch (_context32.n) {
+    return _regenerator().w(function (_context34) {
+      while (1) switch (_context34.n) {
         case 0:
           if (!(!source || !trackId)) {
-            _context32.n = 1;
+            _context34.n = 1;
             break;
           }
-          return _context32.a(2, null);
+          return _context34.a(2, null);
         case 1:
           pref = String(overrideBr || state.preferredQuality || '320');
           cacheKey = source + ':' + trackId + ':' + pref;
           cached = sourceCache.url.get(cacheKey);
           if (!(cached && Date.now() - cached.ts < 15 * 60 * 1000)) {
-            _context32.n = 2;
+            _context34.n = 2;
             break;
           }
-          return _context32.a(2, cached.value);
+          return _context34.a(2, cached.value);
         case 2:
           if (!(source === 'netease')) {
-            _context32.n = 4;
+            _context34.n = 4;
             break;
           }
-          _context32.n = 3;
+          _context34.n = 3;
           return resolveNeteaseAuthenticatedUrl(trackId, pref);
         case 3:
-          official = _context32.v;
+          official = _context34.v;
           if (!(official && official.url)) {
-            _context32.n = 4;
+            _context34.n = 4;
             break;
           }
           sourceCache.url.set(cacheKey, {
             ts: Date.now(),
             value: official
           });
-          return _context32.a(2, official);
+          return _context34.a(2, official);
         case 4:
           allOrder = ['999', '740', '320', '192', '128'];
           startIdx = Math.max(0, allOrder.indexOf(pref));
@@ -5660,10 +5765,10 @@ function _resolveGdTrackUrl() {
           i = 0;
         case 5:
           if (!(i < bitrates.length)) {
-            _context32.n = 10;
+            _context34.n = 10;
             break;
           }
-          _context32.n = 6;
+          _context34.n = 6;
           return gdApiRequest({
             types: 'url',
             source: source,
@@ -5671,17 +5776,17 @@ function _resolveGdTrackUrl() {
             br: bitrates[i]
           });
         case 6:
-          data = _context32.v;
+          data = _context34.v;
           if (!(data && data.url && typeof data.url === 'string' && data.url.startsWith('http'))) {
-            _context32.n = 8;
+            _context34.n = 8;
             break;
           }
           sizeBytes = Number(data.size || 0);
           if (!(sizeBytes > 0 && sizeBytes < 150000)) {
-            _context32.n = 7;
+            _context34.n = 7;
             break;
           }
-          return _context32.a(3, 9);
+          return _context34.a(3, 9);
         case 7:
           result = {
             url: data.url,
@@ -5693,21 +5798,21 @@ function _resolveGdTrackUrl() {
             ts: Date.now(),
             value: result
           });
-          return _context32.a(2, result);
+          return _context34.a(2, result);
         case 8:
           if (!(Date.now() < gdCooldownUntil)) {
-            _context32.n = 9;
+            _context34.n = 9;
             break;
           }
-          return _context32.a(3, 10);
+          return _context34.a(3, 10);
         case 9:
           i++;
-          _context32.n = 5;
+          _context34.n = 5;
           break;
         case 10:
-          return _context32.a(2, null);
+          return _context34.a(2, null);
       }
-    }, _callee32);
+    }, _callee34);
   }));
   return _resolveGdTrackUrl.apply(this, arguments);
 }
@@ -5741,32 +5846,32 @@ function resolveGdTrackPic(_x17, _x18) {
   return _resolveGdTrackPic.apply(this, arguments);
 }
 function _resolveGdTrackPic() {
-  _resolveGdTrackPic = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee33(source, picId) {
+  _resolveGdTrackPic = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee35(source, picId) {
     var cacheKey, cached, data, cover;
-    return _regenerator().w(function (_context33) {
-      while (1) switch (_context33.n) {
+    return _regenerator().w(function (_context35) {
+      while (1) switch (_context35.n) {
         case 0:
           if (!(!source || !picId)) {
-            _context33.n = 1;
+            _context35.n = 1;
             break;
           }
-          return _context33.a(2, '');
+          return _context35.a(2, '');
         case 1:
           if (!(String(picId).startsWith('http') || String(picId).startsWith('//'))) {
-            _context33.n = 2;
+            _context35.n = 2;
             break;
           }
-          return _context33.a(2, normalizeHttpCover(picId));
+          return _context35.a(2, normalizeHttpCover(picId));
         case 2:
           cacheKey = source + ':' + picId;
           cached = sourceCache.pic.get(cacheKey);
           if (!cached) {
-            _context33.n = 3;
+            _context35.n = 3;
             break;
           }
-          return _context33.a(2, cached);
+          return _context35.a(2, cached);
         case 3:
-          _context33.n = 4;
+          _context35.n = 4;
           return gdApiRequest({
             types: 'pic',
             source: source,
@@ -5774,39 +5879,561 @@ function _resolveGdTrackPic() {
             size: '500'
           });
         case 4:
-          data = _context33.v;
+          data = _context35.v;
           if (!(data && data.url)) {
-            _context33.n = 5;
+            _context35.n = 5;
             break;
           }
           cover = normalizeHttpCover(data.url);
           sourceCache.pic.set(cacheKey, cover);
-          return _context33.a(2, cover);
+          return _context35.a(2, cover);
         case 5:
-          return _context33.a(2, '');
+          return _context35.a(2, '');
       }
-    }, _callee33);
+    }, _callee35);
   }));
   return _resolveGdTrackPic.apply(this, arguments);
 }
-function fetchRealLyricsIfNeeded(_x19) {
+var LYRIC_LANG_META = {
+  'zh-CN': {
+    short: '中',
+    name: '简体中文',
+    youdaoTo: 'ZH_CN'
+  },
+  en: {
+    short: 'EN',
+    name: 'English',
+    youdaoTo: 'EN'
+  },
+  ja: {
+    short: '日',
+    name: '日本語',
+    youdaoTo: 'JA'
+  },
+  ko: {
+    short: '韩',
+    name: '한국어',
+    youdaoTo: 'KR'
+  },
+  fr: {
+    short: '法',
+    name: 'Français',
+    youdaoTo: 'FR'
+  },
+  es: {
+    short: '西',
+    name: 'Español',
+    youdaoTo: 'SP'
+  },
+  roma: {
+    short: '音',
+    name: '音译/罗马音',
+    youdaoTo: ''
+  }
+};
+var LYRIC_TRANS_CACHE_KEY = 'joefree_lyric_trans_cache_v1';
+var lyricTransDiskCache = null;
+function loadLyricTransCache() {
+  if (lyricTransDiskCache) return lyricTransDiskCache;
+  try {
+    var raw = localStorage.getItem(LYRIC_TRANS_CACHE_KEY);
+    lyricTransDiskCache = raw ? JSON.parse(raw) || {} : {};
+  } catch (_) {
+    lyricTransDiskCache = {};
+  }
+  return lyricTransDiskCache;
+}
+function saveLyricTransCache(cacheKey, lines) {
+  if (!cacheKey || !Array.isArray(lines) || !lines.length) return;
+  var map = loadLyricTransCache();
+  var keys = Object.keys(map);
+  if (keys.length > 55) {
+    delete map[keys[0]];
+  }
+  map[cacheKey] = lines;
+  try {
+    localStorage.setItem(LYRIC_TRANS_CACHE_KEY, JSON.stringify(map));
+  } catch (_) {}
+}
+function attachSyncedSubLyrics(baseLyrics, subLrcStr, fieldName) {
+  if (!Array.isArray(baseLyrics) || !baseLyrics.length || !subLrcStr) return false;
+  var subParsed = parseLrcText(subLrcStr);
+  if (!subParsed.length) return false;
+  var matched = 0;
+  for (var i = 0; i < baseLyrics.length; i++) {
+    var t = Number(baseLyrics[i].time || 0);
+    var best = null;
+    var bestDiff = 0.85;
+    for (var j = 0; j < subParsed.length; j++) {
+      var diff = Math.abs(Number(subParsed[j].time || 0) - t);
+      if (diff <= bestDiff) {
+        bestDiff = diff;
+        best = subParsed[j];
+      }
+    }
+    if (best && best.text) {
+      baseLyrics[i][fieldName] = best.text;
+      matched++;
+    }
+  }
+  return matched >= 2;
+}
+function detectLyricSourceLang(lines) {
+  var sample = lines.slice(0, 14).join(' ');
+  if (/[\u3040-\u30ff]/.test(sample)) return 'JA';
+  if (/[\uac00-\ud7af]/.test(sample)) return 'KR';
+  if (/[\u4e00-\u9fa5]/.test(sample)) return 'ZH_CN';
+  return 'EN';
+}
+function getActiveLyricTranslationArray(track) {
+  if (!track || !state.lyricTransEnabled || !Array.isArray(track.lyrics) || !track.lyrics.length) return null;
+  var lang = state.lyricTransLang || 'zh-CN';
+  if (track.translations && Array.isArray(track.translations[lang]) && track.translations[lang].length) {
+    return track.translations[lang];
+  }
+  if (lang === 'zh-CN' && track.hasOfficialTlyric) {
+    return track.lyrics.map(function (l) {
+      return l.tlyric || '';
+    });
+  }
+  if (lang === 'roma' && track.hasOfficialRoma) {
+    return track.lyrics.map(function (l) {
+      return l.roma || '';
+    });
+  }
+  return null;
+}
+function translateLinesViaYoudao(_x19, _x20) {
+  return _translateLinesViaYoudao.apply(this, arguments);
+}
+function _translateLinesViaYoudao() {
+  _translateLinesViaYoudao = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee36(lines, targetLang) {
+    var meta, srcLang, typeParam, joined, body, html, r, resp, ul, liMatches, liRe, lm, clean, merged, _t25;
+    return _regenerator().w(function (_context36) {
+      while (1) switch (_context36.p = _context36.n) {
+        case 0:
+          meta = LYRIC_LANG_META[targetLang];
+          if (!(!meta || !meta.youdaoTo)) {
+            _context36.n = 1;
+            break;
+          }
+          return _context36.a(2, null);
+        case 1:
+          srcLang = detectLyricSourceLang(lines);
+          if (!(srcLang === meta.youdaoTo)) {
+            _context36.n = 2;
+            break;
+          }
+          return _context36.a(2, lines.slice());
+        case 2:
+          // m.youdao.com 支持任意外语↔中文，且无需 VPN 国内直连
+          typeParam = 'AUTO';
+          if (!(srcLang === 'ZH_CN' && meta.youdaoTo !== 'ZH_CN')) {
+            _context36.n = 3;
+            break;
+          }
+          typeParam = 'ZH_CN2' + meta.youdaoTo;
+          _context36.n = 5;
+          break;
+        case 3:
+          if (!(meta.youdaoTo === 'ZH_CN' && srcLang !== 'ZH_CN')) {
+            _context36.n = 4;
+            break;
+          }
+          typeParam = srcLang + '2ZH_CN';
+          _context36.n = 5;
+          break;
+        case 4:
+          return _context36.a(2, null);
+        case 5:
+          joined = lines.join('\n');
+          body = 'inputtext=' + encodeURIComponent(joined) + '&type=' + encodeURIComponent(typeParam);
+          html = '';
+          if (!nativeBridge.isNativeAndroid()) {
+            _context36.n = 7;
+            break;
+          }
+          _context36.n = 6;
+          return nativeBridge.httpRequest({
+            url: 'https://m.youdao.com/translate',
+            method: 'POST',
+            body: body,
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'User-Agent': 'Mozilla/5.0'
+            },
+            timeoutMs: 8500
+          });
+        case 6:
+          r = _context36.v;
+          if (r && r.ok && r.body) html = r.body;
+          _context36.n = 12;
+          break;
+        case 7:
+          _context36.p = 7;
+          _context36.n = 8;
+          return fetch('https://m.youdao.com/translate', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded'
+            },
+            body: body
+          });
+        case 8:
+          resp = _context36.v;
+          if (!resp.ok) {
+            _context36.n = 10;
+            break;
+          }
+          _context36.n = 9;
+          return resp.text();
+        case 9:
+          html = _context36.v;
+        case 10:
+          _context36.n = 12;
+          break;
+        case 11:
+          _context36.p = 11;
+          _t25 = _context36.v;
+        case 12:
+          if (html) {
+            _context36.n = 13;
+            break;
+          }
+          return _context36.a(2, null);
+        case 13:
+          ul = html.match(/id="translateResult"[^>]*>([\s\S]*?)<\/ul>/i);
+          if (ul) {
+            _context36.n = 14;
+            break;
+          }
+          return _context36.a(2, null);
+        case 14:
+          liMatches = [];
+          liRe = /<li>([\s\S]*?)<\/li>/gi;
+          while ((lm = liRe.exec(ul[1])) !== null) {
+            clean = lm[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+            if (clean) liMatches.push(clean);
+          }
+          merged = liMatches.join('\n').split('\n').map(function (s) {
+            return s.trim();
+          });
+          if (!(merged.length >= Math.max(1, Math.floor(lines.length * 0.6)))) {
+            _context36.n = 15;
+            break;
+          }
+          return _context36.a(2, lines.map(function (_, idx) {
+            return merged[idx] || '';
+          }));
+        case 15:
+          return _context36.a(2, null);
+      }
+    }, _callee36, null, [[7, 11]]);
+  }));
+  return _translateLinesViaYoudao.apply(this, arguments);
+}
+function translateLinesViaGoogleGtx(_x21, _x22) {
+  return _translateLinesViaGoogleGtx.apply(this, arguments);
+}
+function _translateLinesViaGoogleGtx() {
+  _translateLinesViaGoogleGtx = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee37(lines, targetLang) {
+    var tl, q, url, r, full, split, url2, r2, split2;
+    return _regenerator().w(function (_context37) {
+      while (1) switch (_context37.n) {
+        case 0:
+          tl = targetLang === 'roma' ? 'en' : targetLang;
+          q = lines.join('\n');
+          url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + encodeURIComponent(tl) + '&dt=t&q=' + encodeURIComponent(q);
+          _context37.n = 1;
+          return smartFetchJson(url, 8000);
+        case 1:
+          r = _context37.v;
+          if (!(r.ok && Array.isArray(r.data) && Array.isArray(r.data[0]))) {
+            _context37.n = 2;
+            break;
+          }
+          full = r.data[0].map(function (seg) {
+            return Array.isArray(seg) && seg[0] ? String(seg[0]) : '';
+          }).join('');
+          split = full.split('\n').map(function (s) {
+            return s.trim();
+          });
+          if (!(split.length >= Math.max(1, Math.floor(lines.length * 0.55)))) {
+            _context37.n = 2;
+            break;
+          }
+          return _context37.a(2, lines.map(function (_, idx) {
+            return split[idx] || '';
+          }));
+        case 2:
+          url2 = 'https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=' + encodeURIComponent(tl) + '&q=' + encodeURIComponent(q);
+          _context37.n = 3;
+          return smartFetchJson(url2, 7500);
+        case 3:
+          r2 = _context37.v;
+          if (!(r2.ok && Array.isArray(r2.data) && Array.isArray(r2.data[0]) && typeof r2.data[0][0] === 'string')) {
+            _context37.n = 4;
+            break;
+          }
+          split2 = r2.data[0][0].split('\n').map(function (s) {
+            return s.trim();
+          });
+          if (!split2.length) {
+            _context37.n = 4;
+            break;
+          }
+          return _context37.a(2, lines.map(function (_, idx) {
+            return split2[idx] || '';
+          }));
+        case 4:
+          return _context37.a(2, null);
+      }
+    }, _callee37);
+  }));
+  return _translateLinesViaGoogleGtx.apply(this, arguments);
+}
+function ensureTrackLyricTranslation(_x23) {
+  return _ensureTrackLyricTranslation.apply(this, arguments);
+}
+function _ensureTrackLyricTranslation() {
+  _ensureTrackLyricTranslation = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee38(track) {
+    var lang, cacheKey, disk, rawTexts, out, chunkSize, anyTranslated, _loop, start, srcLang, meta;
+    return _regenerator().w(function (_context39) {
+      while (1) switch (_context39.p = _context39.n) {
+        case 0:
+          if (!(!track || !state.lyricTransEnabled || !Array.isArray(track.lyrics) || !track.lyrics.length)) {
+            _context39.n = 1;
+            break;
+          }
+          return _context39.a(2);
+        case 1:
+          lang = state.lyricTransLang || 'zh-CN';
+          track.translations = track.translations || {};
+
+          // 1. 简体中文优先使用网易云/QQ/GD 原生官方人工精准翻译 tlyric
+          if (!(lang === 'zh-CN' && track.hasOfficialTlyric)) {
+            _context39.n = 2;
+            break;
+          }
+          track.translations['zh-CN'] = track.lyrics.map(function (l) {
+            return l.tlyric || '';
+          });
+          renderLyricsStage();
+          return _context39.a(2);
+        case 2:
+          if (!(lang === 'roma')) {
+            _context39.n = 3;
+            break;
+          }
+          if (track.hasOfficialRoma) {
+            track.translations.roma = track.lyrics.map(function (l) {
+              return l.roma || '';
+            });
+            renderLyricsStage();
+          } else {
+            showMiniNotice('该歌曲暂无官方音译/罗马音，可切换为中文或英文翻译');
+          }
+          return _context39.a(2);
+        case 3:
+          if (!(Array.isArray(track.translations[lang]) && track.translations[lang].length === track.lyrics.length)) {
+            _context39.n = 4;
+            break;
+          }
+          renderLyricsStage();
+          return _context39.a(2);
+        case 4:
+          cacheKey = normalizeMusicText((track.title || '') + '|' + (track.artist || '')) + '::' + lang;
+          disk = loadLyricTransCache();
+          if (!(Array.isArray(disk[cacheKey]) && disk[cacheKey].length === track.lyrics.length)) {
+            _context39.n = 5;
+            break;
+          }
+          track.translations[lang] = disk[cacheKey];
+          renderLyricsStage();
+          return _context39.a(2);
+        case 5:
+          // 4. 分片实时翻译整首歌词（有道国内直连优先，多语种自动无缝回退 Google GTX）
+          state.lyricTranslating = true;
+          updateLyricTranslationUI();
+          _context39.p = 6;
+          rawTexts = track.lyrics.map(function (l) {
+            return String(l.text || '').trim();
+          });
+          out = new Array(rawTexts.length).fill('');
+          chunkSize = 24;
+          anyTranslated = false;
+          _loop = /*#__PURE__*/_regenerator().m(function _loop(start) {
+            var slice, nonEmptyIdx, nonEmptyTexts, res;
+            return _regenerator().w(function (_context38) {
+              while (1) switch (_context38.n) {
+                case 0:
+                  slice = rawTexts.slice(start, start + chunkSize);
+                  nonEmptyIdx = [];
+                  nonEmptyTexts = [];
+                  slice.forEach(function (txt, idx) {
+                    if (txt && !/^[\s\W_]+$/.test(txt)) {
+                      nonEmptyIdx.push(idx);
+                      nonEmptyTexts.push(txt);
+                    }
+                  });
+                  if (nonEmptyTexts.length) {
+                    _context38.n = 1;
+                    break;
+                  }
+                  return _context38.a(2, 1);
+                case 1:
+                  _context38.n = 2;
+                  return translateLinesViaYoudao(nonEmptyTexts, lang);
+                case 2:
+                  res = _context38.v;
+                  if (res) {
+                    _context38.n = 4;
+                    break;
+                  }
+                  _context38.n = 3;
+                  return translateLinesViaGoogleGtx(nonEmptyTexts, lang);
+                case 3:
+                  res = _context38.v;
+                case 4:
+                  if (Array.isArray(res)) {
+                    nonEmptyIdx.forEach(function (localIdx, k) {
+                      var translated = String(res[k] || '').trim();
+                      if (translated && translated.toLowerCase() !== nonEmptyTexts[k].toLowerCase()) {
+                        out[start + localIdx] = translated;
+                        anyTranslated = true;
+                      }
+                    });
+                  }
+                case 5:
+                  return _context38.a(2);
+              }
+            }, _loop);
+          });
+          start = 0;
+        case 7:
+          if (!(start < rawTexts.length)) {
+            _context39.n = 10;
+            break;
+          }
+          return _context39.d(_regeneratorValues(_loop(start)), 8);
+        case 8:
+          if (!_context39.v) {
+            _context39.n = 9;
+            break;
+          }
+          return _context39.a(3, 9);
+        case 9:
+          start += chunkSize;
+          _context39.n = 7;
+          break;
+        case 10:
+          if (anyTranslated) {
+            track.translations[lang] = out;
+            saveLyricTransCache(cacheKey, out);
+            if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
+              renderLyricsStage();
+            }
+          } else if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
+            srcLang = detectLyricSourceLang(rawTexts);
+            meta = LYRIC_LANG_META[lang];
+            if (meta && srcLang === meta.youdaoTo) {
+              showMiniNotice('当前歌词本身即为' + meta.name + '，点击右侧语种可切换翻译成其他语言');
+            } else {
+              showMiniNotice('翻译服务暂时波动，请稍后重试');
+            }
+          }
+        case 11:
+          _context39.p = 11;
+          state.lyricTranslating = false;
+          updateLyricTranslationUI();
+          return _context39.f(11);
+        case 12:
+          return _context39.a(2);
+      }
+    }, _callee38, null, [[6,, 11, 12]]);
+  }));
+  return _ensureTrackLyricTranslation.apply(this, arguments);
+}
+function updateLyricTranslationUI() {
+  var btn = document.getElementById('lyricTranslateBtn');
+  var langLabel = document.getElementById('lyricLangLabel');
+  var meta = LYRIC_LANG_META[state.lyricTransLang] || LYRIC_LANG_META['zh-CN'];
+  if (btn) {
+    btn.classList.toggle('active', !!state.lyricTransEnabled);
+    btn.classList.toggle('loading', !!state.lyricTranslating);
+  }
+  if (langLabel) {
+    langLabel.textContent = meta.short;
+  }
+  document.querySelectorAll('.lyric-lang-opt').forEach(function (el) {
+    var l = el.getAttribute('data-lang');
+    el.classList.toggle('active', l === state.lyricTransLang);
+  });
+}
+function toggleLyricTranslation() {
+  nativeBridge.haptic('tick');
+  wakeLyricsControls();
+  state.lyricTransEnabled = !state.lyricTransEnabled;
+  try {
+    localStorage.setItem('joefree_lyric_trans_on_v1', state.lyricTransEnabled ? '1' : '0');
+  } catch (_) {}
+  updateLyricTranslationUI();
+  var track = state.queue[state.currentIndex];
+  if (state.lyricTransEnabled && track) {
+    ensureTrackLyricTranslation(track);
+  }
+  renderLyricsStage();
+}
+function toggleLyricLangPopover(e) {
+  if (e) e.stopPropagation();
+  nativeBridge.haptic('tick');
+  wakeLyricsControls();
+  var pop = document.getElementById('lyricLangPopover');
+  if (!pop) return;
+  var willOpen = !pop.classList.contains('open');
+  closeUtilityPopovers();
+  if (willOpen) {
+    pop.classList.add('open');
+    updateLyricTranslationUI();
+    clearLyricsImmersiveTimer();
+  } else {
+    scheduleLyricsImmersiveHide();
+  }
+}
+function selectLyricTargetLang(lang) {
+  if (!LYRIC_LANG_META[lang]) return;
+  nativeBridge.haptic('tick');
+  state.lyricTransLang = lang;
+  state.lyricTransEnabled = true;
+  try {
+    localStorage.setItem('joefree_lyric_trans_lang_v1', lang);
+    localStorage.setItem('joefree_lyric_trans_on_v1', '1');
+  } catch (_) {}
+  closeUtilityPopovers();
+  updateLyricTranslationUI();
+  wakeLyricsControls();
+  var track = state.queue[state.currentIndex];
+  if (track) ensureTrackLyricTranslation(track);
+  renderLyricsStage();
+}
+function fetchRealLyricsIfNeeded(_x24) {
   return _fetchRealLyricsIfNeeded.apply(this, arguments);
 }
 function _fetchRealLyricsIfNeeded() {
-  _fetchRealLyricsIfNeeded = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee34(track) {
-    var applyParsedLyrics, r, lrcData, q, _r, arr, best, plainLines, dur, _t23, _t24, _t25;
-    return _regenerator().w(function (_context34) {
-      while (1) switch (_context34.p = _context34.n) {
+  _fetchRealLyricsIfNeeded = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee39(track) {
+    var applyParsedLyrics, neId, r, tStr, romaStr, _r, lrcData, q, _r2, arr, best, plainLines, dur, _t26, _t27, _t28, _t29;
+    return _regenerator().w(function (_context40) {
+      while (1) switch (_context40.p = _context40.n) {
         case 0:
           if (!(!track || track.lyricsFetched)) {
-            _context34.n = 1;
+            _context40.n = 1;
             break;
           }
-          return _context34.a(2);
+          return _context40.a(2);
         case 1:
           track.lyricsFetched = true;
           if (!isInstrumentalTrack(track)) {
-            _context34.n = 2;
+            _context40.n = 2;
             break;
           }
           track.lyrics = [];
@@ -5814,94 +6441,131 @@ function _fetchRealLyricsIfNeeded() {
           if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
             renderLyricsStage();
           }
-          return _context34.a(2);
+          return _context40.a(2);
         case 2:
-          applyParsedLyrics = function applyParsedLyrics(lrcStr) {
+          applyParsedLyrics = function applyParsedLyrics(lrcStr, tlyricStr, romaStr) {
             var parsed = parseLrcText(lrcStr);
             if (parsed.length >= 3) {
+              if (tlyricStr && attachSyncedSubLyrics(parsed, tlyricStr, 'tlyric')) {
+                track.hasOfficialTlyric = true;
+              }
+              if (romaStr && attachSyncedSubLyrics(parsed, romaStr, 'roma')) {
+                track.hasOfficialRoma = true;
+              }
               track.lyrics = parsed;
               if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
                 renderLyricsStage();
+                if (state.lyricTransEnabled) ensureTrackLyricTranslation(track);
               }
               return true;
             }
             return false;
-          }; // 1. 优先尝试 Vkeys QQ/网易云歌词（全华语/日音/欧美精准同步，零限流）
-          _context34.p = 3;
-          if (!track.tencentId) {
-            _context34.n = 5;
+          }; // 0. 最高优先：网易云官方直连歌词接口（同步返回原词 + 官方人工中文翻译 tlyric + 日韩官方罗马音 romalrc）
+          _context40.p = 3;
+          neId = track.neteaseId || (track.provider === 'netease' ? track.lyricId || track.providerTrackId : '');
+          if (!(neId && /^\d+$/.test(String(neId)))) {
+            _context40.n = 5;
             break;
           }
-          _context34.n = 4;
-          return smartFetchJson(VKEYS_BASE + '/tencent/lyric?id=' + encodeURIComponent(track.tencentId), 5500);
+          _context40.n = 4;
+          return smartFetchJson('https://music.163.com/api/song/lyric?id=' + encodeURIComponent(String(neId)) + '&lv=1&tv=1&rv=1', 6000, {
+            Referer: 'https://music.163.com/'
+          });
         case 4:
-          r = _context34.v;
-          if (!(r.ok && r.data && r.data.data && r.data.data.lrc && applyParsedLyrics(r.data.data.lrc))) {
-            _context34.n = 5;
+          r = _context40.v;
+          if (!(r.ok && r.data && r.data.lrc && r.data.lrc.lyric)) {
+            _context40.n = 5;
             break;
           }
-          return _context34.a(2);
+          tStr = r.data.tlyric && r.data.tlyric.lyric ? r.data.tlyric.lyric : '';
+          romaStr = r.data.romalrc && r.data.romalrc.lyric ? r.data.romalrc.lyric : '';
+          if (!applyParsedLyrics(r.data.lrc.lyric, tStr, romaStr)) {
+            _context40.n = 5;
+            break;
+          }
+          return _context40.a(2);
         case 5:
-          _context34.n = 7;
+          _context40.n = 7;
           break;
         case 6:
-          _context34.p = 6;
-          _t23 = _context34.v;
+          _context40.p = 6;
+          _t26 = _context40.v;
         case 7:
-          _context34.p = 7;
-          if (!((track.provider === 'netease' || track.provider === 'joox') && (track.lyricId || track.providerTrackId))) {
-            _context34.n = 9;
+          _context40.p = 7;
+          if (!track.tencentId) {
+            _context40.n = 9;
             break;
           }
-          _context34.n = 8;
+          _context40.n = 8;
+          return smartFetchJson(VKEYS_BASE + '/tencent/lyric?id=' + encodeURIComponent(track.tencentId), 5500);
+        case 8:
+          _r = _context40.v;
+          if (!(_r.ok && _r.data && _r.data.data && _r.data.data.lrc && applyParsedLyrics(_r.data.data.lrc, _r.data.data.trans || '', _r.data.data.roma || ''))) {
+            _context40.n = 9;
+            break;
+          }
+          return _context40.a(2);
+        case 9:
+          _context40.n = 11;
+          break;
+        case 10:
+          _context40.p = 10;
+          _t27 = _context40.v;
+        case 11:
+          _context40.p = 11;
+          if (!((track.provider === 'netease' || track.provider === 'joox') && (track.lyricId || track.providerTrackId))) {
+            _context40.n = 13;
+            break;
+          }
+          _context40.n = 12;
           return gdApiRequest({
             types: 'lyric',
             source: track.provider,
             id: String(track.lyricId || track.providerTrackId)
           });
-        case 8:
-          lrcData = _context34.v;
-          if (!(lrcData && lrcData.lyric && applyParsedLyrics(lrcData.lyric))) {
-            _context34.n = 9;
+        case 12:
+          lrcData = _context40.v;
+          if (!(lrcData && lrcData.lyric && applyParsedLyrics(lrcData.lyric, lrcData.tlyric || '', ''))) {
+            _context40.n = 13;
             break;
           }
-          return _context34.a(2);
-        case 9:
-          _context34.n = 11;
+          return _context40.a(2);
+        case 13:
+          _context40.n = 15;
           break;
-        case 10:
-          _context34.p = 10;
-          _t24 = _context34.v;
-        case 11:
-          _context34.p = 11;
+        case 14:
+          _context40.p = 14;
+          _t28 = _context40.v;
+        case 15:
+          _context40.p = 15;
           q = encodeURIComponent((track.title + ' ' + track.artist.split('/')[0]).trim());
-          _context34.n = 12;
+          _context40.n = 16;
           return smartFetchJson('https://lrclib.net/api/search?q=' + q, 4500);
-        case 12:
-          _r = _context34.v;
-          arr = _r.ok ? _r.data : null;
+        case 16:
+          _r2 = _context40.v;
+          arr = _r2.ok ? _r2.data : null;
           if (!(Array.isArray(arr) && arr.length > 0)) {
-            _context34.n = 16;
+            _context40.n = 20;
             break;
           }
           best = arr.find(function (item) {
             return item.syncedLyrics;
           }) || arr[0];
           if (!best.instrumental) {
-            _context34.n = 13;
+            _context40.n = 17;
             break;
           }
           track.lyrics = [];
           track.isInstrumental = true;
-          _context34.n = 15;
+          _context40.n = 19;
           break;
-        case 13:
-          if (!(best.syncedLyrics && applyParsedLyrics(best.syncedLyrics))) {
-            _context34.n = 14;
+        case 17:
+          if (!(best.syncedLyrics && applyParsedLyrics(best.syncedLyrics, '', ''))) {
+            _context40.n = 18;
             break;
           }
-          return _context34.a(2);
-        case 14:
+          return _context40.a(2);
+        case 18:
           if (best.plainLyrics) {
             plainLines = best.plainLyrics.split('\n').map(function (s) {
               return s.trim();
@@ -5916,87 +6580,88 @@ function _fetchRealLyricsIfNeeded() {
               });
             }
           }
-        case 15:
+        case 19:
           if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
             renderLyricsStage();
+            if (state.lyricTransEnabled) ensureTrackLyricTranslation(track);
           }
-        case 16:
-          _context34.n = 18;
+        case 20:
+          _context40.n = 22;
           break;
-        case 17:
-          _context34.p = 17;
-          _t25 = _context34.v;
-        case 18:
-          return _context34.a(2);
+        case 21:
+          _context40.p = 21;
+          _t29 = _context40.v;
+        case 22:
+          return _context40.a(2);
       }
-    }, _callee34, null, [[11, 17], [7, 10], [3, 6]]);
+    }, _callee39, null, [[15, 21], [11, 14], [7, 10], [3, 6]]);
   }));
   return _fetchRealLyricsIfNeeded.apply(this, arguments);
 }
-function hydrateTrackAudioIfNeeded(_x20, _x21) {
+function hydrateTrackAudioIfNeeded(_x25, _x26) {
   return _hydrateTrackAudioIfNeeded.apply(this, arguments);
 }
 function _hydrateTrackAudioIfNeeded() {
-  _hydrateTrackAudioIfNeeded = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee35(track, forceRetry) {
-    var failedProviders, primaryArtist, searchTerm, mod, mediaRes, directCandidates, triedDirect, d, cand, key, resolved, preferChinese, fallbackOrder, i, prov, candidates, mapped, best, bestScore, _resolved, gdList, _mapped, sorted, j, item, _resolved2, res, data, hit, _t26, _t27;
-    return _regenerator().w(function (_context35) {
-      while (1) switch (_context35.p = _context35.n) {
+  _hydrateTrackAudioIfNeeded = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee40(track, forceRetry) {
+    var failedProviders, primaryArtist, searchTerm, mod, mediaRes, directCandidates, triedDirect, d, cand, key, resolved, preferChinese, fallbackOrder, i, prov, candidates, mapped, best, bestScore, _resolved, gdList, _mapped, sorted, j, item, _resolved2, res, data, hit, _t30, _t31;
+    return _regenerator().w(function (_context41) {
+      while (1) switch (_context41.p = _context41.n) {
         case 0:
           if (!(!track || track.isLocal)) {
-            _context35.n = 1;
+            _context41.n = 1;
             break;
           }
-          return _context35.a(2, track ? track.audioUrl : '');
+          return _context41.a(2, track ? track.audioUrl : '');
         case 1:
           if (!(!forceRetry && track.audioUrl && !track.isPreview)) {
-            _context35.n = 2;
+            _context41.n = 2;
             break;
           }
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 2:
           failedProviders = track._failedProviders || {};
           track._failedProviders = failedProviders;
           primaryArtist = (track.artist || '').split(/[\/,&、]/)[0].trim();
           searchTerm = (track.searchQuery || track.title + ' ' + primaryArtist).trim(); // 0. 若该曲目来自用户导入的真实 MusicFree 插件，优先调用插件自带的 getMediaSource
           if (!(track.provider === 'custom-plugin' && track.customPluginId && runtimePlugins.has(track.customPluginId) && !failedProviders['custom-plugin'])) {
-            _context35.n = 8;
+            _context41.n = 8;
             break;
           }
-          _context35.p = 3;
+          _context41.p = 3;
           mod = runtimePlugins.get(track.customPluginId);
           if (!(mod && typeof mod.getMediaSource === 'function')) {
-            _context35.n = 5;
+            _context41.n = 5;
             break;
           }
-          _context35.n = 4;
+          _context41.n = 4;
           return mod.getMediaSource(track.customRawItem || track, 'high');
         case 4:
-          mediaRes = _context35.v;
+          mediaRes = _context41.v;
           if (!(mediaRes && mediaRes.url && /^https?:\/\//.test(mediaRes.url))) {
-            _context35.n = 5;
+            _context41.n = 5;
             break;
           }
           track.audioUrl = mediaRes.url;
           track.isPreview = false;
           track.qualityTag = '插件直链';
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 5:
-          _context35.n = 7;
+          _context41.n = 7;
           break;
         case 6:
-          _context35.p = 6;
-          _t26 = _context35.v;
+          _context41.p = 6;
+          _t30 = _context41.v;
         case 7:
           failedProviders['custom-plugin'] = true;
         case 8:
           if (!(track.provider === 'audius' && track.providerTrackId && !failedProviders.audius && isProviderEnabled('audius'))) {
-            _context35.n = 9;
+            _context41.n = 9;
             break;
           }
           track.audioUrl = AUDIUS_BASE + '/tracks/' + encodeURIComponent(track.providerTrackId) + '/stream?app_name=JoeFree';
           track.isPreview = false;
           track.qualityTag = '全球全曲流';
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 9:
           directCandidates = []; // 最高优先级：使用之前已成功锁定验证过的原唱指纹通道（绝不变翻唱！）
           if (track.pinnedProvider && track.pinnedTrackId) {
@@ -6029,36 +6694,36 @@ function _hydrateTrackAudioIfNeeded() {
           d = 0;
         case 10:
           if (!(d < directCandidates.length)) {
-            _context35.n = 15;
+            _context41.n = 15;
             break;
           }
           cand = directCandidates[d];
           key = cand.prov + ':' + cand.id;
           if (!(triedDirect.has(key) || failedProviders[cand.prov] || !isProviderEnabled(cand.prov))) {
-            _context35.n = 11;
+            _context41.n = 11;
             break;
           }
-          return _context35.a(3, 14);
+          return _context41.a(3, 14);
         case 11:
           triedDirect.add(key);
-          _context35.n = 12;
+          _context41.n = 12;
           return resolveGdTrackUrl(cand.prov, cand.id);
         case 12:
-          resolved = _context35.v;
+          resolved = _context41.v;
           if (!(resolved && resolved.url)) {
-            _context35.n = 13;
+            _context41.n = 13;
             break;
           }
           track.audioUrl = resolved.url;
           track.isPreview = false;
           pinResolvedSourceToTrack(track, cand.prov, cand.id, resolved.br);
           ensureTrackRealCover(track);
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 13:
           failedProviders[cand.prov] = true;
         case 14:
           d++;
-          _context35.n = 10;
+          _context41.n = 10;
           break;
         case 15:
           // 2. 跨源智能原唱完整版解析：严格原唱置信度门禁（>= 25 且排除翻唱/AI，绝不误播别人唱的！）
@@ -6067,32 +6732,32 @@ function _hydrateTrackAudioIfNeeded() {
           i = 0;
         case 16:
           if (!(i < fallbackOrder.length)) {
-            _context35.n = 30;
+            _context41.n = 30;
             break;
           }
           prov = fallbackOrder[i];
           if (!(failedProviders[prov] || !isProviderEnabled(prov))) {
-            _context35.n = 17;
+            _context41.n = 17;
             break;
           }
-          return _context35.a(3, 29);
+          return _context41.a(3, 29);
         case 17:
           if (!(prov === 'netease')) {
-            _context35.n = 23;
+            _context41.n = 23;
             break;
           }
-          _context35.n = 18;
+          _context41.n = 18;
           return searchNeteaseDirect(searchTerm, 10, '');
         case 18:
-          candidates = _context35.v;
+          candidates = _context41.v;
           if (candidates.length) {
-            _context35.n = 20;
+            _context41.n = 20;
             break;
           }
-          _context35.n = 19;
+          _context41.n = 19;
           return searchVkeysNetease(searchTerm, 10, '');
         case 19:
-          candidates = _context35.v;
+          candidates = _context41.v;
         case 20:
           mapped = candidates.map(function (c) {
             return {
@@ -6108,15 +6773,15 @@ function _hydrateTrackAudioIfNeeded() {
           best = pickBestOriginalMatch(mapped, track.title, primaryArtist);
           bestScore = best ? scoreOriginalMatchPair(best, track.title, primaryArtist) : -999;
           if (!(best && best.id && bestScore >= 25 && !isLikelyAiOrCover(best))) {
-            _context35.n = 22;
+            _context41.n = 22;
             break;
           }
-          _context35.n = 21;
+          _context41.n = 21;
           return resolveGdTrackUrl('netease', best.id);
         case 21:
-          _resolved = _context35.v;
+          _resolved = _context41.v;
           if (!(_resolved && _resolved.url)) {
-            _context35.n = 22;
+            _context41.n = 22;
             break;
           }
           track.lyricId = best.id;
@@ -6129,17 +6794,17 @@ function _hydrateTrackAudioIfNeeded() {
           }
           if (best.cover && isPlaceholderCover(track.cover)) track.cover = best.cover;
           pinResolvedSourceToTrack(track, 'netease', best.id, _resolved.br);
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 22:
           failedProviders.netease = true;
-          _context35.n = 29;
+          _context41.n = 29;
           break;
         case 23:
           if (!(prov === 'joox')) {
-            _context35.n = 29;
+            _context41.n = 29;
             break;
           }
-          _context35.n = 24;
+          _context41.n = 24;
           return gdApiRequest({
             types: 'search',
             source: 'joox',
@@ -6148,9 +6813,9 @@ function _hydrateTrackAudioIfNeeded() {
             pages: '1'
           });
         case 24:
-          gdList = _context35.v;
+          gdList = _context41.v;
           if (!(Array.isArray(gdList) && gdList.length > 0)) {
-            _context35.n = 28;
+            _context41.n = 28;
             break;
           }
           _mapped = gdList.map(function (item) {
@@ -6172,16 +6837,16 @@ function _hydrateTrackAudioIfNeeded() {
           j = 0;
         case 25:
           if (!(j < Math.min(2, sorted.length))) {
-            _context35.n = 28;
+            _context41.n = 28;
             break;
           }
           item = sorted[j];
-          _context35.n = 26;
+          _context41.n = 26;
           return resolveGdTrackUrl('joox', item.id);
         case 26:
-          _resolved2 = _context35.v;
+          _resolved2 = _context41.v;
           if (!(_resolved2 && _resolved2.url)) {
-            _context35.n = 27;
+            _context41.n = 27;
             break;
           }
           track.lyricId = String(item.lyricId || item.id);
@@ -6193,37 +6858,37 @@ function _hydrateTrackAudioIfNeeded() {
             track.cover = buildJooxDirectCover(item.picId);
           }
           pinResolvedSourceToTrack(track, 'joox', item.id, _resolved2.br);
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 27:
           j++;
-          _context35.n = 25;
+          _context41.n = 25;
           break;
         case 28:
           failedProviders.joox = true;
         case 29:
           i++;
-          _context35.n = 16;
+          _context41.n = 16;
           break;
         case 30:
           if (track.audioUrl) {
-            _context35.n = 35;
+            _context41.n = 35;
             break;
           }
-          _context35.p = 31;
-          _context35.n = 32;
+          _context41.p = 31;
+          _context41.n = 32;
           return smartFetchJson('https://itunes.apple.com/search?term=' + encodeURIComponent(searchTerm) + '&media=music&limit=3', 4500);
         case 32:
-          res = _context35.v;
+          res = _context41.v;
           data = res.ok ? res.data : null;
           if (!(data && data.results && data.results.length > 0)) {
-            _context35.n = 33;
+            _context41.n = 33;
             break;
           }
           hit = data.results.find(function (x) {
             return x.previewUrl;
           }) || data.results[0];
           if (!(hit && hit.previewUrl)) {
-            _context35.n = 33;
+            _context41.n = 33;
             break;
           }
           track.audioUrl = hit.previewUrl;
@@ -6233,17 +6898,17 @@ function _hydrateTrackAudioIfNeeded() {
           if (hit.artworkUrl100 && isPlaceholderCover(track.cover)) {
             track.cover = hit.artworkUrl100.replace('100x100bb', '500x500bb');
           }
-          return _context35.a(2, track.audioUrl);
+          return _context41.a(2, track.audioUrl);
         case 33:
-          _context35.n = 35;
+          _context41.n = 35;
           break;
         case 34:
-          _context35.p = 34;
-          _t27 = _context35.v;
+          _context41.p = 34;
+          _t31 = _context41.v;
         case 35:
-          return _context35.a(2, track.audioUrl || '');
+          return _context41.a(2, track.audioUrl || '');
       }
-    }, _callee35, null, [[31, 34], [3, 6]]);
+    }, _callee40, null, [[31, 34], [3, 6]]);
   }));
   return _hydrateTrackAudioIfNeeded.apply(this, arguments);
 }
@@ -6300,25 +6965,40 @@ function renderLyricsStage() {
   var track = state.queue[state.currentIndex];
   var stage = document.getElementById('lyricsScrollStage');
   var singleLine = document.getElementById('vinylSingleLyricLine');
+  var singleTrans = document.getElementById('vinylSingleLyricTrans');
   var nextLine = document.getElementById('vinylNextLyricLine');
   if (!track || !stage) return;
+  updateLyricTranslationUI();
   var lyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
   if (isInstrumentalTrack(track) || track.isInstrumental || lyrics.length === 0) {
     if (singleLine) singleLine.textContent = isInstrumentalTrack(track) || track.isInstrumental ? '纯音乐 · 静享旋律' : '';
+    if (singleTrans) {
+      singleTrans.textContent = '';
+      singleTrans.classList.add('hidden');
+    }
     if (nextLine) nextLine.textContent = '';
     var msg = isInstrumentalTrack(track) || track.isInstrumental ? '纯音乐，暂无歌词' : '暂无歌词';
     stage.innerHTML = '<div class="h-full flex flex-col items-center justify-center text-center pb-12">' + '<div class="w-11 h-11 rounded-2xl coda-card flex items-center justify-center mb-3" style="color: var(--text-muted);">' + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>' + '</div>' + '<p class="text-[14px] font-semibold" style="color: var(--text-sub);">' + msg + '</p>' + '<p class="text-[11px] mt-1" style="color: var(--text-muted);">轻触此处返回黑胶唱片视图</p>' + '</div>';
     return;
   }
+  var transArr = getActiveLyricTranslationArray(track);
   var idx = Math.max(0, state.activeLyricIndex);
   if (singleLine) {
     singleLine.textContent = lyrics[idx] ? lyrics[idx].text : lyrics[0].text;
+  }
+  if (singleTrans) {
+    var curTrans = transArr && transArr[idx] ? transArr[idx] : '';
+    singleTrans.textContent = curTrans;
+    singleTrans.classList.toggle('hidden', !curTrans);
   }
   if (nextLine) {
     nextLine.textContent = lyrics[idx + 1] ? lyrics[idx + 1].text : '';
   }
   stage.innerHTML = lyrics.map(function (item, i) {
-    return '<div class="lyric-line" data-lyric-idx="' + i + '">' + '<span class="lyric-line-text" onclick="event.stopPropagation(); seekToTime(' + Number(item.time || 0).toFixed(2) + ')">' + escapeHTML(item.text) + '</span>' + '</div>';
+    var tSec = Number(item.time || 0).toFixed(2);
+    var transText = transArr && transArr[i] ? String(transArr[i]).trim() : '';
+    var transHtml = transText ? '<span class="lyric-line-trans" onclick="event.stopPropagation(); wakeLyricsControls(); seekToTime(' + tSec + ')">' + escapeHTML(transText) + '</span>' : '';
+    return '<div class="lyric-line" data-lyric-idx="' + i + '">' + '<span class="lyric-line-text" onclick="event.stopPropagation(); wakeLyricsControls(); seekToTime(' + tSec + ')">' + escapeHTML(item.text) + '</span>' + transHtml + '</div>';
   }).join('');
   updateActiveLyricHighlight(true);
 }
@@ -6333,7 +7013,9 @@ function updateActiveLyricHighlight(instant) {
   if (newIdx === state.activeLyricIndex && !instant) return;
   state.activeLyricIndex = newIdx;
   var singleLine = document.getElementById('vinylSingleLyricLine');
+  var singleTrans = document.getElementById('vinylSingleLyricTrans');
   var nextLine = document.getElementById('vinylNextLyricLine');
+  var transArr = getActiveLyricTranslationArray(track);
   if (singleLine && track.lyrics[newIdx]) {
     singleLine.textContent = track.lyrics[newIdx].text;
     singleLine.style.setProperty('--lyric-pct', '0%');
@@ -6342,6 +7024,11 @@ function updateActiveLyricHighlight(instant) {
       void singleLine.offsetWidth;
       singleLine.classList.add('lyric-line-shift');
     }
+  }
+  if (singleTrans) {
+    var curTrans = transArr && transArr[newIdx] ? transArr[newIdx] : '';
+    singleTrans.textContent = curTrans;
+    singleTrans.classList.toggle('hidden', !curTrans);
   }
   if (nextLine) {
     nextLine.textContent = track.lyrics[newIdx + 1] ? track.lyrics[newIdx + 1].text : '';
@@ -6389,21 +7076,21 @@ function updateLyricSweepProgress() {
   }
 }
 var loadTrackToken = 0;
-function loadAndPlayCurrent(_x22, _x23, _x24) {
+function loadAndPlayCurrent(_x27, _x28, _x29) {
   return _loadAndPlayCurrent.apply(this, arguments);
 }
 function _loadAndPlayCurrent() {
-  _loadAndPlayCurrent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee36(autoPlay, slideDir, resumeTimeSec) {
-    var track, myToken, initialSec, url, started, _applyOnce, retryUrl, started2, _t28, _t29;
-    return _regenerator().w(function (_context36) {
-      while (1) switch (_context36.p = _context36.n) {
+  _loadAndPlayCurrent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee41(autoPlay, slideDir, resumeTimeSec) {
+    var track, myToken, initialSec, url, started, _applyOnce, retryUrl, started2, _t32, _t33;
+    return _regenerator().w(function (_context42) {
+      while (1) switch (_context42.p = _context42.n) {
         case 0:
           track = state.queue[state.currentIndex];
           if (track) {
-            _context36.n = 1;
+            _context42.n = 1;
             break;
           }
-          return _context36.a(2);
+          return _context42.a(2);
         case 1:
           myToken = ++loadTrackToken;
           recordPlayTransitionSignal();
@@ -6422,48 +7109,48 @@ function _loadAndPlayCurrent() {
           syncTrackMetaToUI(slideDir);
           fetchRealLyricsIfNeeded(track);
           if (autoPlay) {
-            _context36.n = 2;
+            _context42.n = 2;
             break;
           }
           setPlayingState(false);
-          return _context36.a(2);
+          return _context42.a(2);
         case 2:
           setPlayingState(true);
-          _context36.n = 3;
+          _context42.n = 3;
           return hydrateTrackAudioIfNeeded(track, false);
         case 3:
-          url = _context36.v;
+          url = _context42.v;
           if (!(myToken !== loadTrackToken || state.queue[state.currentIndex] !== track || !state.isPlaying)) {
-            _context36.n = 4;
+            _context42.n = 4;
             break;
           }
-          return _context36.a(2);
+          return _context42.a(2);
         case 4:
           syncTrackMetaToUI();
           if (!url) {
-            _context36.n = 17;
+            _context42.n = 17;
             break;
           }
           if (!(nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url))) {
-            _context36.n = 6;
+            _context42.n = 6;
             break;
           }
-          _context36.n = 5;
+          _context42.n = 5;
           return nativeBridge.playNativeTrack(track, url, initialSec, state.actualGain);
         case 5:
-          started = _context36.v;
+          started = _context42.v;
           if (!started) {
-            _context36.n = 6;
+            _context42.n = 6;
             break;
           }
           state.nativeExoActive = true;
-          return _context36.a(2);
+          return _context42.a(2);
         case 6:
           audioEl.muted = false;
           audioEl.volume = state.actualGain;
           audioEl.src = url;
-          _context36.p = 7;
-          _context36.n = 8;
+          _context42.p = 7;
+          _context42.n = 8;
           return audioEl.play();
         case 8:
           if (initialSec > 1 && isFinite(audioEl.duration) && initialSec < audioEl.duration - 1) {
@@ -6483,66 +7170,66 @@ function _loadAndPlayCurrent() {
           }
           updateMediaSessionPositionState(true);
           nativeBridge.setPlaybackState(true, state.currentTime, state.duration);
-          return _context36.a(2);
+          return _context42.a(2);
         case 9:
-          _context36.p = 9;
-          _t28 = _context36.v;
+          _context42.p = 9;
+          _t32 = _context42.v;
           if (track.provider) {
             track._failedProviders = track._failedProviders || {};
             track._failedProviders[track.provider] = true;
           }
           track.audioUrl = '';
-          _context36.n = 10;
+          _context42.n = 10;
           return hydrateTrackAudioIfNeeded(track, true);
         case 10:
-          retryUrl = _context36.v;
+          retryUrl = _context42.v;
           if (!(myToken !== loadTrackToken || state.queue[state.currentIndex] !== track || !state.isPlaying)) {
-            _context36.n = 11;
+            _context42.n = 11;
             break;
           }
-          return _context36.a(2);
+          return _context42.a(2);
         case 11:
           if (!retryUrl) {
-            _context36.n = 17;
+            _context42.n = 17;
             break;
           }
           syncTrackMetaToUI();
           if (!(nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(retryUrl))) {
-            _context36.n = 13;
+            _context42.n = 13;
             break;
           }
-          _context36.n = 12;
+          _context42.n = 12;
           return nativeBridge.playNativeTrack(track, retryUrl, initialSec, state.actualGain);
         case 12:
-          started2 = _context36.v;
+          started2 = _context42.v;
           if (!started2) {
-            _context36.n = 13;
+            _context42.n = 13;
             break;
           }
           state.nativeExoActive = true;
-          return _context36.a(2);
+          return _context42.a(2);
         case 13:
           audioEl.muted = false;
           audioEl.volume = state.actualGain;
           audioEl.src = retryUrl;
-          _context36.p = 14;
-          _context36.n = 15;
+          _context42.p = 14;
+          _context42.n = 15;
           return audioEl.play();
         case 15:
           updateMediaSessionPositionState(true);
           nativeBridge.setPlaybackState(true, state.currentTime, state.duration);
-          return _context36.a(2);
+          return _context42.a(2);
         case 16:
-          _context36.p = 16;
-          _t29 = _context36.v;
+          _context42.p = 16;
+          _t33 = _context42.v;
         case 17:
           showMiniNotice('在线音源暂忙，已启用本地合成保底播放');
           synthEngine.start(initialSec, track.duration || 180);
           updateMediaSessionPositionState(true);
         case 18:
-          return _context36.a(2);
+          return _context42.a(2);
       }
-    }, _callee36, null, [[14, 16], [7, 9]]);
+    }, _callee41, null, [[14, 16], [7, 9]]);
   }));
   return _loadAndPlayCurrent.apply(this, arguments);
 }
@@ -6757,49 +7444,49 @@ function updateMediaSessionPositionState(force) {
     });
   } catch (_) {}
 }
-function updateMediaSession(_x25) {
+function updateMediaSession(_x30) {
   return _updateMediaSession.apply(this, arguments);
 }
 function _updateMediaSession() {
-  _updateMediaSession = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee37(track) {
-    var nativeArtwork, artworkList, _t30;
-    return _regenerator().w(function (_context37) {
-      while (1) switch (_context37.n) {
+  _updateMediaSession = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee42(track) {
+    var nativeArtwork, artworkList, _t34;
+    return _regenerator().w(function (_context43) {
+      while (1) switch (_context43.n) {
         case 0:
           if (track) {
-            _context37.n = 1;
+            _context43.n = 1;
             break;
           }
-          return _context37.a(2);
+          return _context43.a(2);
         case 1:
           if (!(track.cover && /^https?:\/\//.test(track.cover))) {
-            _context37.n = 2;
+            _context43.n = 2;
             break;
           }
-          _t30 = track.cover;
-          _context37.n = 4;
+          _t34 = track.cover;
+          _context43.n = 4;
           break;
         case 2:
-          _context37.n = 3;
+          _context43.n = 3;
           return buildRasterArtworkDataUrl(track.cover, track.tint);
         case 3:
-          _t30 = _context37.v;
+          _t34 = _context43.v;
         case 4:
-          nativeArtwork = _t30;
+          nativeArtwork = _t34;
           nativeBridge.syncTrack(track, nativeArtwork);
 
           // 原生 Android 由 Media3 ExoPlayer + MediaSessionService 统一接管系统媒体会话，禁止 WebView 注册重复的竞争会话
           if (!nativeBridge.canUseNativeExoPlayer()) {
-            _context37.n = 5;
+            _context43.n = 5;
             break;
           }
-          return _context37.a(2);
+          return _context43.a(2);
         case 5:
           if ('mediaSession' in navigator) {
-            _context37.n = 6;
+            _context43.n = 6;
             break;
           }
-          return _context37.a(2);
+          return _context43.a(2);
         case 6:
           try {
             artworkList = [];
@@ -6855,9 +7542,9 @@ function _updateMediaSession() {
             updateMediaSessionPositionState(true);
           } catch (_) {}
         case 7:
-          return _context37.a(2);
+          return _context43.a(2);
       }
-    }, _callee37);
+    }, _callee42);
   }));
   return _updateMediaSession.apply(this, arguments);
 }
@@ -6995,6 +7682,49 @@ function computeLyricsCornerTransform() {
   var scale = targetSize / (cRect.width || 238);
   return 'translate3d(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px, 0) scale(' + scale.toFixed(4) + ')';
 }
+var LYRICS_IMMERSIVE_DELAY_MS = 1500;
+var lyricsImmersiveTimer = null;
+function clearLyricsImmersiveTimer() {
+  if (lyricsImmersiveTimer) {
+    clearTimeout(lyricsImmersiveTimer);
+    lyricsImmersiveTimer = null;
+  }
+}
+function setLyricsImmersiveHidden(hidden) {
+  var overlay = document.getElementById('fullPlayerOverlay');
+  var ctrl = document.getElementById('fullPlayerControls');
+  state.lyricsImmersiveHidden = !!(hidden && state.lyricsViewOpen && state.fullPlayerOpen);
+  if (overlay) {
+    if (ctrl && ctrl.offsetHeight > 40) {
+      overlay.style.setProperty('--full-controls-h', Math.round(ctrl.offsetHeight) + 'px');
+    }
+    overlay.classList.toggle('lyrics-immersive', state.lyricsImmersiveHidden);
+  }
+}
+function scheduleLyricsImmersiveHide() {
+  clearLyricsImmersiveTimer();
+  if (!state.fullPlayerOpen || !state.lyricsViewOpen) return;
+  var langPop = document.getElementById('lyricLangPopover');
+  var volPop = document.getElementById('volumePopover');
+  if (state.isScrubbing || langPop && langPop.classList.contains('open') || volPop && volPop.classList.contains('open')) {
+    return;
+  }
+  lyricsImmersiveTimer = setTimeout(function () {
+    if (!state.fullPlayerOpen || !state.lyricsViewOpen || state.isScrubbing) return;
+    var lp = document.getElementById('lyricLangPopover');
+    var vp = document.getElementById('volumePopover');
+    if (lp && lp.classList.contains('open') || vp && vp.classList.contains('open')) return;
+    setLyricsImmersiveHidden(true);
+  }, LYRICS_IMMERSIVE_DELAY_MS);
+}
+function wakeLyricsControls() {
+  var wasHidden = state.lyricsImmersiveHidden;
+  setLyricsImmersiveHidden(false);
+  if (state.fullPlayerOpen && state.lyricsViewOpen) {
+    scheduleLyricsImmersiveHide();
+  }
+  return wasHidden;
+}
 function applyLyricsViewTransform(instant) {
   var overlay = document.getElementById('fullPlayerOverlay');
   var carrier = document.getElementById('fullVinylCarrier');
@@ -7002,12 +7732,20 @@ function applyLyricsViewTransform(instant) {
   if (instant) carrier.classList.add('no-anim');
   if (state.lyricsViewOpen) {
     overlay.classList.add('lyrics-mode');
+    setLyricsImmersiveHidden(false);
     carrier.style.transform = computeLyricsCornerTransform();
+    var curTrack = state.queue[state.currentIndex];
+    if (state.lyricTransEnabled && curTrack) {
+      ensureTrackLyricTranslation(curTrack);
+    }
     setTimeout(function () {
       return updateActiveLyricHighlight(true);
     }, 40);
+    scheduleLyricsImmersiveHide();
   } else {
-    overlay.classList.remove('lyrics-mode');
+    clearLyricsImmersiveTimer();
+    setLyricsImmersiveHidden(false);
+    overlay.classList.remove('lyrics-mode', 'lyrics-immersive');
     carrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
   }
   if (instant) {
@@ -7022,8 +7760,64 @@ function toggleLyricsMode() {
 }
 function handleStageTap(e) {
   if (e.target.closest('button')) return;
+  // 歌词全屏沉浸隐藏底栏时：轻触屏幕优先唤起底部控制栏（不误退回黑胶），再次轻触空白区或点顶部黑胶/歌名再返回黑胶
+  if (state.lyricsViewOpen && state.lyricsImmersiveHidden) {
+    wakeLyricsControls();
+    return;
+  }
+  if (state.lyricsViewOpen) {
+    var langPop = document.getElementById('lyricLangPopover');
+    if (langPop && langPop.classList.contains('open')) {
+      closeUtilityPopovers();
+      scheduleLyricsImmersiveHide();
+      return;
+    }
+  }
   toggleLyricsMode();
 }
+(function initLyricsImmersiveInteractionListeners() {
+  var overlay = document.getElementById('fullPlayerOverlay');
+  var stage = document.getElementById('lyricsScrollStage');
+  var controls = document.getElementById('fullPlayerControls');
+  if (controls) {
+    controls.addEventListener('pointerdown', function () {
+      if (state.lyricsViewOpen) wakeLyricsControls();
+    }, {
+      passive: true
+    });
+  }
+  if (stage) {
+    var scrollWakeThrottle = 0;
+    stage.addEventListener('touchstart', function () {
+      if (state.lyricsViewOpen && state.lyricsImmersiveHidden) {
+        wakeLyricsControls();
+      } else if (state.lyricsViewOpen) {
+        scheduleLyricsImmersiveHide();
+      }
+    }, {
+      passive: true
+    });
+    stage.addEventListener('scroll', function () {
+      if (!state.lyricsViewOpen) return;
+      var now = Date.now();
+      if (now - scrollWakeThrottle > 450) {
+        scrollWakeThrottle = now;
+        if (!state.lyricsImmersiveHidden) scheduleLyricsImmersiveHide();
+      }
+    }, {
+      passive: true
+    });
+  }
+  if (overlay) {
+    overlay.addEventListener('pointerup', function () {
+      if (state.lyricsViewOpen && !state.lyricsImmersiveHidden) {
+        scheduleLyricsImmersiveHide();
+      }
+    }, {
+      passive: true
+    });
+  }
+})();
 function runVinylHeroFlight(opening) {
   var appRoot = document.getElementById('appRoot');
   var overlay = document.getElementById('fullPlayerOverlay');
@@ -7046,7 +7840,9 @@ function runVinylHeroFlight(opening) {
   var miniRect = miniDisc.getBoundingClientRect();
   if (opening) {
     state.lyricsViewOpen = false;
-    overlay.classList.remove('lyrics-mode');
+    clearLyricsImmersiveTimer();
+    setLyricsImmersiveHidden(false);
+    overlay.classList.remove('lyrics-mode', 'lyrics-immersive');
     fullCarrier.classList.add('no-anim');
     fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
     fullCarrier.style.opacity = '0';
@@ -7210,7 +8006,9 @@ function runSmoothGpuVinylFlight(opening) {
   }
   fullCarrier.style.opacity = '0';
   miniDisc.style.opacity = '0';
-  overlay.classList.remove('lyrics-mode', 'recessed');
+  clearLyricsImmersiveTimer();
+  setLyricsImmersiveHidden(false);
+  overlay.classList.remove('lyrics-mode', 'lyrics-immersive', 'recessed');
   overlay.style.transform = '';
   if (opening) {
     overlay.classList.add('open');
@@ -7781,6 +8579,8 @@ function toggleVolumePopover() {
 function closeUtilityPopovers() {
   var volPop = document.getElementById('volumePopover');
   if (volPop) volPop.classList.remove('open');
+  var langPop = document.getElementById('lyricLangPopover');
+  if (langPop) langPop.classList.remove('open');
 }
 
 /* =========================================================================
@@ -7920,14 +8720,14 @@ function openQualitySourceDrawer() {
     document.getElementById('fullPlayerOverlay').classList.add('recessed');
   }
 }
-function selectAudioQuality(_x26) {
+function selectAudioQuality(_x31) {
   return _selectAudioQuality.apply(this, arguments);
 }
 function _selectAudioQuality() {
-  _selectAudioQuality = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee38(br) {
-    var track, resumeSec, wasPlaying, url, ok, _t31;
-    return _regenerator().w(function (_context38) {
-      while (1) switch (_context38.p = _context38.n) {
+  _selectAudioQuality = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee43(br) {
+    var track, resumeSec, wasPlaying, url, ok, _t35;
+    return _regenerator().w(function (_context44) {
+      while (1) switch (_context44.p = _context44.n) {
         case 0:
           state.preferredQuality = String(br || '320');
           try {
@@ -7936,85 +8736,85 @@ function _selectAudioQuality() {
           closeAllDrawers();
           track = state.queue[state.currentIndex];
           if (!(!track || track.isLocal)) {
-            _context38.n = 1;
+            _context44.n = 1;
             break;
           }
           showMiniNotice('已将首选音质设为 ' + formatQualityBadge(state.preferredQuality));
-          return _context38.a(2);
+          return _context44.a(2);
         case 1:
           resumeSec = state.currentTime || 0;
           wasPlaying = state.isPlaying;
           track.audioUrl = '';
           track._failedProviders = {};
           showMiniNotice('正在切换至 ' + formatQualityBadge(state.preferredQuality) + '...');
-          _context38.n = 2;
+          _context44.n = 2;
           return hydrateTrackAudioIfNeeded(track, true);
         case 2:
-          url = _context38.v;
+          url = _context44.v;
           if (!(url && state.queue[state.currentIndex] === track)) {
-            _context38.n = 9;
+            _context44.n = 9;
             break;
           }
           syncTrackMetaToUI();
           if (!(nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url))) {
-            _context38.n = 4;
+            _context44.n = 4;
             break;
           }
-          _context38.n = 3;
+          _context44.n = 3;
           return nativeBridge.playNativeTrack(track, url, resumeSec, state.actualGain);
         case 3:
-          ok = _context38.v;
+          ok = _context44.v;
           if (!ok) {
-            _context38.n = 4;
+            _context44.n = 4;
             break;
           }
           state.nativeExoActive = true;
           if (!wasPlaying) nativeBridge.setNativePlaying(false);
           showMiniNotice('已切换为 ' + (track.qualityTag || formatQualityBadge(state.preferredQuality)));
-          return _context38.a(2);
+          return _context44.a(2);
         case 4:
           audioEl.src = url;
           audioEl.volume = state.actualGain;
-          _context38.p = 5;
-          _context38.n = 6;
+          _context44.p = 5;
+          _context44.n = 6;
           return audioEl.play();
         case 6:
           if (resumeSec > 1) seekToTime(resumeSec);
           if (!wasPlaying) audioEl.pause();
           showMiniNotice('已切换为 ' + (track.qualityTag || formatQualityBadge(state.preferredQuality)));
-          _context38.n = 8;
+          _context44.n = 8;
           break;
         case 7:
-          _context38.p = 7;
-          _t31 = _context38.v;
+          _context44.p = 7;
+          _t35 = _context44.v;
         case 8:
-          _context38.n = 10;
+          _context44.n = 10;
           break;
         case 9:
           showMiniNotice('该曲暂不支持更高音质，已保持当前最佳音质');
         case 10:
-          return _context38.a(2);
+          return _context44.a(2);
       }
-    }, _callee38, null, [[5, 7]]);
+    }, _callee43, null, [[5, 7]]);
   }));
   return _selectAudioQuality.apply(this, arguments);
 }
-function switchCurrentTrackProvider(_x27) {
+function switchCurrentTrackProvider(_x32) {
   return _switchCurrentTrackProvider.apply(this, arguments);
 }
 function _switchCurrentTrackProvider() {
-  _switchCurrentTrackProvider = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee39(targetProv) {
-    var track, resumeSec, url, ok, _t32;
-    return _regenerator().w(function (_context39) {
-      while (1) switch (_context39.p = _context39.n) {
+  _switchCurrentTrackProvider = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee44(targetProv) {
+    var track, resumeSec, url, ok, _t36;
+    return _regenerator().w(function (_context45) {
+      while (1) switch (_context45.p = _context45.n) {
         case 0:
           track = state.queue[state.currentIndex];
           closeAllDrawers();
           if (!(!track || track.isLocal)) {
-            _context39.n = 1;
+            _context45.n = 1;
             break;
           }
-          return _context39.a(2);
+          return _context45.a(2);
         case 1:
           resumeSec = state.currentTime || 0;
           track.audioUrl = '';
@@ -8029,53 +8829,53 @@ function _switchCurrentTrackProvider() {
             track.pinnedTrackId = '';
           }
           showMiniNotice('正在切换播放源道...');
-          _context39.n = 2;
+          _context45.n = 2;
           return hydrateTrackAudioIfNeeded(track, true);
         case 2:
-          url = _context39.v;
+          url = _context45.v;
           if (!(url && state.queue[state.currentIndex] === track)) {
-            _context39.n = 9;
+            _context45.n = 9;
             break;
           }
           syncTrackMetaToUI();
           if (!(nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url))) {
-            _context39.n = 4;
+            _context45.n = 4;
             break;
           }
-          _context39.n = 3;
+          _context45.n = 3;
           return nativeBridge.playNativeTrack(track, url, resumeSec, state.actualGain);
         case 3:
-          ok = _context39.v;
+          ok = _context45.v;
           if (!ok) {
-            _context39.n = 4;
+            _context45.n = 4;
             break;
           }
           state.nativeExoActive = true;
           showMiniNotice('已切至 ' + (track.source || targetProv));
-          return _context39.a(2);
+          return _context45.a(2);
         case 4:
           audioEl.src = url;
           audioEl.volume = state.actualGain;
-          _context39.p = 5;
-          _context39.n = 6;
+          _context45.p = 5;
+          _context45.n = 6;
           return audioEl.play();
         case 6:
           if (resumeSec > 1) seekToTime(resumeSec);
           showMiniNotice('已切至 ' + (track.source || targetProv));
-          _context39.n = 8;
+          _context45.n = 8;
           break;
         case 7:
-          _context39.p = 7;
-          _t32 = _context39.v;
+          _context45.p = 7;
+          _t36 = _context45.v;
         case 8:
-          _context39.n = 10;
+          _context45.n = 10;
           break;
         case 9:
           showMiniNotice('目标源道暂无原唱完整流，已自动保留原通道');
         case 10:
-          return _context39.a(2);
+          return _context45.a(2);
       }
-    }, _callee39, null, [[5, 7]]);
+    }, _callee44, null, [[5, 7]]);
   }));
   return _switchCurrentTrackProvider.apply(this, arguments);
 }
@@ -8131,67 +8931,67 @@ function downloadCurrentTrack() {
   return _downloadCurrentTrack.apply(this, arguments);
 }
 function _downloadCurrentTrack() {
-  _downloadCurrentTrack = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee40() {
-    var track, iconEl, blob, ext, url, resp, safeName, savedMsg, b64, saved, objUrl, a, _t33, _t34;
-    return _regenerator().w(function (_context40) {
-      while (1) switch (_context40.p = _context40.n) {
+  _downloadCurrentTrack = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee45() {
+    var track, iconEl, blob, ext, url, resp, safeName, savedMsg, b64, saved, objUrl, a, _t37, _t38;
+    return _regenerator().w(function (_context46) {
+      while (1) switch (_context46.p = _context46.n) {
         case 0:
           if (!downloadingBusy) {
-            _context40.n = 1;
+            _context46.n = 1;
             break;
           }
-          return _context40.a(2);
+          return _context46.a(2);
         case 1:
           track = state.queue[state.currentIndex];
           if (track) {
-            _context40.n = 2;
+            _context46.n = 2;
             break;
           }
-          return _context40.a(2);
+          return _context46.a(2);
         case 2:
           downloadingBusy = true;
           iconEl = document.getElementById('downloadIconSvg');
           if (iconEl) {
             iconEl.classList.add('animate-pulse');
           }
-          _context40.p = 3;
+          _context46.p = 3;
           blob = null;
           ext = '.m4a';
-          _t33 = track.audioUrl;
-          if (_t33) {
-            _context40.n = 5;
+          _t37 = track.audioUrl;
+          if (_t37) {
+            _context46.n = 5;
             break;
           }
-          _context40.n = 4;
+          _context46.n = 4;
           return hydrateTrackAudioIfNeeded(track);
         case 4:
-          _t33 = _context40.v;
+          _t37 = _context46.v;
         case 5:
-          url = _t33;
+          url = _t37;
           if (!url) {
-            _context40.n = 11;
+            _context46.n = 11;
             break;
           }
-          _context40.p = 6;
-          _context40.n = 7;
+          _context46.p = 6;
+          _context46.n = 7;
           return fetch(url);
         case 7:
-          resp = _context40.v;
+          resp = _context46.v;
           if (!resp.ok) {
-            _context40.n = 9;
+            _context46.n = 9;
             break;
           }
-          _context40.n = 8;
+          _context46.n = 8;
           return resp.blob();
         case 8:
-          blob = _context40.v;
+          blob = _context46.v;
           if (blob.type.includes('mpeg') || url.includes('.mp3')) ext = '.mp3';else if (blob.type.includes('flac')) ext = '.flac';else if (blob.type.includes('wav')) ext = '.wav';
         case 9:
-          _context40.n = 11;
+          _context46.n = 11;
           break;
         case 10:
-          _context40.p = 10;
-          _t34 = _context40.v;
+          _context46.p = 10;
+          _t38 = _context46.v;
         case 11:
           if (!blob) {
             blob = generateFallbackWavBlob(6);
@@ -8200,21 +9000,21 @@ function _downloadCurrentTrack() {
           safeName = (track.title + ' - ' + track.artist).replace(/[\\/:*?"<>|]/g, '_') + ext;
           savedMsg = '已下载至本地：' + safeName;
           if (!nativeBridge.isNativeAndroid()) {
-            _context40.n = 14;
+            _context46.n = 14;
             break;
           }
-          _context40.n = 12;
+          _context46.n = 12;
           return blobToBase64(blob);
         case 12:
-          b64 = _context40.v;
-          _context40.n = 13;
+          b64 = _context46.v;
+          _context46.n = 13;
           return nativeBridge.saveAudioFile(safeName, blob.type || 'audio/mpeg', b64);
         case 13:
-          saved = _context40.v;
+          saved = _context46.v;
           if (saved && saved.savedPath) {
             savedMsg = '已保存到手机：' + saved.savedPath;
           }
-          _context40.n = 15;
+          _context46.n = 15;
           break;
         case 14:
           objUrl = URL.createObjectURL(blob);
@@ -8242,7 +9042,7 @@ function _downloadCurrentTrack() {
           }
           showMiniNotice(savedMsg);
         case 16:
-          _context40.p = 16;
+          _context46.p = 16;
           setTimeout(function () {
             downloadingBusy = false;
             if (iconEl) {
@@ -8250,11 +9050,11 @@ function _downloadCurrentTrack() {
               iconEl.innerHTML = '<path d="M20 15v3.2a2.2 2.2 0 0 1-2.2 2.2H6.2A2.2 2.2 0 0 1 4 18.2V15"></path>' + '<polyline points="7.5 10.2 12 14.8 16.5 10.2"></polyline>' + '<line x1="12" y1="14.8" x2="12" y2="3.8"></line>';
             }
           }, 1800);
-          return _context40.f(16);
+          return _context46.f(16);
         case 17:
-          return _context40.a(2);
+          return _context46.a(2);
       }
-    }, _callee40, null, [[6, 10], [3,, 16, 17]]);
+    }, _callee45, null, [[6, 10], [3,, 16, 17]]);
   }));
   return _downloadCurrentTrack.apply(this, arguments);
 }
@@ -8300,31 +9100,81 @@ function cycleTrackPluginSource() {
 }
 
 /* =========================================================================
-   11. Spotify 本地混合推荐算法引擎
+   11. JoeRec V2 混合推荐引擎：
+       真实协同过滤同好图谱（网易云 simiSong / simiPlaylist + Deezer Related Artists）
+       + 精细隐式完播率/秒切惩罚/红心/单曲循环信号
+       + Thompson Sampling 探索-利用平衡 + 多维 MMR 多样性重排 + 即时负反馈
    ========================================================================= */
+function getCurrentRecPeriodKey() {
+  var hour = new Date().getHours();
+  if (state.volumeTier === 20 || hour >= 23 || hour < 6) return 'night';
+  if (hour < 11) return 'morning';
+  if (hour < 17) return 'afternoon';
+  return 'evening';
+}
+function ensureTasteProfileSchema() {
+  if (!state.tasteProfile) state.tasteProfile = {};
+  if (!state.tasteProfile.artists) state.tasteProfile.artists = {};
+  if (!state.tasteProfile.artistStats) state.tasteProfile.artistStats = {};
+  if (!state.tasteProfile.genres) state.tasteProfile.genres = {};
+  if (!state.tasteProfile.periodArtists) {
+    state.tasteProfile.periodArtists = {
+      morning: {},
+      afternoon: {},
+      evening: {},
+      night: {}
+    };
+  }
+  if (!state.tasteProfile.skippedIds) state.tasteProfile.skippedIds = {};
+  if (!state.tasteProfile.dislikedIds) state.tasteProfile.dislikedIds = {};
+}
 function applySpotifyTimeDecay() {
+  ensureTasteProfileSchema();
   var now = Date.now();
   var hoursElapsed = Math.max(0, (now - (state.tasteProfile.lastUpdated || now)) / 3600000);
   if (hoursElapsed < 0.5) return;
-  var decay = Math.exp(-0.015 * hoursElapsed);
+  var decay = Math.exp(-0.012 * hoursElapsed);
   Object.keys(state.tasteProfile.artists).forEach(function (k) {
     state.tasteProfile.artists[k] = Number((state.tasteProfile.artists[k] * decay).toFixed(2));
   });
   Object.keys(state.tasteProfile.genres).forEach(function (k) {
     state.tasteProfile.genres[k] = Number((state.tasteProfile.genres[k] * decay).toFixed(2));
   });
+  Object.keys(state.tasteProfile.artistStats).forEach(function (k) {
+    var st = state.tasteProfile.artistStats[k];
+    if (st) {
+      st.alpha = Math.max(1, Number((1 + (st.alpha - 1) * decay).toFixed(2)));
+      st.beta = Math.max(1, Number((1 + (st.beta - 1) * decay).toFixed(2)));
+    }
+  });
+  state.tasteProfile.lastUpdated = now;
 }
 function spotifyRecordSignal(track, delta) {
   if (!track) return;
   applySpotifyTimeDecay();
-  var primaryArtist = (track.artist || '').split('/')[0].split('&')[0].trim();
+  var primaryArtist = (track.artist || '').split(/[\/,&、]/)[0].trim();
+  var periodKey = getCurrentRecPeriodKey();
   if (primaryArtist) {
-    state.tasteProfile.artists[primaryArtist] = Math.max(0, (state.tasteProfile.artists[primaryArtist] || 3) + delta);
+    state.tasteProfile.artists[primaryArtist] = Math.max(0, Number(((state.tasteProfile.artists[primaryArtist] || 3) + delta).toFixed(2)));
+    var st = state.tasteProfile.artistStats[primaryArtist] || {
+      alpha: 1.5,
+      beta: 1.5,
+      lastTs: 0
+    };
+    if (delta > 0) st.alpha = Number((st.alpha + Math.min(4, delta * 0.65)).toFixed(2));else st.beta = Number((st.beta + Math.min(6, Math.abs(delta) * 0.85)).toFixed(2));
+    st.lastTs = Date.now();
+    state.tasteProfile.artistStats[primaryArtist] = st;
+    var pMap = state.tasteProfile.periodArtists[periodKey] || {};
+    pMap[primaryArtist] = Math.max(0, Number(((pMap[primaryArtist] || 0) + delta).toFixed(2)));
+    state.tasteProfile.periodArtists[periodKey] = pMap;
   }
   var g = track.genre || 'ukus';
-  state.tasteProfile.genres[g] = Math.max(0, (state.tasteProfile.genres[g] || 3) + delta * 0.8);
+  state.tasteProfile.genres[g] = Math.max(0, Number(((state.tasteProfile.genres[g] || 3) + delta * 0.8).toFixed(2)));
   if (delta <= -2) {
     state.tasteProfile.skippedIds[track.id] = Date.now();
+  }
+  if (delta <= -8) {
+    state.tasteProfile.dislikedIds[track.id] = Date.now();
   }
   saveSpotifyProfile();
   updateSpotifySummaryText();
@@ -8334,26 +9184,53 @@ function recordPlayTransitionSignal() {
   var listenedSec = (Date.now() - state.trackStartTimestamp) / 1000;
   var prevTrack = state.queue[state.currentIndex];
   if (!prevTrack) return;
-  var total = prevTrack.duration || 30;
-  if (listenedSec > 1.5 && listenedSec < 10) {
-    spotifyRecordSignal(prevTrack, -3);
-  } else if (listenedSec >= total * 0.75) {
-    spotifyRecordSignal(prevTrack, +3);
+  var total = Math.max(25, prevTrack.duration || 180);
+  var ratio = Math.min(1.5, listenedSec / total);
+  if (listenedSec > 1.5 && listenedSec < 12 && ratio < 0.12) {
+    // 前 12 秒内秒切 -> 强负采样惩罚（与 Spotify 30秒规则等价适配）
+    spotifyRecordSignal(prevTrack, -4);
+  } else if (ratio >= 0.82) {
+    // 完播率 >= 82% -> 强正反馈
+    spotifyRecordSignal(prevTrack, +4);
+  } else if (ratio >= 0.45) {
+    // 半程有效收听 -> 中等正反馈
+    spotifyRecordSignal(prevTrack, +1.5);
+  }
+}
+function dislikeDiscoverTrack(trackId, e) {
+  if (e) e.stopPropagation();
+  nativeBridge.haptic('tick');
+  var target = (state.discoverList || []).find(function (t) {
+    return t.id === trackId;
+  });
+  if (target) {
+    spotifyRecordSignal(target, -10);
+    state.discoverList = state.discoverList.filter(function (t) {
+      return t.id !== trackId;
+    });
+    renderAllLists();
+    showMiniNotice('已减少「' + (target.artist || target.title) + '」同类推荐');
   }
 }
 function updateSpotifySummaryText() {
+  ensureTasteProfileSchema();
   var el = document.getElementById('spotifyProfileSummary');
   if (!el) return;
-  var sortedArtists = Object.entries(state.tasteProfile.artists).sort(function (a, b) {
+  var sortedArtists = Object.entries(state.tasteProfile.artists).filter(function (x) {
+    return x[1] > 1.5;
+  }).sort(function (a, b) {
     return b[1] - a[1];
   }).slice(0, 2).map(function (x) {
     return x[0];
   });
-  var isNightChill = state.volumeTier === 20 || new Date().getHours() >= 23 || new Date().getHours() < 6;
-  if (isNightChill) {
-    el.textContent = '夜间护耳偏好 · 优先推荐轻柔抒情与 ' + (sortedArtists.join(' / ') || '精选曲风');
+  var periodKey = getCurrentRecPeriodKey();
+  var likedCnt = (state.likedTracks || []).length;
+  if (periodKey === 'night') {
+    el.textContent = '深夜协同图谱 · 结合完播偏好推荐 ' + (sortedArtists.join(' / ') || '舒缓原唱');
+  } else if (likedCnt > 0 || sortedArtists.length > 0) {
+    el.textContent = '协同图谱 + Bandit：' + (sortedArtists.join(' · ') || '个性雷达') + ' (80% 契合 + 20% 探索)';
   } else {
-    el.textContent = '偏好画像：' + (sortedArtists.join(' · ') || '全球热歌') + ' (75% 契合 + 25% 探索)';
+    el.textContent = '协同图谱 + 完播反馈引擎 · 听歌/红心后自动越推越准';
   }
 }
 var DISCOVER_SEED_POOL = {
@@ -8365,46 +9242,302 @@ var DISCOVER_SEED_POOL = {
 var lastRecommendBatchIds = new Set();
 var discoverUsedSeeds = new Set();
 
-/* MMR 多样性重排：避免同一位歌手连续霸屏，还原真正的 Spotify Daily Mix 听感节奏 */
+/* Thompson Sampling / Beta-UCB 近似采样：兼顾高完播歌手与新发现歌手的探索增益 */
+function sampleBanditScore(artistName, periodKey) {
+  ensureTasteProfileSchema();
+  var baseScore = Number(state.tasteProfile.artists[artistName] || 2.5);
+  var st = state.tasteProfile.artistStats[artistName] || {
+    alpha: 1.5,
+    beta: 1.5
+  };
+  var pBonus = Number((state.tasteProfile.periodArtists[periodKey] || {})[artistName] || 0) * 0.45;
+  var mean = st.alpha / (st.alpha + st.beta);
+  var uncertainty = Math.sqrt(1.6 / (st.alpha + st.beta + 1));
+  var noise = (Math.random() - 0.35) * uncertainty * 3.2;
+  return baseScore * 0.35 + mean * 6 + pBonus + noise;
+}
+
+/* 通道 1：真实千万级用户协同过滤图谱召回（网易云 simiSong + simiPlaylist，听过这首歌的同好也在听！） */
+function fetchNeteaseSimilarGraphTracks(_x33) {
+  return _fetchNeteaseSimilarGraphTracks.apply(this, arguments);
+}
+function _fetchNeteaseSimilarGraphTracks() {
+  _fetchNeteaseSimilarGraphTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee46(seedTrack) {
+    var neId, searched, results, seedShortTitle, _yield$Promise$all, simiSongRes, simiPlRes, simiSongs, simiPls, pickedPl, plData, shuffled, _t39, _t40;
+    return _regenerator().w(function (_context47) {
+      while (1) switch (_context47.p = _context47.n) {
+        case 0:
+          if (seedTrack) {
+            _context47.n = 1;
+            break;
+          }
+          return _context47.a(2, []);
+        case 1:
+          neId = seedTrack.neteaseId || (seedTrack.provider === 'netease' ? seedTrack.providerTrackId || seedTrack.lyricId : '');
+          if (!(!neId || !/^\d+$/.test(String(neId)))) {
+            _context47.n = 5;
+            break;
+          }
+          _context47.p = 2;
+          _context47.n = 3;
+          return searchNeteaseDirect(seedTrack.title + ' ' + (seedTrack.artist || '').split(/[\/,&、]/)[0], 3, '');
+        case 3:
+          searched = _context47.v;
+          if (searched && searched[0] && searched[0].neteaseId) neId = searched[0].neteaseId;
+          _context47.n = 5;
+          break;
+        case 4:
+          _context47.p = 4;
+          _t39 = _context47.v;
+        case 5:
+          if (!(!neId || !/^\d+$/.test(String(neId)))) {
+            _context47.n = 6;
+            break;
+          }
+          return _context47.a(2, []);
+        case 6:
+          results = [];
+          seedShortTitle = String(seedTrack.title || '').slice(0, 10);
+          _context47.p = 7;
+          _context47.n = 8;
+          return Promise.all([smartFetchJson('https://music.163.com/api/v1/discovery/simiSong?songid=' + encodeURIComponent(String(neId)) + '&limit=8', 6000, {
+            Referer: 'https://music.163.com/'
+          }), smartFetchJson('https://music.163.com/api/discovery/simiPlaylist?songid=' + encodeURIComponent(String(neId)) + '&limit=3', 6000, {
+            Referer: 'https://music.163.com/'
+          })]);
+        case 8:
+          _yield$Promise$all = _context47.v;
+          simiSongRes = _yield$Promise$all[0];
+          simiPlRes = _yield$Promise$all[1];
+          simiSongs = simiSongRes.ok && simiSongRes.data && Array.isArray(simiSongRes.data.songs) ? simiSongRes.data.songs : [];
+          simiSongs.forEach(function (s) {
+            if (!s || !s.id || !s.name) return;
+            var artist = Array.isArray(s.artists) ? s.artists.map(function (a) {
+              return a.name;
+            }).filter(Boolean).join('/') : '未知歌手';
+            var cover = s.album && s.album.picUrl ? normalizeHttpCover(s.album.picUrl) : '';
+            var durSec = Math.round(Number(s.duration || 210000) / 1000);
+            results.push({
+              id: 'ne-cf-' + s.id,
+              title: s.name,
+              artist: artist,
+              album: s.album && s.album.name || '',
+              cover: cover || buildFallbackCoverForProvider('netease', s.name),
+              tint: '#fa233b',
+              source: '网易云协同图谱',
+              recReason: seedShortTitle ? '听过《' + seedShortTitle + '》同好推荐' : '同好协同推荐',
+              recScore: 95,
+              provider: 'netease',
+              providerTrackId: String(s.id),
+              neteaseId: String(s.id),
+              lyricId: String(s.id),
+              audioUrl: '',
+              searchQuery: s.name + ' ' + artist.split('/')[0],
+              duration: durSec > 25 ? durSec : 210,
+              originDuration: durSec > 25 ? durSec : 210,
+              isPreview: false,
+              genre: /[\u4e00-\u9fa5]/.test(s.name + artist) ? 'chinese' : /[\u3040-\u30ff]/.test(s.name + artist) ? 'jpop' : 'ukus',
+              liked: false,
+              lyrics: []
+            });
+          });
+
+          // 从真实同好歌单中再随机抽取 1 张高匹配歌单的共现曲目（歌单共现图谱召回）
+          simiPls = simiPlRes.ok && simiPlRes.data && Array.isArray(simiPlRes.data.playlists) ? simiPlRes.data.playlists : [];
+          if (!(simiPls.length > 0)) {
+            _context47.n = 10;
+            break;
+          }
+          pickedPl = simiPls[Math.floor(Math.random() * simiPls.length)];
+          if (!(pickedPl && pickedPl.id)) {
+            _context47.n = 10;
+            break;
+          }
+          _context47.n = 9;
+          return fetchNeteasePlaylistById(String(pickedPl.id), '', 18);
+        case 9:
+          plData = _context47.v;
+          if (plData && Array.isArray(plData.tracks) && plData.tracks.length) {
+            shuffled = plData.tracks.slice().sort(function () {
+              return Math.random() - 0.5;
+            }).slice(0, 5);
+            shuffled.forEach(function (t) {
+              t.recReason = '相似歌单共现';
+              t.recScore = 88;
+              results.push(t);
+            });
+          }
+        case 10:
+          _context47.n = 12;
+          break;
+        case 11:
+          _context47.p = 11;
+          _t40 = _context47.v;
+        case 12:
+          return _context47.a(2, results);
+      }
+    }, _callee46, null, [[7, 11], [2, 4]]);
+  }));
+  return _fetchNeteaseSimilarGraphTracks.apply(this, arguments);
+}
+/* 通道 2：Deezer 真实相似音乐人图谱召回（欧美 / 日韩 / 全球跨歌手发现） */
+function fetchDeezerRelatedGraphTracks(_x34) {
+  return _fetchDeezerRelatedGraphTracks.apply(this, arguments);
+}
+function _fetchDeezerRelatedGraphTracks() {
+  _fetchDeezerRelatedGraphTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee47(artistName) {
+    var sr, firstArtist, rel, relatedList, chosenRel, topRes, topTracks, _t41;
+    return _regenerator().w(function (_context48) {
+      while (1) switch (_context48.p = _context48.n) {
+        case 0:
+          if (artistName) {
+            _context48.n = 1;
+            break;
+          }
+          return _context48.a(2, []);
+        case 1:
+          _context48.p = 1;
+          _context48.n = 2;
+          return smartFetchJson('https://api.deezer.com/search/artist?q=' + encodeURIComponent(artistName) + '&limit=2', 5500);
+        case 2:
+          sr = _context48.v;
+          firstArtist = sr.ok && sr.data && Array.isArray(sr.data.data) ? sr.data.data[0] : null;
+          if (!(!firstArtist || !firstArtist.id)) {
+            _context48.n = 3;
+            break;
+          }
+          return _context48.a(2, []);
+        case 3:
+          _context48.n = 4;
+          return smartFetchJson('https://api.deezer.com/artist/' + encodeURIComponent(String(firstArtist.id)) + '/related?limit=6', 5500);
+        case 4:
+          rel = _context48.v;
+          relatedList = rel.ok && rel.data && Array.isArray(rel.data.data) ? rel.data.data : [];
+          if (relatedList.length) {
+            _context48.n = 5;
+            break;
+          }
+          return _context48.a(2, []);
+        case 5:
+          chosenRel = relatedList[Math.floor(Math.random() * Math.min(4, relatedList.length))];
+          if (!(!chosenRel || !chosenRel.id)) {
+            _context48.n = 6;
+            break;
+          }
+          return _context48.a(2, []);
+        case 6:
+          _context48.n = 7;
+          return smartFetchJson('https://api.deezer.com/artist/' + encodeURIComponent(String(chosenRel.id)) + '/top?limit=4', 5500);
+        case 7:
+          topRes = _context48.v;
+          topTracks = topRes.ok && topRes.data && Array.isArray(topRes.data.data) ? topRes.data.data : [];
+          return _context48.a(2, topTracks.map(function (d) {
+            return {
+              id: 'dz-rel-' + d.id,
+              title: d.title_short || d.title,
+              artist: d.artist && d.artist.name || chosenRel.name || 'Artist',
+              album: d.album && d.album.title || '',
+              cover: normalizeHttpCover(d.album && (d.album.cover_big || d.album.cover_medium) || chosenRel.picture_big || ''),
+              tint: '#8b5cf6',
+              source: '相似歌手图谱',
+              recReason: '相似音乐人 · ' + artistName.slice(0, 8),
+              recScore: 84,
+              provider: 'deezer',
+              providerTrackId: String(d.id),
+              audioUrl: '',
+              searchQuery: (d.title_short || d.title) + ' ' + (d.artist && d.artist.name || ''),
+              duration: Number(d.duration || 210),
+              originDuration: Number(d.duration || 210),
+              isPreview: false,
+              genre: 'ukus',
+              liked: false,
+              lyrics: []
+            };
+          }));
+        case 8:
+          _context48.p = 8;
+          _t41 = _context48.v;
+          return _context48.a(2, []);
+      }
+    }, _callee47, null, [[1, 8]]);
+  }));
+  return _fetchDeezerRelatedGraphTracks.apply(this, arguments);
+}
+/* 多维 MMR 多样性重排：按相关度 - 惩罚(连续同歌手/同专辑/同召回通道) 贪心选择，杜绝刷屏与茧房 */
 function applyMmrDiversitySort(tracks) {
   var pool = tracks.slice();
   var ordered = [];
+  var artistCounts = {};
   var lastArtist = '';
+  var lastReason = '';
   while (pool.length > 0) {
-    var pickIdx = pool.findIndex(function (t) {
-      return normalizeMusicText((t.artist || '').split('/')[0]) !== lastArtist;
-    });
-    if (pickIdx < 0) pickIdx = 0;
-    var chosen = pool.splice(pickIdx, 1)[0];
+    var bestIdx = 0;
+    var bestVal = -9999;
+    for (var i = 0; i < pool.length; i++) {
+      var t = pool[i];
+      var artKey = normalizeMusicText((t.artist || '').split(/[\/,&、]/)[0]);
+      var relevance = Number(t.recScore || 70) + Math.random() * 6;
+      var sameLastPenalty = artKey && artKey === lastArtist ? 55 : 0;
+      var repeatPenalty = (artistCounts[artKey] || 0) * 28;
+      var reasonPenalty = t.recReason && t.recReason === lastReason ? 10 : 0;
+      var val = relevance - sameLastPenalty - repeatPenalty - reasonPenalty;
+      if (val > bestVal) {
+        bestVal = val;
+        bestIdx = i;
+      }
+    }
+    var chosen = pool.splice(bestIdx, 1)[0];
     ordered.push(chosen);
-    lastArtist = normalizeMusicText((chosen.artist || '').split('/')[0]);
+    var chosenArt = normalizeMusicText((chosen.artist || '').split(/[\/,&、]/)[0]);
+    if (chosenArt) {
+      lastArtist = chosenArt;
+      artistCounts[chosenArt] = (artistCounts[chosenArt] || 0) + 1;
+    }
+    lastReason = chosen.recReason || '';
   }
   return ordered;
 }
-function fetchSpotifyHybridBatch(_x28) {
+function fetchSpotifyHybridBatch(_x35) {
   return _fetchSpotifyHybridBatch.apply(this, arguments);
 }
 function _fetchSpotifyHybridBatch() {
-  _fetchSpotifyHybridBatch = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee41(batchSize) {
-    var hour, isChillMode, periodKey, periodLabel, allPool, likedArtists, topProfileArtists, interestPool, pickFreshSeed, exploitSeed, exploreSeed, periodSeed, _yield$Promise$all, b1, b2, b3, raw, dedup, seen, diversified;
-    return _regenerator().w(function (_context41) {
-      while (1) switch (_context41.n) {
+  _fetchSpotifyHybridBatch = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee48(batchSize) {
+    var periodKey, isChillMode, periodLabel, allPool, seedTrackPool, chosenSeedTrack, likedArtists, profileArtists, candidateArtists, exploitSeed, scored, freshTop, pickFreshSeed, top3Set, exploreCandidates, exploreSeed, _yield$Promise$all2, cfGraph, relGraph, exploitTracks, exploreTracks, raw, dedup, seen, diversified;
+    return _regenerator().w(function (_context49) {
+      while (1) switch (_context49.n) {
         case 0:
           applySpotifyTimeDecay();
-          hour = new Date().getHours();
-          isChillMode = state.volumeTier === 20 || hour >= 23 || hour < 6;
-          periodKey = isChillMode ? 'night' : hour < 11 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
-          periodLabel = isChillMode ? '深夜轻柔' : hour < 11 ? '早安通勤' : hour < 17 ? '午后热播' : '傍晚放松';
-          allPool = [].concat(DISCOVER_SEED_POOL.morning.slice(), DISCOVER_SEED_POOL.afternoon.slice(), DISCOVER_SEED_POOL.evening.slice(), DISCOVER_SEED_POOL.night); // 从红心喜欢 + 搜索历史 + 听歌画像动态汇总真实兴趣种子（Exploit 70%）
+          periodKey = getCurrentRecPeriodKey();
+          isChillMode = periodKey === 'night';
+          periodLabel = isChillMode ? '深夜氛围' : periodKey === 'morning' ? '早安通勤' : periodKey === 'afternoon' ? '午后节奏' : '傍晚放松';
+          allPool = [].concat(DISCOVER_SEED_POOL.morning.slice(), DISCOVER_SEED_POOL.afternoon.slice(), DISCOVER_SEED_POOL.evening.slice(), DISCOVER_SEED_POOL.night); // 汇总真实用户种子曲（红心喜欢 + 最近高完播播放 + 同步歌单首曲）
+          seedTrackPool = [].concat((state.likedTracks || []).slice(0, 20).slice(), (state.recentTracks || []).slice(0, 12)).filter(function (t) {
+            return t && t.title && !state.tasteProfile.dislikedIds[t.id];
+          });
+          chosenSeedTrack = seedTrackPool.length ? seedTrackPool[Math.floor(Math.random() * Math.min(10, seedTrackPool.length))] : null; // Bandit 采样挑选高置信度偏好歌手（Exploit 通道）
           likedArtists = (state.likedTracks || []).map(function (t) {
             return (t.artist || '').split(/[\/,&、]/)[0].trim();
           }).filter(Boolean);
-          topProfileArtists = Object.entries(state.tasteProfile.artists).sort(function (a, b) {
-            return b[1] - a[1];
-          }).map(function (e) {
-            return e[0];
+          profileArtists = Object.keys(state.tasteProfile.artists || {}).filter(function (a) {
+            return (state.tasteProfile.artists[a] || 0) > 1.2;
           });
-          interestPool = Array.from(new Set([].concat(likedArtists, topProfileArtists)));
+          candidateArtists = Array.from(new Set([].concat(likedArtists, profileArtists)));
+          exploitSeed = '';
+          if (candidateArtists.length > 0) {
+            scored = candidateArtists.map(function (a) {
+              return {
+                artist: a,
+                score: sampleBanditScore(a, periodKey)
+              };
+            }).sort(function (x, y) {
+              return y.score - x.score;
+            });
+            freshTop = scored.filter(function (x) {
+              return !discoverUsedSeeds.has(x.artist);
+            });
+            exploitSeed = (freshTop[0] || scored[0]).artist;
+            discoverUsedSeeds.add(exploitSeed);
+          }
           pickFreshSeed = function pickFreshSeed(arr, fallbackArr) {
             var unused = arr.filter(function (x) {
               return x && !discoverUsedSeeds.has(x);
@@ -8412,56 +9545,75 @@ function _fetchSpotifyHybridBatch() {
             var source = unused.length ? unused : fallbackArr || arr;
             var chosen = source[Math.floor(Math.random() * source.length)] || '周杰伦';
             discoverUsedSeeds.add(chosen);
-            if (discoverUsedSeeds.size > 32) discoverUsedSeeds.clear();
+            if (discoverUsedSeeds.size > 36) discoverUsedSeeds.clear();
             return chosen;
-          }; // Spotify 三路召回：兴趣开发(Exploit) + 跨风格探索(Explore) + 当前时段热门(Trending)
-          exploitSeed = interestPool.length ? pickFreshSeed(interestPool, DISCOVER_SEED_POOL[periodKey]) : pickFreshSeed(DISCOVER_SEED_POOL[periodKey], allPool);
-          exploreSeed = pickFreshSeed(allPool, DISCOVER_SEED_POOL.afternoon);
-          periodSeed = pickFreshSeed(DISCOVER_SEED_POOL[periodKey], allPool);
-          _context41.n = 1;
-          return Promise.all([fetchMultiSourceTracks(exploitSeed, 8, periodLabel + ' · 兴趣契合', isChillMode ? 'chill' : 'all'), fetchMultiSourceTracks(exploreSeed, 6, '跨风格探索', 'global'), fetchMultiSourceTracks(periodSeed, 6, periodLabel + '精选', 'all')]);
+          };
+          if (!exploitSeed) exploitSeed = pickFreshSeed(DISCOVER_SEED_POOL[periodKey], allPool);
+          // Explore 20% 刻意避开现有 Top3 歌手，打破信息茧房
+          top3Set = new Set(candidateArtists.slice(0, 3).map(function (a) {
+            return normalizeMusicText(a);
+          }));
+          exploreCandidates = allPool.filter(function (a) {
+            return !top3Set.has(normalizeMusicText(a));
+          });
+          exploreSeed = pickFreshSeed(exploreCandidates.length ? exploreCandidates : allPool, allPool); // 五路并行召回：
+          // 1) 网易云千万级同好协同图谱 (simiSong + simiPlaylist)
+          // 2) Deezer 真实相似音乐人图谱 (related artists)
+          // 3) Thompson Bandit 偏好开发 (Exploit)
+          // 4) 反信息茧房新鲜探索 (Explore 20%)
+          _context49.n = 1;
+          return Promise.all([chosenSeedTrack ? fetchNeteaseSimilarGraphTracks(chosenSeedTrack) : Promise.resolve([]), fetchDeezerRelatedGraphTracks(exploitSeed), fetchMultiSourceTracks(exploitSeed, 6, periodLabel + ' · 偏好契合', isChillMode ? 'chill' : 'all'), fetchMultiSourceTracks(exploreSeed, 5, '新鲜风格探索', 'global')]);
         case 1:
-          _yield$Promise$all = _context41.v;
-          b1 = _yield$Promise$all[0];
-          b2 = _yield$Promise$all[1];
-          b3 = _yield$Promise$all[2];
-          raw = [].concat(b1, b2, b3).filter(function (t) {
-            return t && !state.tasteProfile.skippedIds[t.id] && !isLikelyAiOrCover(t);
+          _yield$Promise$all2 = _context49.v;
+          cfGraph = _yield$Promise$all2[0];
+          relGraph = _yield$Promise$all2[1];
+          exploitTracks = _yield$Promise$all2[2];
+          exploreTracks = _yield$Promise$all2[3];
+          exploitTracks.forEach(function (t) {
+            if (!t.recReason) t.recReason = periodLabel + '匹配';
+            t.recScore = 80;
+          });
+          exploreTracks.forEach(function (t) {
+            if (!t.recReason) t.recReason = '破圈探索';
+            t.recScore = 72;
+          });
+          raw = [].concat(cfGraph, relGraph, exploitTracks, exploreTracks).filter(function (t) {
+            return t && !state.tasteProfile.skippedIds[t.id] && !state.tasteProfile.dislikedIds[t.id] && !isLikelyAiOrCover(t);
           });
           dedup = [];
           seen = new Set();
           raw.forEach(function (t) {
-            var k = normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]);
+            var k = normalizeMusicText(t.title + '|' + (t.artist || '').split(/[\/,&、]/)[0]);
             if (!seen.has(k)) {
               seen.add(k);
               dedup.push(t);
             }
           });
           diversified = applyMmrDiversitySort(dedup);
-          return _context41.a(2, diversified.slice(0, batchSize || 12));
+          return _context49.a(2, diversified.slice(0, batchSize || 12));
       }
-    }, _callee41);
+    }, _callee48);
   }));
   return _fetchSpotifyHybridBatch.apply(this, arguments);
 }
-function runSpotifySmartRecommend(_x29, _x30) {
+function runSpotifySmartRecommend(_x36, _x37) {
   return _runSpotifySmartRecommend.apply(this, arguments);
 }
 function _runSpotifySmartRecommend() {
-  _runSpotifySmartRecommend = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee42(isAutoBoot, scrollToTop) {
+  _runSpotifySmartRecommend = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee49(isAutoBoot, scrollToTop) {
     var icon, batch, freshFirst, scroller;
-    return _regenerator().w(function (_context42) {
-      while (1) switch (_context42.p = _context42.n) {
+    return _regenerator().w(function (_context50) {
+      while (1) switch (_context50.p = _context50.n) {
         case 0:
           icon = document.getElementById('spotifyRefreshIcon');
           if (icon && !isAutoBoot) icon.classList.add('animate-spin');
           state.discoverLoadingMore = true;
           renderDiscoverFooter();
-          _context42.p = 1;
-          _context42.n = 2;
+          _context50.p = 1;
+          _context50.n = 2;
           return fetchSpotifyHybridBatch(14);
         case 2:
-          batch = _context42.v;
+          batch = _context50.v;
           freshFirst = [].concat(batch.filter(function (t) {
             return !lastRecommendBatchIds.has(t.id);
           }).slice(), batch.filter(function (t) {
@@ -8488,17 +9640,17 @@ function _runSpotifySmartRecommend() {
             }
           }
         case 3:
-          _context42.p = 3;
+          _context50.p = 3;
           state.discoverLoadingMore = false;
           renderDiscoverFooter();
           if (icon) setTimeout(function () {
             return icon.classList.remove('animate-spin');
           }, 280);
-          return _context42.f(3);
+          return _context50.f(3);
         case 4:
-          return _context42.a(2);
+          return _context50.a(2);
       }
-    }, _callee42, null, [[1,, 3, 4]]);
+    }, _callee49, null, [[1,, 3, 4]]);
   }));
   return _runSpotifySmartRecommend.apply(this, arguments);
 }
@@ -8506,27 +9658,27 @@ function loadMoreSpotifyRecommendations() {
   return _loadMoreSpotifyRecommendations.apply(this, arguments);
 }
 function _loadMoreSpotifyRecommendations() {
-  _loadMoreSpotifyRecommendations = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee43() {
+  _loadMoreSpotifyRecommendations = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee50() {
     var existingKeys, batch, additions;
-    return _regenerator().w(function (_context43) {
-      while (1) switch (_context43.p = _context43.n) {
+    return _regenerator().w(function (_context51) {
+      while (1) switch (_context51.p = _context51.n) {
         case 0:
           if (!(state.discoverLoadingMore || state.discoverList.length >= 50)) {
-            _context43.n = 1;
+            _context51.n = 1;
             break;
           }
-          return _context43.a(2);
+          return _context51.a(2);
         case 1:
           state.discoverLoadingMore = true;
           renderDiscoverFooter();
-          _context43.p = 2;
+          _context51.p = 2;
           existingKeys = new Set(state.discoverList.map(function (t) {
             return normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]);
           }));
-          _context43.n = 3;
+          _context51.n = 3;
           return fetchSpotifyHybridBatch(14);
         case 3:
-          batch = _context43.v;
+          batch = _context51.v;
           additions = [];
           batch.forEach(function (t) {
             var k = normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]);
@@ -8541,14 +9693,14 @@ function _loadMoreSpotifyRecommendations() {
             renderAllLists();
           }
         case 4:
-          _context43.p = 4;
+          _context51.p = 4;
           state.discoverLoadingMore = false;
           renderDiscoverFooter();
-          return _context43.f(4);
+          return _context51.f(4);
         case 5:
-          return _context43.a(2);
+          return _context51.a(2);
       }
-    }, _callee43, null, [[2,, 4, 5]]);
+    }, _callee50, null, [[2,, 4, 5]]);
   }));
   return _loadMoreSpotifyRecommendations.apply(this, arguments);
 }
@@ -8702,50 +9854,50 @@ function scoreTrackOriginality(track, query) {
 }
 
 /* 异步高清专辑封面补齐器（零额度消耗，自动修复占位图并持久化缓存） */
-function ensureTrackRealCover(_x31) {
+function ensureTrackRealCover(_x38) {
   return _ensureTrackRealCover.apply(this, arguments);
 }
 function _ensureTrackRealCover() {
-  _ensureTrackRealCover = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee44(track) {
-    var cacheKey, cached, q, r, hit, hiRes, _t35;
-    return _regenerator().w(function (_context44) {
-      while (1) switch (_context44.p = _context44.n) {
+  _ensureTrackRealCover = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee51(track) {
+    var cacheKey, cached, q, r, hit, hiRes, _t42;
+    return _regenerator().w(function (_context52) {
+      while (1) switch (_context52.p = _context52.n) {
         case 0:
           if (!(!track || !isPlaceholderCover(track.cover))) {
-            _context44.n = 1;
+            _context52.n = 1;
             break;
           }
-          return _context44.a(2);
+          return _context52.a(2);
         case 1:
           if (!(track.picId && track.provider === 'joox')) {
-            _context44.n = 2;
+            _context52.n = 2;
             break;
           }
           track.cover = buildJooxDirectCover(track.picId);
           if (state.queue[state.currentIndex] === track) syncTrackMetaToUI();
-          return _context44.a(2);
+          return _context52.a(2);
         case 2:
           cacheKey = normalizeMusicText(track.title + '|' + (track.artist || '').split('/')[0]);
           if (cacheKey) {
-            _context44.n = 3;
+            _context52.n = 3;
             break;
           }
-          return _context44.a(2);
+          return _context52.a(2);
         case 3:
           cached = sourceCache.pic.get(cacheKey);
           if (!cached) {
-            _context44.n = 4;
+            _context52.n = 4;
             break;
           }
           track.cover = cached;
-          return _context44.a(2);
+          return _context52.a(2);
         case 4:
-          _context44.p = 4;
+          _context52.p = 4;
           q = encodeURIComponent((track.title + ' ' + (track.artist || '').split('/')[0]).trim());
-          _context44.n = 5;
+          _context52.n = 5;
           return smartFetchJson('https://itunes.apple.com/search?term=' + q + '&media=music&limit=1', 4200);
         case 5:
-          r = _context44.v;
+          r = _context52.v;
           hit = r.ok && r.data && Array.isArray(r.data.results) ? r.data.results[0] : null;
           if (hit && hit.artworkUrl100) {
             hiRes = hit.artworkUrl100.replace('100x100bb', '500x500bb');
@@ -8754,15 +9906,15 @@ function _ensureTrackRealCover() {
             if (state.queue[state.currentIndex] === track) syncTrackMetaToUI();
             renderAllLists();
           }
-          _context44.n = 7;
+          _context52.n = 7;
           break;
         case 6:
-          _context44.p = 6;
-          _t35 = _context44.v;
+          _context52.p = 6;
+          _t42 = _context52.v;
         case 7:
-          return _context44.a(2);
+          return _context52.a(2);
       }
-    }, _callee44, null, [[4, 6]]);
+    }, _callee51, null, [[4, 6]]);
   }));
   return _ensureTrackRealCover.apply(this, arguments);
 }
@@ -8821,26 +9973,26 @@ function renderSearchHistory() {
     return '<div class="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-xl coda-card text-[12.5px] font-medium" style="color: var(--text-sub);">' + '<button type="button" onclick="quickSearch(\'' + escapeHTML(kw).replace(/'/g, '&#39;') + '\')" class="max-w-[155px] truncate">' + escapeHTML(kw) + '</button>' + '<button type="button" onclick="removeSearchHistory(' + idx + ')" aria-label="删除记录" class="w-4 h-4 rounded-full flex items-center justify-center opacity-60 active:opacity-100">×</button>' + '</div>';
   }).join('');
 }
-function searchVkeysNetease(_x32, _x33, _x34) {
+function searchVkeysNetease(_x39, _x40, _x41) {
   return _searchVkeysNetease.apply(this, arguments);
 }
 function _searchVkeysNetease() {
-  _searchVkeysNetease = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee45(query, limit, reasonTag) {
+  _searchVkeysNetease = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee52(query, limit, reasonTag) {
     var res;
-    return _regenerator().w(function (_context45) {
-      while (1) switch (_context45.n) {
+    return _regenerator().w(function (_context53) {
+      while (1) switch (_context53.n) {
         case 0:
-          _context45.n = 1;
+          _context53.n = 1;
           return smartFetchJson(VKEYS_BASE + '/netease?word=' + encodeURIComponent(query) + '&num=' + (limit || 12), 6500);
         case 1:
-          res = _context45.v;
+          res = _context53.v;
           if (!(!res.ok || !res.data || !Array.isArray(res.data.data))) {
-            _context45.n = 2;
+            _context53.n = 2;
             break;
           }
-          return _context45.a(2, []);
+          return _context53.a(2, []);
         case 2:
-          return _context45.a(2, res.data.data.filter(function (item) {
+          return _context53.a(2, res.data.data.filter(function (item) {
             return item && item.id && item.song;
           }).map(function (item) {
             var sec = parseIntervalToSec(item.interval) || 210;
@@ -8868,30 +10020,30 @@ function _searchVkeysNetease() {
             };
           }));
       }
-    }, _callee45);
+    }, _callee52);
   }));
   return _searchVkeysNetease.apply(this, arguments);
 }
-function searchVkeysTencent(_x35, _x36, _x37) {
+function searchVkeysTencent(_x42, _x43, _x44) {
   return _searchVkeysTencent.apply(this, arguments);
 }
 function _searchVkeysTencent() {
-  _searchVkeysTencent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee46(query, limit, reasonTag) {
+  _searchVkeysTencent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee53(query, limit, reasonTag) {
     var res;
-    return _regenerator().w(function (_context46) {
-      while (1) switch (_context46.n) {
+    return _regenerator().w(function (_context54) {
+      while (1) switch (_context54.n) {
         case 0:
-          _context46.n = 1;
+          _context54.n = 1;
           return smartFetchJson(VKEYS_BASE + '/tencent?word=' + encodeURIComponent(query) + '&num=' + (limit || 12), 6500);
         case 1:
-          res = _context46.v;
+          res = _context54.v;
           if (!(!res.ok || !res.data || !Array.isArray(res.data.data))) {
-            _context46.n = 2;
+            _context54.n = 2;
             break;
           }
-          return _context46.a(2, []);
+          return _context54.a(2, []);
         case 2:
-          return _context46.a(2, res.data.data.filter(function (item) {
+          return _context54.a(2, res.data.data.filter(function (item) {
             return item && item.id && item.song;
           }).map(function (item) {
             var sec = parseIntervalToSec(item.interval) || 220;
@@ -8918,20 +10070,20 @@ function _searchVkeysTencent() {
             };
           }));
       }
-    }, _callee46);
+    }, _callee53);
   }));
   return _searchVkeysTencent.apply(this, arguments);
 }
-function searchGdSource(_x38, _x39, _x40, _x41) {
+function searchGdSource(_x45, _x46, _x47, _x48) {
   return _searchGdSource.apply(this, arguments);
 }
 function _searchGdSource() {
-  _searchGdSource = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee47(source, query, limit, reasonTag) {
+  _searchGdSource = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee54(source, query, limit, reasonTag) {
     var list, labelMap;
-    return _regenerator().w(function (_context47) {
-      while (1) switch (_context47.n) {
+    return _regenerator().w(function (_context55) {
+      while (1) switch (_context55.n) {
         case 0:
-          _context47.n = 1;
+          _context55.n = 1;
           return gdApiRequest({
             types: 'search',
             source: source,
@@ -8940,19 +10092,19 @@ function _searchGdSource() {
             pages: '1'
           });
         case 1:
-          list = _context47.v;
+          list = _context55.v;
           if (Array.isArray(list)) {
-            _context47.n = 2;
+            _context55.n = 2;
             break;
           }
-          return _context47.a(2, []);
+          return _context55.a(2, []);
         case 2:
           labelMap = {
             joox: 'JOOX 亚太全球 320K',
             netease: '网易云全曲 320K',
             bilibili: 'B站音乐 / ACG / Live'
           };
-          return _context47.a(2, list.filter(function (item) {
+          return _context55.a(2, list.filter(function (item) {
             return item && item.id && item.name;
           }).map(function (item) {
             var artistStr = Array.isArray(item.artist) ? item.artist.join('/') : item.artist || '未知歌手';
@@ -8989,30 +10141,30 @@ function _searchGdSource() {
             };
           }));
       }
-    }, _callee47);
+    }, _callee54);
   }));
   return _searchGdSource.apply(this, arguments);
 }
-function searchAudiusTracks(_x42, _x43, _x44) {
+function searchAudiusTracks(_x49, _x50, _x51) {
   return _searchAudiusTracks.apply(this, arguments);
 }
 function _searchAudiusTracks() {
-  _searchAudiusTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee48(query, limit, reasonTag) {
+  _searchAudiusTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee55(query, limit, reasonTag) {
     var res;
-    return _regenerator().w(function (_context48) {
-      while (1) switch (_context48.n) {
+    return _regenerator().w(function (_context56) {
+      while (1) switch (_context56.n) {
         case 0:
-          _context48.n = 1;
+          _context56.n = 1;
           return smartFetchJson(AUDIUS_BASE + '/tracks/search?query=' + encodeURIComponent(query) + '&app_name=JoeFree', 6500);
         case 1:
-          res = _context48.v;
+          res = _context56.v;
           if (!(!res.ok || !res.data || !Array.isArray(res.data.data))) {
-            _context48.n = 2;
+            _context56.n = 2;
             break;
           }
-          return _context48.a(2, []);
+          return _context56.a(2, []);
         case 2:
-          return _context48.a(2, res.data.data.filter(function (item) {
+          return _context56.a(2, res.data.data.filter(function (item) {
             return item && item.id && item.title && (!item.duration || item.duration >= 45);
           }).slice(0, limit || 6).map(function (item) {
             var cover = item.artwork && (item.artwork['480x480'] || item.artwork['150x150']) || buildFallbackCoverForProvider('audius', item.title);
@@ -9039,7 +10191,7 @@ function _searchAudiusTracks() {
             };
           }));
       }
-    }, _callee48);
+    }, _callee55);
   }));
   return _searchAudiusTracks.apply(this, arguments);
 }
@@ -9048,14 +10200,14 @@ function _searchAudiusTracks() {
    ========================================================================= */
 var runtimePlugins = new Map();
 function createPluginAxiosBridge() {
-  function request(_x45) {
+  function request(_x52) {
     return _request.apply(this, arguments);
   }
   function _request() {
-    _request = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee22(cfg) {
+    _request = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee24(cfg) {
       var url, finalUrl, qs, method, headers, body, res, _parsed, r, txt, parsed;
-      return _regenerator().w(function (_context22) {
-        while (1) switch (_context22.n) {
+      return _regenerator().w(function (_context24) {
+        while (1) switch (_context24.n) {
           case 0:
             url = typeof cfg === 'string' ? cfg : cfg && cfg.url ? cfg.url : '';
             finalUrl = url;
@@ -9069,10 +10221,10 @@ function createPluginAxiosBridge() {
             headers = cfg && cfg.headers || {};
             body = cfg && cfg.data ? typeof cfg.data === 'string' ? cfg.data : JSON.stringify(cfg.data) : '';
             if (!nativeBridge.isNativeAndroid()) {
-              _context22.n = 2;
+              _context24.n = 2;
               break;
             }
-            _context22.n = 1;
+            _context24.n = 1;
             return nativeBridge.httpRequest({
               url: finalUrl,
               method: method,
@@ -9081,36 +10233,36 @@ function createPluginAxiosBridge() {
               timeoutMs: 9000
             });
           case 1:
-            res = _context22.v;
+            res = _context24.v;
             _parsed = res ? res.body : '';
             try {
               _parsed = JSON.parse(res.body);
             } catch (_) {}
-            return _context22.a(2, {
+            return _context24.a(2, {
               status: res ? res.status : 0,
               data: _parsed,
               headers: {}
             });
           case 2:
-            _context22.n = 3;
+            _context24.n = 3;
             return fetchWithTimeout(finalUrl, 6500);
           case 3:
-            r = _context22.v;
-            _context22.n = 4;
+            r = _context24.v;
+            _context24.n = 4;
             return r.text();
           case 4:
-            txt = _context22.v;
+            txt = _context24.v;
             parsed = txt;
             try {
               parsed = JSON.parse(txt);
             } catch (_) {}
-            return _context22.a(2, {
+            return _context24.a(2, {
               status: r.status,
               data: parsed,
               headers: {}
             });
         }
-      }, _callee22);
+      }, _callee24);
     }));
     return _request.apply(this, arguments);
   }
@@ -9204,44 +10356,44 @@ function compileMusicFreePlugin(pluginMeta, codeStr) {
   } catch (_) {}
   return null;
 }
-function searchCustomPlugins(_x46, _x47) {
+function searchCustomPlugins(_x53, _x54) {
   return _searchCustomPlugins.apply(this, arguments);
 }
 function _searchCustomPlugins() {
-  _searchCustomPlugins = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee50(query, limit) {
+  _searchCustomPlugins = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee57(query, limit) {
     var results, customEnabled;
-    return _regenerator().w(function (_context50) {
-      while (1) switch (_context50.n) {
+    return _regenerator().w(function (_context58) {
+      while (1) switch (_context58.n) {
         case 0:
           results = [];
           customEnabled = state.plugins.filter(function (p) {
             return p.enabled && p.isCustomPlugin && runtimePlugins.has(p.id);
           });
           if (customEnabled.length) {
-            _context50.n = 1;
+            _context58.n = 1;
             break;
           }
-          return _context50.a(2, results);
+          return _context58.a(2, results);
         case 1:
-          _context50.n = 2;
+          _context58.n = 2;
           return Promise.allSettled(customEnabled.map(/*#__PURE__*/function () {
-            var _ref2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee49(p) {
-              var mod, res, arr, _t36;
-              return _regenerator().w(function (_context49) {
-                while (1) switch (_context49.p = _context49.n) {
+            var _ref2 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee56(p) {
+              var mod, res, arr, _t43;
+              return _regenerator().w(function (_context57) {
+                while (1) switch (_context57.p = _context57.n) {
                   case 0:
                     mod = runtimePlugins.get(p.id);
                     if (!(!mod || typeof mod.search !== 'function')) {
-                      _context49.n = 1;
+                      _context57.n = 1;
                       break;
                     }
-                    return _context49.a(2);
+                    return _context57.a(2);
                   case 1:
-                    _context49.p = 1;
-                    _context49.n = 2;
+                    _context57.p = 1;
+                    _context57.n = 2;
                     return mod.search(query, 1, 'music');
                   case 2:
-                    res = _context49.v;
+                    res = _context57.v;
                     arr = res && Array.isArray(res.data) ? res.data : Array.isArray(res) ? res : [];
                     arr.slice(0, limit || 8).forEach(function (item, idx) {
                       if (!item || !item.title) return;
@@ -9268,52 +10420,52 @@ function _searchCustomPlugins() {
                         lyrics: []
                       });
                     });
-                    _context49.n = 4;
+                    _context57.n = 4;
                     break;
                   case 3:
-                    _context49.p = 3;
-                    _t36 = _context49.v;
+                    _context57.p = 3;
+                    _t43 = _context57.v;
                   case 4:
-                    return _context49.a(2);
+                    return _context57.a(2);
                 }
-              }, _callee49, null, [[1, 3]]);
+              }, _callee56, null, [[1, 3]]);
             }));
-            return function (_x68) {
+            return function (_x91) {
               return _ref2.apply(this, arguments);
             };
           }()));
         case 2:
-          return _context50.a(2, results);
+          return _context58.a(2, results);
       }
-    }, _callee50);
+    }, _callee57);
   }));
   return _searchCustomPlugins.apply(this, arguments);
 }
 /* 网易云官方直连全曲库检索（几千万全曲风，自带精准 ID、高清封面与真实时长） */
-function searchNeteaseDirect(_x48, _x49, _x50) {
+function searchNeteaseDirect(_x55, _x56, _x57) {
   return _searchNeteaseDirect.apply(this, arguments);
 }
 function _searchNeteaseDirect() {
-  _searchNeteaseDirect = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee51(query, limit, reasonTag) {
+  _searchNeteaseDirect = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee58(query, limit, reasonTag) {
     var url, res, songs;
-    return _regenerator().w(function (_context51) {
-      while (1) switch (_context51.n) {
+    return _regenerator().w(function (_context59) {
+      while (1) switch (_context59.n) {
         case 0:
           url = 'https://music.163.com/api/cloudsearch/pc?s=' + encodeURIComponent(query) + '&type=1&limit=' + (limit || 22);
-          _context51.n = 1;
+          _context59.n = 1;
           return smartFetchJson(url, 6500, {
             Referer: 'https://music.163.com/'
           });
         case 1:
-          res = _context51.v;
+          res = _context59.v;
           songs = res.ok && res.data && res.data.result && Array.isArray(res.data.result.songs) ? res.data.result.songs : [];
           if (songs.length) {
-            _context51.n = 2;
+            _context59.n = 2;
             break;
           }
-          return _context51.a(2, []);
+          return _context59.a(2, []);
         case 2:
-          return _context51.a(2, songs.filter(function (s) {
+          return _context59.a(2, songs.filter(function (s) {
             return s && s.id && s.name;
           }).map(function (s) {
             var artistStr = Array.isArray(s.ar) ? s.ar.map(function (a) {
@@ -9345,33 +10497,33 @@ function _searchNeteaseDirect() {
             };
           }));
       }
-    }, _callee51);
+    }, _callee58);
   }));
   return _searchNeteaseDirect.apply(this, arguments);
 }
 /* Deezer 全球 9000 万曲库检索（欧美摇滚 / 电音 / 说唱 / 古典 / 爵士 / 影视原声海量覆盖） */
-function searchDeezerGlobal(_x51, _x52, _x53) {
+function searchDeezerGlobal(_x58, _x59, _x60) {
   return _searchDeezerGlobal.apply(this, arguments);
 }
 function _searchDeezerGlobal() {
-  _searchDeezerGlobal = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee52(query, limit, reasonTag) {
+  _searchDeezerGlobal = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee59(query, limit, reasonTag) {
     var url, res, arr;
-    return _regenerator().w(function (_context52) {
-      while (1) switch (_context52.n) {
+    return _regenerator().w(function (_context60) {
+      while (1) switch (_context60.n) {
         case 0:
           url = 'https://api.deezer.com/search?q=' + encodeURIComponent(query) + '&limit=' + (limit || 15);
-          _context52.n = 1;
+          _context60.n = 1;
           return smartFetchJson(url, 6000);
         case 1:
-          res = _context52.v;
+          res = _context60.v;
           arr = res.ok && res.data && Array.isArray(res.data.data) ? res.data.data : [];
           if (arr.length) {
-            _context52.n = 2;
+            _context60.n = 2;
             break;
           }
-          return _context52.a(2, []);
+          return _context60.a(2, []);
         case 2:
-          return _context52.a(2, arr.filter(function (item) {
+          return _context60.a(2, arr.filter(function (item) {
             return item && item.id && item.title;
           }).map(function (item) {
             var artistStr = item.artist && item.artist.name || 'Global Artist';
@@ -9399,34 +10551,34 @@ function _searchDeezerGlobal() {
             };
           }));
       }
-    }, _callee52);
+    }, _callee59);
   }));
   return _searchDeezerGlobal.apply(this, arguments);
 }
-function fetchMultiSourceTracks(_x54, _x55, _x56, _x57) {
+function fetchMultiSourceTracks(_x61, _x62, _x63, _x64) {
   return _fetchMultiSourceTracks.apply(this, arguments);
 }
 function _fetchMultiSourceTracks() {
-  _fetchMultiSourceTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee53(query, limit, reasonTag, region) {
+  _fetchMultiSourceTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee60(query, limit, reasonTag, region) {
     var q, targetLimit, cacheKey, cached, tasks, wantChinese, settled, allItems, mergedMap, ranked;
-    return _regenerator().w(function (_context53) {
-      while (1) switch (_context53.n) {
+    return _regenerator().w(function (_context61) {
+      while (1) switch (_context61.n) {
         case 0:
           q = String(query || '').trim();
           if (q) {
-            _context53.n = 1;
+            _context61.n = 1;
             break;
           }
-          return _context53.a(2, []);
+          return _context61.a(2, []);
         case 1:
           targetLimit = limit || 26;
           cacheKey = (region || 'all') + '|' + q + '|' + targetLimit;
           cached = sourceCache.search.get(cacheKey);
           if (!(cached && Date.now() - cached.ts < 12 * 60 * 1000)) {
-            _context53.n = 2;
+            _context61.n = 2;
             break;
           }
-          return _context53.a(2, cached.tracks.map(function (t) {
+          return _context61.a(2, cached.tracks.map(function (t) {
             return Object.assign({}, t);
           }));
         case 2:
@@ -9461,10 +10613,10 @@ function _fetchMultiSourceTracks() {
           if (!tasks.length) {
             tasks.push(searchVkeysNetease(q, 14, reasonTag));
           }
-          _context53.n = 3;
+          _context61.n = 3;
           return Promise.allSettled(tasks);
         case 3:
-          settled = _context53.v;
+          settled = _context61.v;
           allItems = [];
           settled.forEach(function (s) {
             if (s.status === 'fulfilled' && Array.isArray(s.value)) {
@@ -9517,22 +10669,22 @@ function _fetchMultiSourceTracks() {
             });
             hydrateMissingCovers(ranked);
           }
-          return _context53.a(2, ranked.map(function (t) {
+          return _context61.a(2, ranked.map(function (t) {
             return Object.assign({}, t);
           }));
       }
-    }, _callee53);
+    }, _callee60);
   }));
   return _fetchMultiSourceTracks.apply(this, arguments);
 }
-function loadQuickChart(_x58) {
+function loadQuickChart(_x65) {
   return _loadQuickChart.apply(this, arguments);
 }
 function _loadQuickChart() {
-  _loadQuickChart = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee54(type) {
+  _loadQuickChart = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee61(type) {
     var chartConfig, cfg, tracks, official, extra, seen;
-    return _regenerator().w(function (_context54) {
-      while (1) switch (_context54.n) {
+    return _regenerator().w(function (_context62) {
+      while (1) switch (_context62.n) {
         case 0:
           chartConfig = {
             global: {
@@ -9574,25 +10726,25 @@ function _loadQuickChart() {
           showMiniNotice('正在刷新 ' + cfg.label + '...');
           tracks = [];
           if (!cfg.neteaseId) {
-            _context54.n = 2;
+            _context62.n = 2;
             break;
           }
-          _context54.n = 1;
+          _context62.n = 1;
           return fetchNeteasePlaylistById(cfg.neteaseId, '', 25);
         case 1:
-          official = _context54.v;
+          official = _context62.v;
           if (official && official.tracks && official.tracks.length) {
             tracks = official.tracks;
           }
         case 2:
           if (!(tracks.length < 16)) {
-            _context54.n = 4;
+            _context62.n = 4;
             break;
           }
-          _context54.n = 3;
+          _context62.n = 3;
           return fetchMultiArtistCollection(cfg.queries, 24, cfg.label, cfg.region);
         case 3:
-          extra = _context54.v;
+          extra = _context62.v;
           seen = new Set(tracks.map(function (t) {
             return normalizeMusicText(t.title + '|' + t.artist.split('/')[0]);
           }));
@@ -9612,53 +10764,53 @@ function _loadQuickChart() {
             showMiniNotice('当前网络波动，请稍后再试');
           }
         case 5:
-          return _context54.a(2);
+          return _context62.a(2);
       }
-    }, _callee54);
+    }, _callee61);
   }));
   return _loadQuickChart.apply(this, arguments);
 }
-function handleSearchSubmit(_x59) {
+function handleSearchSubmit(_x66) {
   return _handleSearchSubmit.apply(this, arguments);
 }
 function _handleSearchSubmit() {
-  _handleSearchSubmit = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee55(e) {
+  _handleSearchSubmit = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee62(e) {
     var input, q;
-    return _regenerator().w(function (_context55) {
-      while (1) switch (_context55.n) {
+    return _regenerator().w(function (_context63) {
+      while (1) switch (_context63.n) {
         case 0:
           if (e) e.preventDefault();
           input = document.getElementById('globalSearchInput');
           q = (input ? input.value : '').trim();
           if (q) {
-            _context55.n = 1;
+            _context63.n = 1;
             break;
           }
-          return _context55.a(2);
+          return _context63.a(2);
         case 1:
           quickSearch(q);
         case 2:
-          return _context55.a(2);
+          return _context63.a(2);
       }
-    }, _callee55);
+    }, _callee62);
   }));
   return _handleSearchSubmit.apply(this, arguments);
 }
-function quickSearch(_x60) {
+function quickSearch(_x67) {
   return _quickSearch.apply(this, arguments);
 }
 function _quickSearch() {
-  _quickSearch = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee56(keyword) {
+  _quickSearch = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee63(keyword) {
     var kwClean, input, searchBox, results, kw;
-    return _regenerator().w(function (_context56) {
-      while (1) switch (_context56.n) {
+    return _regenerator().w(function (_context64) {
+      while (1) switch (_context64.n) {
         case 0:
           kwClean = String(keyword || '').trim();
           if (kwClean) {
-            _context56.n = 1;
+            _context64.n = 1;
             break;
           }
-          return _context56.a(2);
+          return _context64.a(2);
         case 1:
           input = document.getElementById('globalSearchInput');
           if (input) input.value = kwClean;
@@ -9668,10 +10820,10 @@ function _quickSearch() {
           if (searchBox) {
             searchBox.innerHTML = '<div class="py-10 text-center text-[12px]" style="color: var(--text-muted);">正在优先检索原唱完整版...</div>';
           }
-          _context56.n = 2;
+          _context64.n = 2;
           return fetchMultiSourceTracks(kwClean, 30, '', 'all');
         case 2:
-          results = _context56.v;
+          results = _context64.v;
           if (!results.length) {
             kw = kwClean.toLowerCase();
             results = [].concat(state.localTracks, DEFAULT_TRACKS).filter(function (t) {
@@ -9681,9 +10833,9 @@ function _quickSearch() {
           state.searchResults = results;
           renderAllLists();
         case 3:
-          return _context56.a(2);
+          return _context64.a(2);
       }
-    }, _callee56);
+    }, _callee63);
   }));
   return _quickSearch.apply(this, arguments);
 }
@@ -9741,31 +10893,31 @@ function refreshNativeOverlayStatus() {
   return _refreshNativeOverlayStatus.apply(this, arguments);
 }
 function _refreshNativeOverlayStatus() {
-  _refreshNativeOverlayStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee57() {
+  _refreshNativeOverlayStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee64() {
     var st, hint, info;
-    return _regenerator().w(function (_context57) {
-      while (1) switch (_context57.n) {
+    return _regenerator().w(function (_context65) {
+      while (1) switch (_context65.n) {
         case 0:
           st = document.getElementById('nativeIslandPermStatus');
           hint = document.getElementById('nativeIslandHintText');
           if (st) {
-            _context57.n = 1;
+            _context65.n = 1;
             break;
           }
-          return _context57.a(2);
+          return _context65.a(2);
         case 1:
           if (nativeBridge.isNativeAndroid()) {
-            _context57.n = 2;
+            _context65.n = 2;
             break;
           }
           st.textContent = '仅安卓端';
           if (hint) hint.textContent = '适配 Android 10+ · 安装 APK 后可授权开启系统全局悬浮岛';
-          return _context57.a(2);
+          return _context65.a(2);
         case 2:
-          _context57.n = 3;
+          _context65.n = 3;
           return nativeBridge.getOverlayStatus();
         case 3:
-          info = _context57.v;
+          info = _context65.v;
           if (!info.granted) {
             st.textContent = '去开启';
             if (hint) hint.textContent = '适配 Android 10+ · 授权「显示在其他应用上层」后即可启用';
@@ -9777,9 +10929,9 @@ function _refreshNativeOverlayStatus() {
             if (hint) hint.textContent = '权限已就绪 · 点击立即显示系统级全局悬浮岛';
           }
         case 4:
-          return _context57.a(2);
+          return _context65.a(2);
       }
-    }, _callee57);
+    }, _callee64);
   }));
   return _refreshNativeOverlayStatus.apply(this, arguments);
 }
@@ -9787,49 +10939,108 @@ function requestNativeOverlayIsland() {
   return _requestNativeOverlayIsland.apply(this, arguments);
 }
 function _requestNativeOverlayIsland() {
-  _requestNativeOverlayIsland = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee58() {
+  _requestNativeOverlayIsland = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee65() {
     var granted;
-    return _regenerator().w(function (_context58) {
-      while (1) switch (_context58.n) {
+    return _regenerator().w(function (_context66) {
+      while (1) switch (_context66.n) {
         case 0:
           if (nativeBridge.isNativeAndroid()) {
-            _context58.n = 1;
+            _context66.n = 1;
             break;
           }
           showMiniNotice('安装安卓 APK 后可开启系统级全局悬浮岛');
-          return _context58.a(2);
+          return _context66.a(2);
         case 1:
-          _context58.n = 2;
+          _context66.n = 2;
           return nativeBridge.checkOverlayPermission();
         case 2:
-          granted = _context58.v;
+          granted = _context66.v;
           if (granted) {
-            _context58.n = 4;
+            _context66.n = 4;
             break;
           }
-          _context58.n = 3;
+          _context66.n = 3;
           return nativeBridge.requestOverlayPermission();
         case 3:
           showMiniNotice('请在系统设置中允许 JoeFree 显示在其他应用上层');
-          return _context58.a(2);
+          return _context66.a(2);
         case 4:
           state.nativeOverlayEnabled = !state.nativeOverlayEnabled;
           try {
             localStorage.setItem('coda_native_overlay_v1', state.nativeOverlayEnabled ? '1' : '0');
           } catch (_) {}
-          _context58.n = 5;
+          _context66.n = 5;
           return nativeBridge.setFloatingIslandEnabled(state.nativeOverlayEnabled);
         case 5:
-          _context58.n = 6;
+          _context66.n = 6;
           return refreshNativeOverlayStatus();
         case 6:
           showMiniNotice(state.nativeOverlayEnabled ? '已开启安卓全局系统悬浮岛' : '已关闭安卓全局系统悬浮岛');
         case 7:
-          return _context58.a(2);
+          return _context66.a(2);
       }
-    }, _callee58);
+    }, _callee65);
   }));
   return _requestNativeOverlayIsland.apply(this, arguments);
+}
+function refreshNotificationStyleUI() {
+  return _refreshNotificationStyleUI.apply(this, arguments);
+}
+function _refreshNotificationStyleUI() {
+  _refreshNotificationStyleUI = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee66() {
+    var el, res, style;
+    return _regenerator().w(function (_context67) {
+      while (1) switch (_context67.n) {
+        case 0:
+          el = document.getElementById('notifStyleSummary');
+          _context67.n = 1;
+          return nativeBridge.getNotificationStyle();
+        case 1:
+          res = _context67.v;
+          style = res && res.style || state.notifStyle || 'auto';
+          state.notifStyle = style;
+          if (el) {
+            _context67.n = 2;
+            break;
+          }
+          return _context67.a(2);
+        case 2:
+          if (style === 'custom_centered') el.textContent = '居中进度卡';else if (style === 'system_media') el.textContent = '系统原生';else el.textContent = res && res.isVivo ? '自动(居中进度卡)' : '自动适配';
+        case 3:
+          return _context67.a(2);
+      }
+    }, _callee66);
+  }));
+  return _refreshNotificationStyleUI.apply(this, arguments);
+}
+function cycleNotificationStyle() {
+  return _cycleNotificationStyle.apply(this, arguments);
+}
+function _cycleNotificationStyle() {
+  _cycleNotificationStyle = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee67() {
+    var order, idx, next, label;
+    return _regenerator().w(function (_context68) {
+      while (1) switch (_context68.n) {
+        case 0:
+          nativeBridge.haptic('tick');
+          order = ['auto', 'custom_centered', 'system_media'];
+          idx = order.indexOf(state.notifStyle || 'auto');
+          next = order[(idx + 1) % order.length];
+          state.notifStyle = next;
+          _context68.n = 1;
+          return nativeBridge.setNotificationStyle(next);
+        case 1:
+          _context68.n = 2;
+          return refreshNotificationStyleUI();
+        case 2:
+          label = next === 'custom_centered' ? '居中进度卡片（按钮居中 + 实时进度条）' : next === 'system_media' ? '系统原生 MediaStyle' : '自动按机型适配';
+          showMiniNotice('通知栏样式已切换为：' + label);
+        case 3:
+          return _context68.a(2);
+      }
+    }, _callee67);
+  }));
+  return _cycleNotificationStyle.apply(this, arguments);
 }
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') {
@@ -9919,8 +11130,204 @@ var activeNeteaseQr = {
   nickname: '',
   token: 0
 };
+var activeKugouQr = {
+  qrcode: '',
+  appid: 3116,
+  clientver: 11440,
+  mid: '',
+  isLite: true,
+  accId: '',
+  token: 0
+};
 var lastRenderedQrPayload = '';
 var lastRenderedQrImageBase64 = '';
+
+/* 纯 UTF-8 零依赖标准 MD5（兼容 Android 10 Chrome 74，用于酷狗概念版 / 酷狗官方接口协议签名） */
+function joefreeMd5(str) {
+  function add32(a, b) {
+    return a + b & 0xFFFFFFFF;
+  }
+  function cmn(q, a, b, x, s, t) {
+    a = add32(add32(a, q), add32(x, t));
+    return add32(a << s | a >>> 32 - s, b);
+  }
+  function ff(a, b, c, d, x, s, t) {
+    return cmn(b & c | ~b & d, a, b, x, s, t);
+  }
+  function gg(a, b, c, d, x, s, t) {
+    return cmn(b & d | c & ~d, a, b, x, s, t);
+  }
+  function hh(a, b, c, d, x, s, t) {
+    return cmn(b ^ c ^ d, a, b, x, s, t);
+  }
+  function ii(a, b, c, d, x, s, t) {
+    return cmn(c ^ (b | ~d), a, b, x, s, t);
+  }
+  function md5cycle(x, k) {
+    var a = x[0],
+      b = x[1],
+      c = x[2],
+      d = x[3];
+    a = ff(a, b, c, d, k[0], 7, -680876936);
+    d = ff(d, a, b, c, k[1], 12, -389564586);
+    c = ff(c, d, a, b, k[2], 17, 606105819);
+    b = ff(b, c, d, a, k[3], 22, -1044525330);
+    a = ff(a, b, c, d, k[4], 7, -176418897);
+    d = ff(d, a, b, c, k[5], 12, 1200080426);
+    c = ff(c, d, a, b, k[6], 17, -1473231341);
+    b = ff(b, c, d, a, k[7], 22, -45705983);
+    a = ff(a, b, c, d, k[8], 7, 1770035416);
+    d = ff(d, a, b, c, k[9], 12, -1958414417);
+    c = ff(c, d, a, b, k[10], 17, -42063);
+    b = ff(b, c, d, a, k[11], 22, -1990404162);
+    a = ff(a, b, c, d, k[12], 7, 1804603682);
+    d = ff(d, a, b, c, k[13], 12, -40341101);
+    c = ff(c, d, a, b, k[14], 17, -1502002290);
+    b = ff(b, c, d, a, k[15], 22, 1236535329);
+    a = gg(a, b, c, d, k[1], 5, -165796510);
+    d = gg(d, a, b, c, k[6], 9, -1069501632);
+    c = gg(c, d, a, b, k[11], 14, 643717713);
+    b = gg(b, c, d, a, k[0], 20, -373897302);
+    a = gg(a, b, c, d, k[5], 5, -701558691);
+    d = gg(d, a, b, c, k[10], 9, 38016083);
+    c = gg(c, d, a, b, k[15], 14, -660478335);
+    b = gg(b, c, d, a, k[4], 20, -405537848);
+    a = gg(a, b, c, d, k[9], 5, 568446438);
+    d = gg(d, a, b, c, k[14], 9, -1019803690);
+    c = gg(c, d, a, b, k[3], 14, -187363961);
+    b = gg(b, c, d, a, k[8], 20, 1163531501);
+    a = gg(a, b, c, d, k[13], 5, -1444681467);
+    d = gg(d, a, b, c, k[2], 9, -51403784);
+    c = gg(c, d, a, b, k[7], 14, 1735328473);
+    b = gg(b, c, d, a, k[12], 20, -1926607734);
+    a = hh(a, b, c, d, k[5], 4, -378558);
+    d = hh(d, a, b, c, k[8], 11, -2022574463);
+    c = hh(c, d, a, b, k[11], 16, 1839030562);
+    b = hh(b, c, d, a, k[14], 23, -35309556);
+    a = hh(a, b, c, d, k[1], 4, -1530992060);
+    d = hh(d, a, b, c, k[4], 11, 1272893353);
+    c = hh(c, d, a, b, k[7], 16, -155497632);
+    b = hh(b, c, d, a, k[10], 23, -1094730640);
+    a = hh(a, b, c, d, k[13], 4, 681279174);
+    d = hh(d, a, b, c, k[0], 11, -358537222);
+    c = hh(c, d, a, b, k[3], 16, -722521979);
+    b = hh(b, c, d, a, k[6], 23, 76029189);
+    a = hh(a, b, c, d, k[9], 4, -640364487);
+    d = hh(d, a, b, c, k[12], 11, -421815835);
+    c = hh(c, d, a, b, k[15], 16, 530742520);
+    b = hh(b, c, d, a, k[2], 23, -995338651);
+    a = ii(a, b, c, d, k[0], 6, -198630844);
+    d = ii(d, a, b, c, k[7], 10, 1126891415);
+    c = ii(c, d, a, b, k[14], 15, -1416354905);
+    b = ii(b, c, d, a, k[5], 21, -57434055);
+    a = ii(a, b, c, d, k[12], 6, 1700485571);
+    d = ii(d, a, b, c, k[3], 10, -1894986606);
+    c = ii(c, d, a, b, k[10], 15, -1051523);
+    b = ii(b, c, d, a, k[1], 21, -2054922799);
+    a = ii(a, b, c, d, k[8], 6, 1873313359);
+    d = ii(d, a, b, c, k[15], 10, -30611744);
+    c = ii(c, d, a, b, k[6], 15, -1560198380);
+    b = ii(b, c, d, a, k[13], 21, 1309151649);
+    a = ii(a, b, c, d, k[4], 6, -145523070);
+    d = ii(d, a, b, c, k[11], 10, -1120210379);
+    c = ii(c, d, a, b, k[2], 15, 718787259);
+    b = ii(b, c, d, a, k[9], 21, -343485551);
+    x[0] = add32(a, x[0]);
+    x[1] = add32(b, x[1]);
+    x[2] = add32(c, x[2]);
+    x[3] = add32(d, x[3]);
+  }
+  var s = String(str || '');
+  var bytes = [];
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < s.length) {
+      var next = s.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        code = (code - 0xd800 << 10) + (next - 0xdc00) + 0x10000;
+        i++;
+      }
+    }
+    if (code <= 0x7f) {
+      bytes.push(code);
+    } else if (code <= 0x7ff) {
+      bytes.push(0xc0 | code >> 6, 0x80 | code & 0x3f);
+    } else if (code <= 0xffff) {
+      bytes.push(0xe0 | code >> 12, 0x80 | code >> 6 & 0x3f, 0x80 | code & 0x3f);
+    } else {
+      bytes.push(0xf0 | code >> 18, 0x80 | code >> 12 & 0x3f, 0x80 | code >> 6 & 0x3f, 0x80 | code & 0x3f);
+    }
+  }
+  var n = bytes.length;
+  var st = [1732584193, -271733879, -1732584194, 271733878];
+  var idx;
+  for (idx = 64; idx <= n; idx += 64) {
+    var blk = [];
+    for (var j = 0; j < 64; j += 4) {
+      blk[j >> 2] = bytes[idx - 64 + j] | bytes[idx - 64 + j + 1] << 8 | bytes[idx - 64 + j + 2] << 16 | bytes[idx - 64 + j + 3] << 24;
+    }
+    md5cycle(st, blk);
+  }
+  var tail = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  var rem = n - (idx - 64);
+  for (var _j = 0; _j < rem; _j++) tail[_j >> 2] |= bytes[idx - 64 + _j] << (_j % 4 << 3);
+  tail[rem >> 2] |= 0x80 << (rem % 4 << 3);
+  if (rem > 55) {
+    md5cycle(st, tail);
+    for (var _j2 = 0; _j2 < 16; _j2++) tail[_j2] = 0;
+  }
+  tail[14] = n * 8 & 0xFFFFFFFF;
+  tail[15] = Math.floor(n * 8 / 4294967296);
+  md5cycle(st, tail);
+  var hex = '0123456789abcdef';
+  var out = '';
+  for (var w = 0; w < 4; w++) {
+    for (var _j3 = 0; _j3 < 4; _j3++) {
+      out += hex.charAt(st[w] >> _j3 * 8 + 4 & 0xF) + hex.charAt(st[w] >> _j3 * 8 & 0xF);
+    }
+  }
+  return out;
+}
+function kugouSignWeb(paramsObj, bodyStr) {
+  var salt = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
+  var joined = Object.keys(paramsObj).sort().map(function (k) {
+    return k + '=' + paramsObj[k];
+  }).join('');
+  return joefreeMd5(salt + joined + (bodyStr || '') + salt);
+}
+function kugouSignAndroid(paramsObj, bodyStr, isLite) {
+  var salt = isLite ? 'LnT6xpN3khm36zse0QzvmgTZ3waWdRSA' : 'OIlwieks28dk2k092lksi2UIkp';
+  var joined = Object.keys(paramsObj).sort().map(function (k) {
+    return k + '=' + paramsObj[k];
+  }).join('');
+  return joefreeMd5(salt + joined + (bodyStr || '') + salt);
+}
+function kugouBuildQuery(paramsObj) {
+  return Object.keys(paramsObj).map(function (k) {
+    return encodeURIComponent(k) + '=' + encodeURIComponent(String(paramsObj[k]));
+  }).join('&');
+}
+function parseKugouLocalAuth(rawToken) {
+  if (!rawToken) return null;
+  try {
+    var parsed = JSON.parse(rawToken);
+    if (parsed && parsed.token && parsed.userid) return parsed;
+  } catch (_) {}
+  var tM = String(rawToken).match(/token=([^;\s]+)/i);
+  var uM = String(rawToken).match(/userid=(\d+)/i);
+  if (tM && uM) {
+    return {
+      token: tM[1],
+      userid: Number(uM[1]),
+      appid: 3116,
+      clientver: 11440,
+      isLite: true,
+      mid: String(Date.now()),
+      dfid: '-'
+    };
+  }
+  return null;
+}
 function renderInlineQrSvg(text, accentColor) {
   var svg = document.getElementById('accountQrSvg');
   var img = document.getElementById('accountQrImg');
@@ -9998,6 +11405,15 @@ function stopQrCountdown() {
     nickname: '',
     token: 0
   };
+  activeKugouQr = {
+    qrcode: '',
+    appid: 3116,
+    clientver: 11440,
+    mid: '',
+    isLite: true,
+    accId: '',
+    token: 0
+  };
 }
 function startQrCountdown() {
   if (qrCountdownInterval) clearInterval(qrCountdownInterval);
@@ -10013,31 +11429,31 @@ function startQrCountdown() {
     if (cdEl) cdEl.textContent = qrRemainSec + 's';
   }, 1000);
 }
-function pollNeteaseQrStatus(_x61, _x62) {
+function pollNeteaseQrStatus(_x68, _x69) {
   return _pollNeteaseQrStatus.apply(this, arguments);
 }
 function _pollNeteaseQrStatus() {
-  _pollNeteaseQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee59(unikey, myToken) {
-    var acc, cookieHeader, res, m, hasMusicU, data, cookieStr, finalNick, who, _t37;
-    return _regenerator().w(function (_context59) {
-      while (1) switch (_context59.p = _context59.n) {
+  _pollNeteaseQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee68(unikey, myToken) {
+    var acc, cookieHeader, res, m, hasMusicU, data, cookieStr, finalNick, who, _t44;
+    return _regenerator().w(function (_context69) {
+      while (1) switch (_context69.p = _context69.n) {
         case 0:
           if (!(myToken !== qrSessionToken)) {
-            _context59.n = 1;
+            _context69.n = 1;
             break;
           }
-          return _context59.a(2);
+          return _context69.a(2);
         case 1:
           acc = state.pendingAccountPlatform;
           if (!(!acc || acc.id !== 'netease')) {
-            _context59.n = 2;
+            _context69.n = 2;
             break;
           }
-          return _context59.a(2);
+          return _context69.a(2);
         case 2:
-          _context59.p = 2;
+          _context69.p = 2;
           cookieHeader = 'os=pc; appver=2.9.7' + (activeNeteaseQr.cookie ? '; ' + activeNeteaseQr.cookie : '');
-          _context59.n = 3;
+          _context69.n = 3;
           return nativeBridge.httpRequest({
             url: 'https://music.163.com/api/login/qrcode/client/login?type=3&key=' + encodeURIComponent(unikey) + '&timestamp=' + Date.now(),
             method: 'POST',
@@ -10048,12 +11464,12 @@ function _pollNeteaseQrStatus() {
             }
           });
         case 3:
-          res = _context59.v;
+          res = _context69.v;
           if (!(myToken !== qrSessionToken)) {
-            _context59.n = 4;
+            _context69.n = 4;
             break;
           }
-          return _context59.a(2);
+          return _context69.a(2);
         case 4:
           if (res && res.cookies && res.cookies.includes('NMTID=')) {
             m = res.cookies.match(/NMTID=[^;]+/);
@@ -10068,49 +11484,49 @@ function _pollNeteaseQrStatus() {
             } catch (_) {}
           }
           if (!(hasMusicU || data && data.code === 803)) {
-            _context59.n = 5;
+            _context69.n = 5;
             break;
           }
           cookieStr = res && res.cookies && res.cookies.trim() || 'NETEASE_QR_' + unikey;
           finalNick = data && data.nickname || activeNeteaseQr.nickname || '网易云音乐用户';
           setQrStatusUI('网易云授权成功（' + finalNick + '）！', 'ok');
           confirmConnectAccount('qr', cookieStr, finalNick);
-          return _context59.a(2);
+          return _context69.a(2);
         case 5:
           if (!data) {
-            _context59.n = 8;
+            _context69.n = 8;
             break;
           }
           if (!(data.code === 801)) {
-            _context59.n = 6;
+            _context69.n = 6;
             break;
           }
           setQrStatusUI('等待网易云音乐 App 扫描二维码', 'info');
-          _context59.n = 8;
+          _context69.n = 8;
           break;
         case 6:
           if (!(data.code === 802)) {
-            _context59.n = 7;
+            _context69.n = 7;
             break;
           }
           if (data.nickname) activeNeteaseQr.nickname = data.nickname;
           who = activeNeteaseQr.nickname ? '（' + activeNeteaseQr.nickname + '）' : '';
           setQrStatusUI('已扫码' + who + '，等待确认（确认后自动登录）', 'warn');
-          _context59.n = 8;
+          _context69.n = 8;
           break;
         case 7:
           if (!(data.code === 800)) {
-            _context59.n = 8;
+            _context69.n = 8;
             break;
           }
           setQrStatusUI('二维码已过期，点击刷新重新获取', 'err');
-          return _context59.a(2);
+          return _context69.a(2);
         case 8:
-          _context59.n = 10;
+          _context69.n = 10;
           break;
         case 9:
-          _context59.p = 9;
-          _t37 = _context59.v;
+          _context69.p = 9;
+          _t44 = _context69.v;
         case 10:
           if (myToken === qrSessionToken) {
             qrPollTimer = setTimeout(function () {
@@ -10118,52 +11534,190 @@ function _pollNeteaseQrStatus() {
             }, 1800);
           }
         case 11:
-          return _context59.a(2);
+          return _context69.a(2);
       }
-    }, _callee59, null, [[2, 9]]);
+    }, _callee68, null, [[2, 9]]);
   }));
   return _pollNeteaseQrStatus.apply(this, arguments);
-} // 用户切到本机网易云 App 点完确认再切回 JoeFree 时，立刻主动触发一次状态校验（绝不卡死）
+} // 用户切到本机网易云 / 酷狗概念版 App 点完确认再切回 JoeFree 时，立刻主动触发一次状态校验（绝不卡死）
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'visible' && activeNeteaseQr.unikey && activeNeteaseQr.token === qrSessionToken) {
-    if (qrPollTimer) {
-      clearTimeout(qrPollTimer);
-      qrPollTimer = null;
+  if (document.visibilityState === 'visible') {
+    if (activeNeteaseQr.unikey && activeNeteaseQr.token === qrSessionToken) {
+      if (qrPollTimer) {
+        clearTimeout(qrPollTimer);
+        qrPollTimer = null;
+      }
+      pollNeteaseQrStatus(activeNeteaseQr.unikey, activeNeteaseQr.token);
+    } else if (activeKugouQr.qrcode && activeKugouQr.token === qrSessionToken) {
+      if (qrPollTimer) {
+        clearTimeout(qrPollTimer);
+        qrPollTimer = null;
+      }
+      pollKugouQrStatus(activeKugouQr.token);
     }
-    pollNeteaseQrStatus(activeNeteaseQr.unikey, activeNeteaseQr.token);
   }
 });
+function pollKugouQrStatus(_x70) {
+  return _pollKugouQrStatus.apply(this, arguments);
+}
+function _pollKugouQrStatus() {
+  _pollKugouQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee69(myToken) {
+    var acc, pParams, res, json, d, st, nick, authPayload, _t45;
+    return _regenerator().w(function (_context70) {
+      while (1) switch (_context70.p = _context70.n) {
+        case 0:
+          if (!(myToken !== qrSessionToken)) {
+            _context70.n = 1;
+            break;
+          }
+          return _context70.a(2);
+        case 1:
+          acc = state.pendingAccountPlatform;
+          if (!(!acc || acc.id !== 'kugou_concept' && acc.id !== 'kugou')) {
+            _context70.n = 2;
+            break;
+          }
+          return _context70.a(2);
+        case 2:
+          if (activeKugouQr.qrcode) {
+            _context70.n = 3;
+            break;
+          }
+          return _context70.a(2);
+        case 3:
+          _context70.p = 3;
+          pParams = {
+            plat: 4,
+            appid: activeKugouQr.appid,
+            srcappid: 2919,
+            qrcode: activeKugouQr.qrcode,
+            clientver: activeKugouQr.clientver,
+            clienttime: Date.now(),
+            mid: activeKugouQr.mid,
+            uuid: activeKugouQr.mid,
+            dfid: '-'
+          };
+          pParams.signature = kugouSignWeb(pParams, '');
+          _context70.n = 4;
+          return nativeBridge.httpRequest({
+            url: 'https://login-user.kugou.com/v2/get_userinfo_qrcode?' + kugouBuildQuery(pParams),
+            method: 'GET',
+            timeoutMs: 8000,
+            headers: {
+              Referer: 'https://h5.kugou.com/'
+            }
+          });
+        case 4:
+          res = _context70.v;
+          if (!(myToken !== qrSessionToken)) {
+            _context70.n = 5;
+            break;
+          }
+          return _context70.a(2);
+        case 5:
+          if (!(res && res.ok && res.body)) {
+            _context70.n = 9;
+            break;
+          }
+          json = JSON.parse(res.body);
+          d = json && json.data ? json.data : null;
+          if (!d) {
+            _context70.n = 9;
+            break;
+          }
+          st = Number(d.status);
+          if (!(st === 1)) {
+            _context70.n = 6;
+            break;
+          }
+          setQrStatusUI('等待' + acc.name + ' App 扫描二维码', 'info');
+          _context70.n = 9;
+          break;
+        case 6:
+          if (!(st === 2)) {
+            _context70.n = 7;
+            break;
+          }
+          setQrStatusUI('已扫码，请在' + acc.name + '中点击确认登录', 'warn');
+          _context70.n = 9;
+          break;
+        case 7:
+          if (!(st === 4 && d.token && d.userid)) {
+            _context70.n = 8;
+            break;
+          }
+          nick = d.nickname || acc.name + '用户';
+          authPayload = JSON.stringify({
+            token: d.token,
+            userid: Number(d.userid),
+            nickname: nick,
+            pic: d.pic || '',
+            appid: activeKugouQr.appid,
+            clientver: activeKugouQr.clientver,
+            isLite: activeKugouQr.isLite,
+            mid: activeKugouQr.mid,
+            dfid: '-'
+          });
+          setQrStatusUI(acc.name + '官方授权成功（' + nick + '）！', 'ok');
+          confirmConnectAccount('qr', authPayload, nick);
+          return _context70.a(2);
+        case 8:
+          if (!(st === 0)) {
+            _context70.n = 9;
+            break;
+          }
+          setQrStatusUI('二维码已过期，点击刷新重新获取', 'err');
+          return _context70.a(2);
+        case 9:
+          _context70.n = 11;
+          break;
+        case 10:
+          _context70.p = 10;
+          _t45 = _context70.v;
+        case 11:
+          if (myToken === qrSessionToken) {
+            qrPollTimer = setTimeout(function () {
+              return pollKugouQrStatus(myToken);
+            }, 2000);
+          }
+        case 12:
+          return _context70.a(2);
+      }
+    }, _callee69, null, [[3, 10]]);
+  }));
+  return _pollKugouQrStatus.apply(this, arguments);
+}
 function refreshAccountQr() {
   return _refreshAccountQr.apply(this, arguments);
 }
 function _refreshAccountQr() {
-  _refreshAccountQr = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee61() {
-    var acc, myToken, authInfo, guideEl, confirmBtn, res, data, nmtMatch, officialQrUrl, pollQqQrStatus, _pollQqQrStatus, _res, qrsigMatch, qrsig, hash, i, ptqrtoken, _t39, _t40;
-    return _regenerator().w(function (_context61) {
-      while (1) switch (_context61.p = _context61.n) {
+  _refreshAccountQr = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee71() {
+    var acc, myToken, authInfo, guideEl, confirmBtn, res, data, nmtMatch, officialQrUrl, pollQqQrStatus, _pollQqQrStatus, _res, qrsigMatch, qrsig, hash, i, ptqrtoken, isLite, kgAppid, kgVer, midStr, qrParams, _res2, json, d, rawB64, _t47, _t48, _t49;
+    return _regenerator().w(function (_context72) {
+      while (1) switch (_context72.p = _context72.n) {
         case 0:
           _pollQqQrStatus = function _pollQqQrStatus3() {
-            _pollQqQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee60(qrsig, ptqrtoken, myToken) {
-              var acc, pollUrl, _res2, m, code, jumpUrl, nick, finalCookie, jRes, _t38;
-              return _regenerator().w(function (_context60) {
-                while (1) switch (_context60.p = _context60.n) {
+            _pollQqQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee70(qrsig, ptqrtoken, myToken) {
+              var acc, pollUrl, _res3, m, code, jumpUrl, nick, finalCookie, jRes, _t46;
+              return _regenerator().w(function (_context71) {
+                while (1) switch (_context71.p = _context71.n) {
                   case 0:
                     if (!(myToken !== qrSessionToken)) {
-                      _context60.n = 1;
+                      _context71.n = 1;
                       break;
                     }
-                    return _context60.a(2);
+                    return _context71.a(2);
                   case 1:
                     acc = state.pendingAccountPlatform;
                     if (!(!acc || acc.id !== 'qqmusic')) {
-                      _context60.n = 2;
+                      _context71.n = 2;
                       break;
                     }
-                    return _context60.a(2);
+                    return _context71.a(2);
                   case 2:
-                    _context60.p = 2;
+                    _context71.p = 2;
                     pollUrl = 'https://ssl.ptlogin2.qq.com/ptqrlogin?u1=https%3A%2F%2Fgraph.qq.com%2Foauth2.0%2Flogin_jump' + '&ptqrtoken=' + encodeURIComponent(String(ptqrtoken)) + '&ptredirect=0&h=1&t=1&g=1&from_ui=1&ptlang=2052&action=0-0-' + Date.now() + '&js_ver=23111510&js_type=1&login_sig=&pt_uistyle=40&aid=716027609&daid=383&pt_3rd_aid=100497308';
-                    _context60.n = 3;
+                    _context71.n = 3;
                     return nativeBridge.httpRequest({
                       url: pollUrl,
                       method: 'GET',
@@ -10174,58 +11728,58 @@ function _refreshAccountQr() {
                       }
                     });
                   case 3:
-                    _res2 = _context60.v;
+                    _res3 = _context71.v;
                     if (!(myToken !== qrSessionToken)) {
-                      _context60.n = 4;
+                      _context71.n = 4;
                       break;
                     }
-                    return _context60.a(2);
+                    return _context71.a(2);
                   case 4:
-                    if (!(_res2 && _res2.ok && _res2.body)) {
-                      _context60.n = 10;
+                    if (!(_res3 && _res3.ok && _res3.body)) {
+                      _context71.n = 10;
                       break;
                     }
-                    m = _res2.body.match(/ptuiCB\('([^']*)','([^']*)','([^']*)','([^']*)','([^']*)','([^']*)'\)/);
+                    m = _res3.body.match(/ptuiCB\('([^']*)','([^']*)','([^']*)','([^']*)','([^']*)','([^']*)'\)/);
                     if (!m) {
-                      _context60.n = 10;
+                      _context71.n = 10;
                       break;
                     }
                     code = m[1];
                     jumpUrl = m[3];
                     nick = m[6] || 'QQ音乐用户';
                     if (!(code === '66')) {
-                      _context60.n = 5;
+                      _context71.n = 5;
                       break;
                     }
                     setQrStatusUI('等待手机 QQ / QQ音乐 扫描二维码', 'info');
-                    _context60.n = 10;
+                    _context71.n = 10;
                     break;
                   case 5:
                     if (!(code === '67')) {
-                      _context60.n = 6;
+                      _context71.n = 6;
                       break;
                     }
                     setQrStatusUI('已扫码，请在手机端确认登录', 'warn');
-                    _context60.n = 10;
+                    _context71.n = 10;
                     break;
                   case 6:
                     if (!(code === '65')) {
-                      _context60.n = 7;
+                      _context71.n = 7;
                       break;
                     }
                     setQrStatusUI('二维码已过期，点击刷新重新获取', 'err');
-                    return _context60.a(2);
+                    return _context71.a(2);
                   case 7:
                     if (!(code === '0')) {
-                      _context60.n = 10;
+                      _context71.n = 10;
                       break;
                     }
-                    finalCookie = _res2.cookies || '';
+                    finalCookie = _res3.cookies || '';
                     if (!(jumpUrl && jumpUrl.startsWith('http'))) {
-                      _context60.n = 9;
+                      _context71.n = 9;
                       break;
                     }
-                    _context60.n = 8;
+                    _context71.n = 8;
                     return nativeBridge.httpRequest({
                       url: jumpUrl,
                       method: 'GET',
@@ -10235,18 +11789,18 @@ function _refreshAccountQr() {
                       }
                     });
                   case 8:
-                    jRes = _context60.v;
+                    jRes = _context71.v;
                     if (jRes && jRes.cookies) finalCookie = (finalCookie ? finalCookie + '; ' : '') + jRes.cookies;
                   case 9:
                     setQrStatusUI('QQ 音乐官方授权成功（' + nick + '）！', 'ok');
                     confirmConnectAccount('qr', finalCookie || 'QQ_QR_' + Date.now(), nick);
-                    return _context60.a(2);
+                    return _context71.a(2);
                   case 10:
-                    _context60.n = 12;
+                    _context71.n = 12;
                     break;
                   case 11:
-                    _context60.p = 11;
-                    _t38 = _context60.v;
+                    _context71.p = 11;
+                    _t46 = _context71.v;
                   case 12:
                     if (myToken === qrSessionToken) {
                       qrPollTimer = setTimeout(function () {
@@ -10254,21 +11808,21 @@ function _refreshAccountQr() {
                       }, 2000);
                     }
                   case 13:
-                    return _context60.a(2);
+                    return _context71.a(2);
                 }
-              }, _callee60, null, [[2, 11]]);
+              }, _callee70, null, [[2, 11]]);
             }));
             return _pollQqQrStatus.apply(this, arguments);
           };
-          pollQqQrStatus = function _pollQqQrStatus2(_x69, _x70, _x71) {
+          pollQqQrStatus = function _pollQqQrStatus2(_x92, _x93, _x94) {
             return _pollQqQrStatus.apply(this, arguments);
           };
           acc = state.pendingAccountPlatform;
           if (acc) {
-            _context61.n = 1;
+            _context72.n = 1;
             break;
           }
-          return _context61.a(2);
+          return _context72.a(2);
         case 1:
           stopQrCountdown();
           myToken = qrSessionToken;
@@ -10280,13 +11834,13 @@ function _refreshAccountQr() {
           guideEl = document.getElementById('qrAppGuideText');
           confirmBtn = document.getElementById('qrConfirmBtn'); // 1. 网易云音乐：升级 type=3 + NMTID 会话 Cookie 签发真实登录二维码 + 1.8秒实时轮询
           if (!(acc.id === 'netease' && nativeBridge.isNativeAndroid())) {
-            _context61.n = 7;
+            _context72.n = 7;
             break;
           }
           setQrStatusUI('正在向网易云官方请求登录二维码...', 'info');
           renderInlineQrSvg(authInfo.url, acc.color);
-          _context61.p = 2;
-          _context61.n = 3;
+          _context72.p = 2;
+          _context72.n = 3;
           return nativeBridge.httpRequest({
             url: 'https://music.163.com/api/login/qrcode/unikey?type=3&timestamp=' + Date.now(),
             method: 'POST',
@@ -10297,20 +11851,20 @@ function _refreshAccountQr() {
             }
           });
         case 3:
-          res = _context61.v;
+          res = _context72.v;
           if (!(myToken !== qrSessionToken)) {
-            _context61.n = 4;
+            _context72.n = 4;
             break;
           }
-          return _context61.a(2);
+          return _context72.a(2);
         case 4:
           if (!(res && res.ok && res.body)) {
-            _context61.n = 5;
+            _context72.n = 5;
             break;
           }
           data = JSON.parse(res.body);
           if (!(data && data.code === 200 && data.unikey)) {
-            _context61.n = 5;
+            _context72.n = 5;
             break;
           }
           nmtMatch = (res.cookies || '').match(/NMTID=[^;]+/);
@@ -10328,21 +11882,21 @@ function _refreshAccountQr() {
           qrPollTimer = setTimeout(function () {
             return pollNeteaseQrStatus(data.unikey, myToken);
           }, 1800);
-          return _context61.a(2);
+          return _context72.a(2);
         case 5:
-          _context61.n = 7;
+          _context72.n = 7;
           break;
         case 6:
-          _context61.p = 6;
-          _t39 = _context61.v;
+          _context72.p = 6;
+          _t47 = _context72.v;
         case 7:
           if (!(acc.id === 'qqmusic' && nativeBridge.isNativeAndroid())) {
-            _context61.n = 14;
+            _context72.n = 14;
             break;
           }
           setQrStatusUI('正在获取 QQ 音乐官方二维码...', 'info');
-          _context61.p = 8;
-          _context61.n = 9;
+          _context72.p = 8;
+          _context72.n = 9;
           return nativeBridge.httpRequest({
             url: 'https://ssl.ptlogin2.qq.com/ptqrshow?appid=716027609&e=2&l=M&s=3&d=72&v=4&t=' + Math.random() + '&daid=383&pt_3rd_aid=100497308',
             method: 'GET',
@@ -10353,22 +11907,22 @@ function _refreshAccountQr() {
             }
           });
         case 9:
-          _res = _context61.v;
+          _res = _context72.v;
           if (!(myToken !== qrSessionToken)) {
-            _context61.n = 10;
+            _context72.n = 10;
             break;
           }
-          return _context61.a(2);
+          return _context72.a(2);
         case 10:
           if (!(_res && _res.ok && _res.base64)) {
-            _context61.n = 12;
+            _context72.n = 12;
             break;
           }
           showOfficialQrImage('data:image/png;base64,' + _res.base64, _res.base64);
           qrsigMatch = (_res.cookies || '').match(/qrsig=([^;]+)/);
           qrsig = qrsigMatch ? qrsigMatch[1] : '';
           if (!qrsig) {
-            _context61.n = 11;
+            _context72.n = 11;
             break;
           }
           hash = 0;
@@ -10380,20 +11934,95 @@ function _refreshAccountQr() {
           qrPollTimer = setTimeout(function () {
             return pollQqQrStatus(qrsig, ptqrtoken, myToken);
           }, 2000);
-          return _context61.a(2);
+          return _context72.a(2);
         case 11:
           setQrStatusUI('QQ 音乐官方二维码已就绪', 'ok');
           if (guideEl) guideEl.textContent = '点下方按钮保存二维码并直接拉起本机「QQ音乐」App，或在下方选择网页登录提取凭证';
           if (confirmBtn) confirmBtn.textContent = '保存二维码并直接打开 QQ 音乐 App';
-          return _context61.a(2);
+          return _context72.a(2);
         case 12:
-          _context61.n = 14;
+          _context72.n = 14;
           break;
         case 13:
-          _context61.p = 13;
-          _t40 = _context61.v;
+          _context72.p = 13;
+          _t48 = _context72.v;
         case 14:
-          // 3. 酷狗概念版 / 酷狗 / 汽水 / Spotify：标准 ISO 二维码 + 一键拉起手机已安装官方 App
+          if (!((acc.id === 'kugou_concept' || acc.id === 'kugou') && nativeBridge.isNativeAndroid())) {
+            _context72.n = 20;
+            break;
+          }
+          isLite = acc.id === 'kugou_concept';
+          kgAppid = isLite ? 3116 : 1005;
+          kgVer = isLite ? 11440 : 20489;
+          midStr = String(Date.now());
+          setQrStatusUI('正在向酷狗官方申请真登录二维码...', 'info');
+          _context72.p = 15;
+          qrParams = {
+            appid: 1001,
+            type: 1,
+            plat: 4,
+            qrcode_txt: 'https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=' + kgAppid + '&',
+            srcappid: 2919,
+            clientver: kgVer,
+            clienttime: Date.now(),
+            mid: midStr,
+            uuid: midStr,
+            dfid: '-'
+          };
+          qrParams.signature = kugouSignWeb(qrParams, '');
+          _context72.n = 16;
+          return nativeBridge.httpRequest({
+            url: 'https://login-user.kugou.com/v2/qrcode?' + kugouBuildQuery(qrParams),
+            method: 'GET',
+            timeoutMs: 8500,
+            headers: {
+              Referer: 'https://h5.kugou.com/'
+            }
+          });
+        case 16:
+          _res2 = _context72.v;
+          if (!(myToken !== qrSessionToken)) {
+            _context72.n = 17;
+            break;
+          }
+          return _context72.a(2);
+        case 17:
+          if (!(_res2 && _res2.ok && _res2.body)) {
+            _context72.n = 18;
+            break;
+          }
+          json = JSON.parse(_res2.body);
+          d = json && json.data ? json.data : null;
+          if (!(d && d.qrcode && d.qrcode_img)) {
+            _context72.n = 18;
+            break;
+          }
+          activeKugouQr = {
+            qrcode: d.qrcode,
+            appid: kgAppid,
+            clientver: kgVer,
+            mid: midStr,
+            isLite: isLite,
+            accId: acc.id,
+            token: myToken
+          };
+          rawB64 = String(d.qrcode_img).replace(/^data:image\/[^;]+;base64,/, '');
+          showOfficialQrImage(d.qrcode_img, rawB64);
+          setQrStatusUI(acc.name + '官方真二维码就绪 · 请扫码授权', 'ok');
+          if (guideEl) guideEl.textContent = '点下方按钮存图并打开本机「' + acc.name + '」，在 App 内扫相册第一张二维码确认后自动同步全部歌单';
+          if (confirmBtn) confirmBtn.textContent = '保存二维码并打开「' + acc.name + '」App';
+          qrPollTimer = setTimeout(function () {
+            return pollKugouQrStatus(myToken);
+          }, 2000);
+          return _context72.a(2);
+        case 18:
+          _context72.n = 20;
+          break;
+        case 19:
+          _context72.p = 19;
+          _t49 = _context72.v;
+        case 20:
+          // 3. 汽水 / Spotify 等其他平台：标准 ISO 二维码 + 一键拉起手机已安装官方 App
           renderInlineQrSvg(authInfo.url, acc.color);
           setQrStatusUI('标准官方二维码已就绪', 'info');
           if (guideEl) {
@@ -10402,10 +12031,10 @@ function _refreshAccountQr() {
           if (confirmBtn) {
             confirmBtn.textContent = '直接打开本机「' + acc.name + '」App';
           }
-        case 15:
-          return _context61.a(2);
+        case 21:
+          return _context72.a(2);
       }
-    }, _callee61, null, [[8, 13], [2, 6]]);
+    }, _callee71, null, [[15, 19], [8, 13], [2, 6]]);
   }));
   return _refreshAccountQr.apply(this, arguments);
 }
@@ -10444,31 +12073,31 @@ function launchNativeAppQrAuth() {
   return _launchNativeAppQrAuth.apply(this, arguments);
 }
 function _launchNativeAppQrAuth() {
-  _launchNativeAppQrAuth = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee62() {
+  _launchNativeAppQrAuth = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee72() {
     var acc, authInfo, base64Png, res;
-    return _regenerator().w(function (_context62) {
-      while (1) switch (_context62.n) {
+    return _regenerator().w(function (_context73) {
+      while (1) switch (_context73.n) {
         case 0:
           acc = state.pendingAccountPlatform;
           if (acc) {
-            _context62.n = 1;
+            _context73.n = 1;
             break;
           }
-          return _context62.a(2);
+          return _context73.a(2);
         case 1:
           authInfo = PLATFORM_AUTH_URLS[acc.id] || {
             url: 'https://music.163.com/',
             domain: 'https://music.163.com'
           };
           if (nativeBridge.isNativeAndroid()) {
-            _context62.n = 2;
+            _context73.n = 2;
             break;
           }
           showMiniNotice('请在安卓手机 App 内直接拉起本机音乐软件');
-          return _context62.a(2);
+          return _context73.a(2);
         case 2:
           base64Png = buildCurrentQrPngBase64();
-          _context62.n = 3;
+          _context73.n = 3;
           return nativeBridge.saveQrAndLaunchApp({
             packageName: authInfo.pkg || '',
             fallbackPackage: authInfo.fallbackPkg || '',
@@ -10476,7 +12105,7 @@ function _launchNativeAppQrAuth() {
             deepLink: authInfo.deepLink || ''
           });
         case 3:
-          res = _context62.v;
+          res = _context73.v;
           if (res && res.launched) {
             showMiniNotice(res.savedToGallery ? '已存二维码到相册并打开「' + acc.name + '」，扫相册首图确认后切回即可' : '已打开本机「' + acc.name + '」App');
           } else {
@@ -10484,9 +12113,9 @@ function _launchNativeAppQrAuth() {
             launchOfficialWebAuth();
           }
         case 4:
-          return _context62.a(2);
+          return _context73.a(2);
       }
-    }, _callee62);
+    }, _callee72);
   }));
   return _launchNativeAppQrAuth.apply(this, arguments);
 }
@@ -10494,53 +12123,53 @@ function launchOfficialWebAuth() {
   return _launchOfficialWebAuth.apply(this, arguments);
 }
 function _launchOfficialWebAuth() {
-  _launchOfficialWebAuth = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee63() {
+  _launchOfficialWebAuth = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee73() {
     var acc, authInfo, res, cookieStr;
-    return _regenerator().w(function (_context63) {
-      while (1) switch (_context63.n) {
+    return _regenerator().w(function (_context74) {
+      while (1) switch (_context74.n) {
         case 0:
           acc = state.pendingAccountPlatform;
           if (acc) {
-            _context63.n = 1;
+            _context74.n = 1;
             break;
           }
-          return _context63.a(2);
+          return _context74.a(2);
         case 1:
           authInfo = PLATFORM_AUTH_URLS[acc.id] || {
             url: 'https://music.163.com/',
             domain: 'https://music.163.com'
           };
           if (nativeBridge.isNativeAndroid()) {
-            _context63.n = 2;
+            _context74.n = 2;
             break;
           }
           showMiniNotice('请在安卓手机 App 内使用官方网页登录自动提取 Cookie');
           switchAccountAuthTab('cookie');
-          return _context63.a(2);
+          return _context74.a(2);
         case 2:
-          _context63.n = 3;
+          _context74.n = 3;
           return nativeBridge.openWebAuth(authInfo.url, authInfo.domain, acc.name + ' 官方登录');
         case 3:
-          res = _context63.v;
+          res = _context74.v;
           if (!(!res || res.cancelled)) {
-            _context63.n = 4;
+            _context74.n = 4;
             break;
           }
-          return _context63.a(2);
+          return _context74.a(2);
         case 4:
           cookieStr = String(res.cookies || '').trim();
           if (cookieStr) {
-            _context63.n = 5;
+            _context74.n = 5;
             break;
           }
           showMiniNotice('未检测到登录凭证，请确认已登录后再点右上角「我已登录·导入」');
-          return _context63.a(2);
+          return _context74.a(2);
         case 5:
           confirmConnectAccount('cookie', cookieStr, acc.name + '官方授权用户');
         case 6:
-          return _context63.a(2);
+          return _context74.a(2);
       }
-    }, _callee63);
+    }, _callee73);
   }));
   return _launchOfficialWebAuth.apply(this, arguments);
 }
@@ -10600,8 +12229,9 @@ function handleAccountCardTap(accId) {
     }
     document.getElementById('accountNickInput').value = '';
     document.getElementById('accountCookieInput').value = '';
-    // 网易云默认扫码（原生实测 100% 真实轮询同步）；其他 5 大平台优先展示官方网页直登/Cookie（避免跳转下错 App 或官方私有签名失效）
-    switchAccountAuthTab(acc.id === 'netease' ? 'qr' : 'cookie');
+    // 网易云 & 酷狗概念版 & 酷狗均支持官方真二维码实时轮询同步；其他平台优先展示官方网页直登/Cookie
+    var preferQr = acc.id === 'netease' || acc.id === 'kugou_concept' || acc.id === 'kugou';
+    switchAccountAuthTab(preferQr ? 'qr' : 'cookie');
   }
   openBackdrop();
   document.getElementById('accountLoginDrawer').classList.add('open');
@@ -10635,43 +12265,43 @@ function confirmConnectAccount(mode, presetToken, presetNick) {
 }
 
 /* 统一多平台真实歌单同步调度（网易云 / QQ音乐 / 酷狗 / 酷狗概念版，均直接展示在音乐库对应平台分栏！） */
-function syncRealPlatformPlaylists(_x63) {
+function syncRealPlatformPlaylists(_x71) {
   return _syncRealPlatformPlaylists.apply(this, arguments);
 }
 function _syncRealPlatformPlaylists() {
-  _syncRealPlatformPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee64(acc) {
-    var ck, uinMatch, uin, res, j, myDiss, _t41;
-    return _regenerator().w(function (_context64) {
-      while (1) switch (_context64.p = _context64.n) {
+  _syncRealPlatformPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee74(acc) {
+    var ck, uinMatch, uin, res, j, myDiss, synced, _t50;
+    return _regenerator().w(function (_context75) {
+      while (1) switch (_context75.p = _context75.n) {
         case 0:
           if (!(!acc || !acc.connected || !acc.localToken)) {
-            _context64.n = 1;
+            _context75.n = 1;
             break;
           }
-          return _context64.a(2);
+          return _context75.a(2);
         case 1:
           if (!(acc.id === 'netease')) {
-            _context64.n = 3;
+            _context75.n = 3;
             break;
           }
-          _context64.n = 2;
+          _context75.n = 2;
           return syncRealNeteaseUserPlaylists(acc);
         case 2:
-          return _context64.a(2);
+          return _context75.a(2);
         case 3:
           if (!(acc.id === 'qqmusic' && nativeBridge.isNativeAndroid())) {
-            _context64.n = 8;
+            _context75.n = 8;
             break;
           }
-          _context64.p = 4;
+          _context75.p = 4;
           ck = acc.localToken;
           uinMatch = ck.match(/(?:^|;\s*)(?:p_uin|uin)=o?0*(\d+)/i);
           uin = uinMatch ? uinMatch[1] : '';
           if (!uin) {
-            _context64.n = 6;
+            _context75.n = 6;
             break;
           }
-          _context64.n = 5;
+          _context75.n = 5;
           return nativeBridge.httpRequest({
             url: 'https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?loginUin=' + encodeURIComponent(uin) + '&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&cid=205360838&userid=' + encodeURIComponent(uin) + '&reqfrom=1&reqtype=0',
             method: 'GET',
@@ -10682,15 +12312,15 @@ function _syncRealPlatformPlaylists() {
             timeoutMs: 8500
           });
         case 5:
-          res = _context64.v;
+          res = _context75.v;
           if (!(res && res.ok && res.body)) {
-            _context64.n = 6;
+            _context75.n = 6;
             break;
           }
           j = JSON.parse(res.body);
           myDiss = j && j.data && j.data.mydiss && Array.isArray(j.data.mydiss.list) ? j.data.mydiss.list : [];
           if (!(myDiss.length > 0)) {
-            _context64.n = 6;
+            _context75.n = 6;
             break;
           }
           state.accountSyncedPlaylists.qqmusic = myDiss.slice(0, 12).map(function (d) {
@@ -10706,279 +12336,1244 @@ function _syncRealPlatformPlaylists() {
           });
           renderAllLists();
           showMiniNotice('已真实同步 ' + state.accountSyncedPlaylists.qqmusic.length + ' 张 QQ 音乐个人歌单');
-          return _context64.a(2);
+          return _context75.a(2);
         case 6:
-          _context64.n = 8;
+          _context75.n = 8;
           break;
         case 7:
-          _context64.p = 7;
-          _t41 = _context64.v;
+          _context75.p = 7;
+          _t50 = _context75.v;
         case 8:
-          // 绝不塞任何假歌充数！若酷狗/QQ私密接口加密无法自动直拉，如实提示使用「酷狗码 / 歌单分享链接」一首不差真导入
-          if (acc.id === 'kugou' || acc.id === 'kugou_concept') {
-            showMiniNotice('酷狗网页版未开放私密歌单接口，请复制「酷狗码」在下方导入歌单');
-          } else if (acc.id === 'qqmusic') {
+          if (!((acc.id === 'kugou' || acc.id === 'kugou_concept') && nativeBridge.isNativeAndroid())) {
+            _context75.n = 11;
+            break;
+          }
+          _context75.n = 9;
+          return syncRealKugouUserPlaylists(acc);
+        case 9:
+          synced = _context75.v;
+          if (!synced) {
+            _context75.n = 10;
+            break;
+          }
+          return _context75.a(2);
+        case 10:
+          showMiniNotice('未能拉取到该酷狗账号歌单，请用「酷狗概念版扫码登录」或在下方粘贴歌单分享链接 / 酷狗码导入');
+          return _context75.a(2);
+        case 11:
+          if (acc.id === 'qqmusic') {
             showMiniNotice('若 QQ 音乐私密歌单未自动同步，请直接粘贴 QQ 歌单分享链接一键导入');
           }
-        case 9:
-          return _context64.a(2);
+        case 12:
+          return _context75.a(2);
       }
-    }, _callee64, null, [[4, 7]]);
+    }, _callee74, null, [[4, 7]]);
   }));
   return _syncRealPlatformPlaylists.apply(this, arguments);
 }
-/* 酷狗 / 酷狗概念版官方「酷狗码（纯数字分享码）」两步真实歌单解析（借鉴 LX Music / MusicFree 实证协议） */
-function fetchKugouCodePlaylist(_x64) {
-  return _fetchKugouCodePlaylist.apply(this, arguments);
+/* =========================================================================
+   酷狗 / 酷狗概念版 全协议真实解析引擎（借鉴 LX Music + KuGouMusicApi 实证签名协议）：
+   1. 酷狗概念版 / 酷狗真扫码后直拉个人全部歌单（gateway.kugou.com/v7/get_all_list）
+   2. 6 路歌单分享链接 & 短链重定向（t1/t3/t4.kugou.com finalUrl -> gcid_ / chain / global_collection_id / zlist.html / specialid）
+   3. 酷狗码（t.kugou.com/command/ 四分支完整兼容新版 global_collection_id）
+   ========================================================================= */
+function kugouHttpJson(_x72, _x73) {
+  return _kugouHttpJson.apply(this, arguments);
 }
-function _fetchKugouCodePlaylist() {
-  _fetchKugouCodePlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee66(rawCodeOrUrl) {
-    var m, kgCode, postJson, _postJson, step1, info, step2, plTitle, tracks, _t43;
-    return _regenerator().w(function (_context66) {
-      while (1) switch (_context66.p = _context66.n) {
+function _kugouHttpJson() {
+  _kugouHttpJson = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee75(url, opts) {
+    var method, bodyStr, headers, r, cleaned, jsonpMatch, _t51;
+    return _regenerator().w(function (_context76) {
+      while (1) switch (_context76.p = _context76.n) {
         case 0:
-          _postJson = function _postJson3() {
-            _postJson = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee65(url, bodyObj, extraHeaders) {
-              var headers, bodyStr, r, _t42;
-              return _regenerator().w(function (_context65) {
-                while (1) switch (_context65.p = _context65.n) {
-                  case 0:
-                    headers = Object.assign({
-                      'Content-Type': 'application/json'
-                    }, extraHeaders || {});
-                    bodyStr = JSON.stringify(bodyObj);
-                    if (!nativeBridge.isNativeAndroid()) {
-                      _context65.n = 5;
-                      break;
-                    }
-                    _context65.n = 1;
-                    return nativeBridge.httpRequest({
-                      url: url,
-                      method: 'POST',
-                      body: bodyStr,
-                      headers: headers,
-                      timeoutMs: 9000
-                    });
-                  case 1:
-                    r = _context65.v;
-                    if (!(r && r.ok && r.body)) {
-                      _context65.n = 4;
-                      break;
-                    }
-                    _context65.p = 2;
-                    return _context65.a(2, JSON.parse(r.body));
-                  case 3:
-                    _context65.p = 3;
-                    _t42 = _context65.v;
-                  case 4:
-                    return _context65.a(2, null);
-                  case 5:
-                    return _context65.a(2, null);
-                }
-              }, _callee65, null, [[2, 3]]);
-            }));
-            return _postJson.apply(this, arguments);
-          };
-          postJson = function _postJson2(_x72, _x73, _x74) {
-            return _postJson.apply(this, arguments);
-          };
-          m = String(rawCodeOrUrl || '').match(/(\d{5,12})/);
-          if (m) {
-            _context66.n = 1;
+          method = opts && opts.method || 'GET';
+          bodyStr = opts && opts.body != null ? typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body) : '';
+          headers = Object.assign(method === 'POST' ? {
+            'Content-Type': 'application/json'
+          } : {}, opts && opts.headers || {});
+          if (!nativeBridge.isNativeAndroid()) {
+            _context76.n = 5;
             break;
           }
-          return _context66.a(2, null);
+          _context76.n = 1;
+          return nativeBridge.httpRequest({
+            url: url,
+            method: method,
+            body: bodyStr,
+            headers: headers,
+            timeoutMs: opts && opts.timeoutMs || 9500
+          });
         case 1:
-          kgCode = m[1];
-          _context66.p = 2;
-          _context66.n = 3;
-          return postJson('http://t.kugou.com/command/', {
-            appid: 1001,
-            clientver: 9020,
-            mid: '21511157a05844bd085308bc76ef3343',
-            clienttime: 640612895,
-            key: '36164c4015e704673c588ee202b9ecb8',
-            data: kgCode
-          }, {
-            'KG-RC': '1',
-            'KG-THash': 'network_super_call.cpp:3676261689:379'
+          r = _context76.v;
+          if (!(r && r.ok && r.body)) {
+            _context76.n = 4;
+            break;
+          }
+          cleaned = String(r.body).trim();
+          jsonpMatch = cleaned.match(/^[a-zA-Z0-9_$]+\(([\s\S]*)\);?$/);
+          if (jsonpMatch) cleaned = jsonpMatch[1];
+          _context76.p = 2;
+          return _context76.a(2, {
+            ok: true,
+            data: JSON.parse(cleaned),
+            finalUrl: r.finalUrl || url
           });
         case 3:
-          step1 = _context66.v;
-          if (!(!step1 || step1.status !== 1 || !step1.data || !step1.data.info)) {
-            _context66.n = 4;
+          _context76.p = 3;
+          _t51 = _context76.v;
+        case 4:
+          return _context76.a(2, {
+            ok: false,
+            data: null,
+            finalUrl: r && r.finalUrl || url,
+            body: r && r.body || ''
+          });
+        case 5:
+          return _context76.a(2, {
+            ok: false,
+            data: null,
+            finalUrl: url,
+            body: ''
+          });
+      }
+    }, _callee75, null, [[2, 3]]);
+  }));
+  return _kugouHttpJson.apply(this, arguments);
+}
+function syncRealKugouUserPlaylists(_x74) {
+  return _syncRealKugouUserPlaylists.apply(this, arguments);
+}
+function _syncRealKugouUserPlaylists() {
+  _syncRealKugouUserPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee76(acc) {
+    var auth, isLite, clienttime, bodyObj, bodyStr, params, r, infoList, valid, _t52;
+    return _regenerator().w(function (_context77) {
+      while (1) switch (_context77.p = _context77.n) {
+        case 0:
+          auth = parseKugouLocalAuth(acc && acc.localToken);
+          if (!(!auth || !auth.token || !auth.userid)) {
+            _context77.n = 1;
             break;
           }
-          return _context66.a(2, null);
+          return _context77.a(2, false);
+        case 1:
+          _context77.p = 1;
+          isLite = acc.id === 'kugou_concept' || !!auth.isLite;
+          clienttime = Math.floor(Date.now() / 1000);
+          bodyObj = {
+            userid: Number(auth.userid),
+            token: String(auth.token),
+            total_ver: 979,
+            type: 2,
+            page: 1,
+            pagesize: 30
+          };
+          bodyStr = JSON.stringify(bodyObj);
+          params = {
+            dfid: auth.dfid || '-',
+            mid: String(auth.mid || clienttime),
+            uuid: '-',
+            appid: isLite ? 3116 : 1005,
+            clientver: isLite ? 11440 : 20489,
+            clienttime: clienttime,
+            plat: 1,
+            userid: Number(auth.userid),
+            token: String(auth.token)
+          };
+          params.signature = kugouSignAndroid(params, bodyStr, isLite);
+          _context77.n = 2;
+          return kugouHttpJson('https://gateway.kugou.com/v7/get_all_list?' + kugouBuildQuery(params), {
+            method: 'POST',
+            body: bodyStr,
+            headers: {
+              'x-router': 'cloudlist.service.kugou.com',
+              dfid: params.dfid,
+              mid: params.mid,
+              clienttime: String(clienttime),
+              'kg-rc': '1',
+              'kg-thash': '5d816a0'
+            }
+          });
+        case 2:
+          r = _context77.v;
+          infoList = r.ok && r.data && r.data.data && Array.isArray(r.data.data.info) ? r.data.data.info : [];
+          valid = infoList.filter(function (p) {
+            return p && (p.global_collection_id || p.listid) && p.name;
+          });
+          if (valid.length) {
+            _context77.n = 3;
+            break;
+          }
+          return _context77.a(2, false);
+        case 3:
+          state.accountSyncedPlaylists[acc.id] = valid.slice(0, 20).map(function (p) {
+            return {
+              id: String(p.global_collection_id || p.listid),
+              globalCollectionId: String(p.global_collection_id || ''),
+              title: String(p.name || '酷狗歌单'),
+              desc: acc.name + '真实同步 · 共 ' + Number(p.count || 0) + ' 首',
+              badge: acc.name + '同步',
+              cover: normalizeHttpCover(String(p.pic || '').replace('{size}', '240')) || DEFAULT_TRACKS[1].cover,
+              trackCount: Number(p.count || 0),
+              tracks: null
+            };
+          });
+          renderAllLists();
+          persistUserVault();
+          showMiniNotice('已真实同步 ' + state.accountSyncedPlaylists[acc.id].length + ' 张' + acc.name + '个人歌单');
+          return _context77.a(2, true);
         case 4:
-          info = step1.data.info; // 第 2 步：通过 www2.kugou.kugou.com/apps/kucodeAndShare/app/ 拉取整张歌单的全部歌曲名与歌手
-          _context66.n = 5;
-          return postJson('http://www2.kugou.kugou.com/apps/kucodeAndShare/app/', {
-            appid: 1001,
-            clientver: 10112,
-            mid: '70a02aad1ce4648e7dca77f2afa7b182',
-            clienttime: 722219501,
-            key: '381d7062030e8a5a94cfbe50bfe65433',
-            data: {
-              id: info.id,
-              type: 3,
-              userid: info.userid,
-              collect_type: info.collect_type,
-              page: 1,
-              pagesize: Math.min(200, Number(info.count || 100))
+          _context77.p = 4;
+          _t52 = _context77.v;
+          return _context77.a(2, false);
+      }
+    }, _callee76, null, [[1, 4]]);
+  }));
+  return _syncRealKugouUserPlaylists.apply(this, arguments);
+}
+function buildKugouImportedTracks(rawItems, plTitle, idPrefix) {
+  if (!Array.isArray(rawItems) || !rawItems.length) return [];
+  var seen = new Set();
+  var tracks = [];
+  rawItems.forEach(function (s, idx) {
+    if (!s) return;
+    var title = '';
+    var artist = '';
+    var album = plTitle || '酷狗导入歌单';
+    var durSec = 210;
+    var cover = '';
+    if (s.ori_audio_name || s.songname) {
+      title = String(s.ori_audio_name || s.songname || '').trim();
+      artist = String(s.author_name || s.singername || '未知歌手').trim();
+      if (s.album_info && s.album_info.album_name) album = s.album_info.album_name;else if (s.album_name) album = s.album_name;
+      var ms = Number(s.audio_info && s.audio_info.timelength || s.timelen || s.duration || 0);
+      if (ms > 20000) durSec = Math.round(ms / 1000);else if (ms > 20 && ms < 1800) durSec = Math.round(ms);
+      if (s.album_info && s.album_info.sizable_cover) {
+        cover = normalizeHttpCover(String(s.album_info.sizable_cover).replace('{size}', '400'));
+      }
+    } else if (s.filename || s.name) {
+      var cleanName = String(s.filename || s.name).replace(/\.(mp3|flac|m4a|wav)$/i, '').trim();
+      var parts = cleanName.split(/\s*-\s*/);
+      artist = parts.length > 1 ? parts[0].trim() : String(s.singer || '未知歌手').trim();
+      title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : cleanName;
+      var _ms = Number(s.timelen || s.duration || 0);
+      if (_ms > 20000) durSec = Math.round(_ms / 1000);else if (_ms > 20 && _ms < 1800) durSec = Math.round(_ms);
+    }
+    if (!title) return;
+    var dedupKey = normalizeMusicText(title + '|' + artist);
+    if (seen.has(dedupKey)) return;
+    seen.add(dedupKey);
+    tracks.push({
+      id: (idPrefix || 'kg') + '-' + (s.hash || Date.now() + '-' + idx),
+      title: title,
+      artist: artist || '未知歌手',
+      album: album,
+      cover: cover || DEFAULT_TRACKS[idx % DEFAULT_TRACKS.length].cover,
+      tint: '#00a8ff',
+      source: '酷狗歌单导入',
+      provider: 'netease',
+      providerTrackId: '',
+      audioUrl: '',
+      searchQuery: title + ' ' + (artist || '').split(/[\/,&、]/)[0],
+      duration: durSec,
+      originDuration: durSec,
+      isPreview: false,
+      genre: /[\u4e00-\u9fa5]/.test(title + artist) ? 'chinese' : 'global',
+      liked: false,
+      lyrics: []
+    });
+  });
+  return tracks;
+}
+function fetchKugouMusicInfosByHashes(_x75, _x76, _x77) {
+  return _fetchKugouMusicInfosByHashes.apply(this, arguments);
+}
+function _fetchKugouMusicInfosByHashes() {
+  _fetchKugouMusicInfosByHashes = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee77(items, plTitle, idPrefix) {
+    var directTracks, hashes, seenH, enriched, i, batch, bodyObj, r, parsed;
+    return _regenerator().w(function (_context78) {
+      while (1) switch (_context78.n) {
+        case 0:
+          if (!(!Array.isArray(items) || !items.length)) {
+            _context78.n = 1;
+            break;
+          }
+          return _context78.a(2, []);
+        case 1:
+          // 若条目已经直接带 filename/name（多数酷狗接口自带），无需再发额外 batch 请求即可瞬间解析！
+          directTracks = buildKugouImportedTracks(items, plTitle, idPrefix);
+          if (!(directTracks.length >= Math.max(1, Math.floor(items.length * 0.6)))) {
+            _context78.n = 2;
+            break;
+          }
+          return _context78.a(2, directTracks);
+        case 2:
+          // 仅包含 hash 时：按 100 首/批调用 gateway.kugou.com/v2/album_audio/audio 批量换取歌名/歌手/封面
+          hashes = [];
+          seenH = new Set();
+          items.forEach(function (it) {
+            var h = it && (it.hash || it.Hash);
+            if (h && !seenH.has(h)) {
+              seenH.add(h);
+              hashes.push({
+                hash: h
+              });
+            }
+          });
+          if (hashes.length) {
+            _context78.n = 3;
+            break;
+          }
+          return _context78.a(2, directTracks);
+        case 3:
+          enriched = [];
+          i = 0;
+        case 4:
+          if (!(i < Math.min(200, hashes.length))) {
+            _context78.n = 7;
+            break;
+          }
+          batch = hashes.slice(i, i + 100);
+          bodyObj = {
+            area_code: '1',
+            show_privilege: 1,
+            show_album_info: '1',
+            is_publish: '',
+            appid: 1005,
+            clientver: 11451,
+            mid: '1',
+            dfid: '-',
+            clienttime: Date.now(),
+            key: 'OIlwieks28dk2k092lksi2UIkp',
+            fields: 'album_info,author_name,audio_info,ori_audio_name,base,songname',
+            data: batch
+          };
+          _context78.n = 5;
+          return kugouHttpJson('https://gateway.kugou.com/v2/album_audio/audio', {
+            method: 'POST',
+            body: bodyObj,
+            headers: {
+              'KG-THash': '13a3164',
+              'KG-RC': '1',
+              'KG-Fake': '0',
+              'KG-RF': '00869891',
+              'User-Agent': 'Android712-AndroidPhone-11451-376-0-FeeCacheUpdate-wifi',
+              'x-router': 'kmr.service.kugou.com'
             }
           });
         case 5:
-          step2 = _context66.v;
-          if (!(!step2 || step2.status !== 1 || !Array.isArray(step2.data) || !step2.data.length)) {
-            _context66.n = 6;
-            break;
+          r = _context78.v;
+          if (r.ok && r.data && Array.isArray(r.data.data)) {
+            r.data.data.forEach(function (entry) {
+              var obj = Array.isArray(entry) ? entry[0] : entry;
+              if (obj) enriched.push(obj);
+            });
           }
-          return _context66.a(2, null);
         case 6:
-          plTitle = info.name || '酷狗歌单 #' + kgCode;
-          tracks = step2.data.filter(function (s) {
-            return s && s.filename;
-          }).map(function (s, idx) {
-            var cleanName = String(s.filename).replace(/\.(mp3|flac|m4a|wav)$/i, '').trim();
-            var parts = cleanName.split(/\s*-\s*/);
-            var artist = parts.length > 1 ? parts[0].trim() : '未知歌手';
-            var title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : cleanName;
-            return {
-              id: 'kgcode-' + (s.hash || kgCode + '-' + idx),
-              title: title,
-              artist: artist,
-              album: plTitle,
-              cover: DEFAULT_TRACKS[idx % DEFAULT_TRACKS.length].cover,
-              tint: '#00a8ff',
-              source: '酷狗码歌单导入',
-              provider: 'netease',
-              providerTrackId: '',
-              audioUrl: '',
-              searchQuery: title + ' ' + artist.split(/[\/,&、]/)[0],
-              duration: 210,
-              originDuration: 210,
-              isPreview: false,
-              genre: 'chinese',
-              liked: false,
-              lyrics: []
-            };
-          });
-          if (tracks.length) {
-            _context66.n = 7;
-            break;
-          }
-          return _context66.a(2, null);
+          i += 100;
+          _context78.n = 4;
+          break;
         case 7:
-          hydrateMissingCovers(tracks);
-          return _context66.a(2, {
-            id: 'kg-' + kgCode,
-            title: plTitle,
-            desc: '酷狗码真实导入 · 共 ' + tracks.length + ' 首',
-            cover: normalizeHttpCover(info.img) || DEFAULT_TRACKS[1].cover,
-            tracks: tracks
-          });
-        case 8:
-          _context66.p = 8;
-          _t43 = _context66.v;
-          return _context66.a(2, null);
+          parsed = buildKugouImportedTracks(enriched, plTitle, idPrefix);
+          return _context78.a(2, parsed.length ? parsed : directTracks);
       }
-    }, _callee66, null, [[2, 8]]);
+    }, _callee77);
   }));
-  return _fetchKugouCodePlaylist.apply(this, arguments);
+  return _fetchKugouMusicInfosByHashes.apply(this, arguments);
 }
-/* 酷狗分享歌单链接真实解析（解析分享页内嵌歌单曲目，一首不差同步到音乐库） */
-function fetchKugouSharePlaylist(_x65) {
-  return _fetchKugouSharePlaylist.apply(this, arguments);
+function decodeKugouGcid(_x78) {
+  return _decodeKugouGcid.apply(this, arguments);
 }
-function _fetchKugouSharePlaylist() {
-  _fetchKugouSharePlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee67(shareUrl) {
-    var r, html, titleMatch, plTitle, pairs, seen, fnReg, m, raw, parts, artist, title, k, tracks, _t44;
-    return _regenerator().w(function (_context67) {
-      while (1) switch (_context67.p = _context67.n) {
+function _decodeKugouGcid() {
+  _decodeKugouGcid = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee78(gcid) {
+    var bodyObj, bodyStr, params, r, list;
+    return _regenerator().w(function (_context79) {
+      while (1) switch (_context79.n) {
         case 0:
-          if (nativeBridge.isNativeAndroid()) {
-            _context67.n = 1;
+          if (gcid) {
+            _context79.n = 1;
             break;
           }
-          return _context67.a(2, null);
+          return _context79.a(2, '');
         case 1:
-          _context67.p = 1;
-          _context67.n = 2;
-          return nativeBridge.httpGet(shareUrl, 9000, {
-            Referer: 'https://m.kugou.com/'
+          bodyObj = {
+            ret_info: 1,
+            data: [{
+              id: String(gcid),
+              id_type: 2
+            }]
+          };
+          bodyStr = JSON.stringify(bodyObj);
+          params = {
+            dfid: '-',
+            appid: 1005,
+            mid: '0',
+            clientver: 20109,
+            clienttime: 640612895,
+            uuid: '-'
+          };
+          params.signature = kugouSignAndroid(params, bodyStr, false);
+          _context79.n = 2;
+          return kugouHttpJson('https://t.kugou.com/v1/songlist/batch_decode?' + kugouBuildQuery(params), {
+            method: 'POST',
+            body: bodyStr,
+            headers: {
+              Referer: 'https://m.kugou.com/'
+            }
           });
         case 2:
-          r = _context67.v;
-          if (!(!r || !r.ok || !r.body)) {
-            _context67.n = 3;
+          r = _context79.v;
+          list = r.ok && r.data && r.data.data && Array.isArray(r.data.data.list) ? r.data.data.list : [];
+          return _context79.a(2, list[0] && list[0].global_collection_id ? String(list[0].global_collection_id) : '');
+      }
+    }, _callee78);
+  }));
+  return _decodeKugouGcid.apply(this, arguments);
+}
+function fetchKugouByGlobalCollectionId(_x79, _x80, _x81, _x82) {
+  return _fetchKugouByGlobalCollectionId.apply(this, arguments);
+}
+function _fetchKugouByGlobalCollectionId() {
+  _fetchKugouByGlobalCollectionId = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee79(gcid, fallbackTitle, fallbackCover, authInfo) {
+    var plTitle, plCover, totalCount, infoParams, infoRes, info, rawSongs, listParams, listRes, arr, isLite, clienttime, p2, r2, arr2, tracks, _t53, _t54, _t55;
+    return _regenerator().w(function (_context80) {
+      while (1) switch (_context80.p = _context80.n) {
+        case 0:
+          if (gcid) {
+            _context80.n = 1;
             break;
           }
-          return _context67.a(2, null);
-        case 3:
-          html = r.body;
-          titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-          plTitle = titleMatch ? titleMatch[1].replace(/_酷狗.*$/i, '').trim() : '酷狗导入歌单'; // 兼容酷狗分享页 JSON 曲目字段 (filename / songname + singername)
-          pairs = [];
-          seen = new Set();
-          fnReg = /"filename"\s*:\s*"([^"]+)"/g;
-          while ((m = fnReg.exec(html)) !== null && pairs.length < 80) {
-            raw = m[1].replace(/\\u([0-9a-fA-F]{4})/g, function (_, h) {
-              return String.fromCharCode(parseInt(h, 16));
-            });
-            parts = raw.split(/\s*-\s*/);
-            artist = parts.length > 1 ? parts[0].trim() : '未知歌手';
-            title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : raw.trim();
-            k = normalizeMusicText(title + '|' + artist);
-            if (title && !seen.has(k)) {
-              seen.add(k);
-              pairs.push({
-                title: title,
-                artist: artist
-              });
+          return _context80.a(2, null);
+        case 1:
+          plTitle = fallbackTitle || '酷狗导入歌单';
+          plCover = normalizeHttpCover(fallbackCover) || DEFAULT_TRACKS[1].cover;
+          totalCount = 150; // Step 1: 读取歌单标题、封面、曲目总数（mobiles.kugou.com/api/v5/special/info_v2）
+          _context80.p = 2;
+          infoParams = {
+            appid: 1058,
+            specialid: 0,
+            global_specialid: gcid,
+            format: 'jsonp',
+            srcappid: 2919,
+            clientver: 20000,
+            clienttime: 1586163242519,
+            mid: '1586163242519',
+            uuid: '1586163242519',
+            dfid: '-'
+          };
+          infoParams.signature = kugouSignWeb(infoParams, '');
+          _context80.n = 3;
+          return kugouHttpJson('https://mobiles.kugou.com/api/v5/special/info_v2?' + kugouBuildQuery(infoParams), {
+            headers: {
+              mid: '1586163242519',
+              Referer: 'https://m3ws.kugou.com/share/index.php',
+              dfid: '-',
+              clienttime: '1586163242519'
             }
-          }
-          if (pairs.length) {
-            _context67.n = 4;
+          });
+        case 3:
+          infoRes = _context80.v;
+          info = infoRes.ok && infoRes.data ? infoRes.data.data || infoRes.data : null;
+          if (info && info.specialname) plTitle = String(info.specialname);
+          if (info && info.imgurl) plCover = normalizeHttpCover(String(info.imgurl).replace('{size}', '240')) || plCover;
+          if (info && info.songcount) totalCount = Math.min(200, Math.max(30, Number(info.songcount)));
+          _context80.n = 5;
+          break;
+        case 4:
+          _context80.p = 4;
+          _t53 = _context80.v;
+        case 5:
+          // Step 2: 通道 A — pubsongscdn.tx.kugou.com/v2/get_other_list_file（标准公开签名，免登录可用）
+          rawSongs = [];
+          _context80.p = 6;
+          listParams = {
+            specialid: 0,
+            need_sort: 1,
+            module: 'CloudMusic',
+            clientver: 11409,
+            pagesize: Math.min(150, totalCount),
+            global_collection_id: gcid,
+            userid: authInfo && authInfo.userid ? Number(authInfo.userid) : 0,
+            page: 1,
+            type: 1,
+            area_code: 1,
+            appid: 1005
+          };
+          listParams.signature = kugouSignAndroid(listParams, '', false);
+          _context80.n = 7;
+          return kugouHttpJson('http://pubsongscdn.tx.kugou.com/v2/get_other_list_file?' + kugouBuildQuery(listParams));
+        case 7:
+          listRes = _context80.v;
+          arr = listRes.ok && listRes.data && listRes.data.data && Array.isArray(listRes.data.data.info) ? listRes.data.data.info : [];
+          if (arr.length) rawSongs = arr;
+          _context80.n = 9;
+          break;
+        case 8:
+          _context80.p = 8;
+          _t54 = _context80.v;
+        case 9:
+          if (rawSongs.length) {
+            _context80.n = 13;
             break;
           }
-          return _context67.a(2, null);
-        case 4:
-          tracks = pairs.map(function (p, idx) {
-            return {
-              id: 'kugou-imp-' + Date.now() + '-' + idx,
-              title: p.title,
-              artist: p.artist,
-              album: plTitle,
-              cover: DEFAULT_TRACKS[idx % DEFAULT_TRACKS.length].cover,
-              tint: '#00a8ff',
-              source: '酷狗歌单导入',
-              provider: 'netease',
-              providerTrackId: '',
-              audioUrl: '',
-              searchQuery: p.title + ' ' + p.artist.split('/')[0],
-              duration: 210,
-              originDuration: 210,
-              isPreview: false,
-              genre: 'chinese',
-              liked: false,
-              lyrics: []
-            };
+          _context80.p = 10;
+          isLite = !!(authInfo && authInfo.isLite);
+          clienttime = Math.floor(Date.now() / 1000);
+          p2 = {
+            dfid: authInfo && authInfo.dfid || '-',
+            mid: String(authInfo && authInfo.mid || clienttime),
+            uuid: '-',
+            appid: isLite ? 3116 : 1005,
+            clientver: isLite ? 11440 : 20489,
+            clienttime: clienttime,
+            area_code: 1,
+            begin_idx: 0,
+            plat: 1,
+            type: 1,
+            mode: 1,
+            personal_switch: 1,
+            pagesize: 100,
+            global_collection_id: gcid
+          };
+          if (authInfo && authInfo.token) p2.token = String(authInfo.token);
+          if (authInfo && authInfo.userid) p2.userid = Number(authInfo.userid);
+          p2.signature = kugouSignAndroid(p2, '', isLite);
+          _context80.n = 11;
+          return kugouHttpJson('https://gateway.kugou.com/pubsongs/v2/get_other_list_file_nofilt?' + kugouBuildQuery(p2), {
+            headers: {
+              dfid: p2.dfid,
+              mid: p2.mid,
+              clienttime: String(clienttime),
+              'kg-rc': '1'
+            }
           });
+        case 11:
+          r2 = _context80.v;
+          arr2 = r2.ok && r2.data && r2.data.data && (r2.data.data.songs || r2.data.data.info) || [];
+          if (Array.isArray(arr2) && arr2.length) rawSongs = arr2;
+          _context80.n = 13;
+          break;
+        case 12:
+          _context80.p = 12;
+          _t55 = _context80.v;
+        case 13:
+          if (rawSongs.length) {
+            _context80.n = 14;
+            break;
+          }
+          return _context80.a(2, null);
+        case 14:
+          _context80.n = 15;
+          return fetchKugouMusicInfosByHashes(rawSongs, plTitle, 'kggcid');
+        case 15:
+          tracks = _context80.v;
+          if (tracks.length) {
+            _context80.n = 16;
+            break;
+          }
+          return _context80.a(2, null);
+        case 16:
           hydrateMissingCovers(tracks);
-          return _context67.a(2, {
-            id: 'kg-' + Date.now(),
+          return _context80.a(2, {
+            id: 'kg-' + String(gcid).replace(/[^a-zA-Z0-9_]/g, '').slice(-24),
             title: plTitle,
             desc: '酷狗音乐真实导入 · 共 ' + tracks.length + ' 首',
+            cover: plCover,
+            tracks: tracks
+          });
+      }
+    }, _callee79, null, [[10, 12], [6, 8], [2, 4]]);
+  }));
+  return _fetchKugouByGlobalCollectionId.apply(this, arguments);
+}
+function fetchKugouByGcidChain(_x83, _x84) {
+  return _fetchKugouByGcidChain.apply(this, arguments);
+}
+function _fetchKugouByGcidChain() {
+  _fetchKugouByGcidChain = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee80(gcid, chain) {
+    var params, r, d, listInfo, songs, plTitle, tracks, _t56;
+    return _regenerator().w(function (_context81) {
+      while (1) switch (_context81.p = _context81.n) {
+        case 0:
+          if (!(!gcid || !chain)) {
+            _context81.n = 1;
+            break;
+          }
+          return _context81.a(2, null);
+        case 1:
+          _context81.p = 1;
+          params = {
+            srcappid: 2919,
+            clientver: 20000,
+            clienttime: 1789566751657,
+            mid: '1789566751657',
+            uuid: '1789566751657',
+            dfid: '-',
+            listid: 15,
+            type: 0,
+            pagesize: 100,
+            global_collection_id: gcid,
+            page: 1,
+            share_type: 'collect',
+            appid: 1058,
+            chain: chain
+          };
+          params.signature = kugouSignWeb(params, '');
+          _context81.n = 2;
+          return kugouHttpJson('https://m3ws.kugou.com/v2/zlist/list?' + kugouBuildQuery(params), {
+            headers: {
+              mid: '1586163263991',
+              Referer: 'https://m3ws.kugou.com/share/index.php',
+              dfid: '-',
+              clienttime: '1586163263991'
+            }
+          });
+        case 2:
+          r = _context81.v;
+          d = r.ok && r.data ? r.data.data || r.data : null;
+          listInfo = d && d.info && d.info[0] ? d.info[0] : {};
+          songs = d && d.list && Array.isArray(d.list.info) ? d.list.info : [];
+          if (songs.length) {
+            _context81.n = 3;
+            break;
+          }
+          return _context81.a(2, null);
+        case 3:
+          plTitle = listInfo.name || '酷狗分享歌单';
+          _context81.n = 4;
+          return fetchKugouMusicInfosByHashes(songs, plTitle, 'kgchain');
+        case 4:
+          tracks = _context81.v;
+          if (tracks.length) {
+            _context81.n = 5;
+            break;
+          }
+          return _context81.a(2, null);
+        case 5:
+          hydrateMissingCovers(tracks);
+          return _context81.a(2, {
+            id: 'kg-' + chain,
+            title: plTitle,
+            desc: '酷狗分享链接真实导入 · 共 ' + tracks.length + ' 首',
+            cover: normalizeHttpCover(String(listInfo.pic || '').replace('{size}', '240')) || DEFAULT_TRACKS[1].cover,
+            tracks: tracks
+          });
+        case 6:
+          _context81.p = 6;
+          _t56 = _context81.v;
+          return _context81.a(2, null);
+      }
+    }, _callee80, null, [[1, 6]]);
+  }));
+  return _fetchKugouByGcidChain.apply(this, arguments);
+}
+function fetchKugouByChain(_x85) {
+  return _fetchKugouByChain.apply(this, arguments);
+}
+function _fetchKugouByChain() {
+  _fetchKugouByChain = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee81(chain) {
+    var r, d, byChain, byGcid, plTitle, tracks, _t57;
+    return _regenerator().w(function (_context82) {
+      while (1) switch (_context82.p = _context82.n) {
+        case 0:
+          if (chain) {
+            _context82.n = 1;
+            break;
+          }
+          return _context82.a(2, null);
+        case 1:
+          _context82.p = 1;
+          _context82.n = 2;
+          return kugouHttpJson('http://m.kugou.com/schain/transfer?pagesize=100&chain=' + encodeURIComponent(chain) + '&su=1&page=1&n=0.7928855356604456', {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 14_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+            }
+          });
+        case 2:
+          r = _context82.v;
+          d = r.ok && r.data ? r.data.data || r.data : null;
+          if (d) {
+            _context82.n = 3;
+            break;
+          }
+          return _context82.a(2, null);
+        case 3:
+          if (!d.global_collection_id) {
+            _context82.n = 7;
+            break;
+          }
+          _context82.n = 4;
+          return fetchKugouByGcidChain(d.global_collection_id, chain);
+        case 4:
+          byChain = _context82.v;
+          if (!byChain) {
+            _context82.n = 5;
+            break;
+          }
+          return _context82.a(2, byChain);
+        case 5:
+          _context82.n = 6;
+          return fetchKugouByGlobalCollectionId(d.global_collection_id, d.info && d.info.name || '', d.info && d.info.img || '', null);
+        case 6:
+          byGcid = _context82.v;
+          if (!byGcid) {
+            _context82.n = 7;
+            break;
+          }
+          return _context82.a(2, byGcid);
+        case 7:
+          if (!(Array.isArray(d.list) && d.list.length)) {
+            _context82.n = 9;
+            break;
+          }
+          plTitle = d.info && d.info.name || '酷狗分享歌单';
+          _context82.n = 8;
+          return fetchKugouMusicInfosByHashes(d.list, plTitle, 'kgschain');
+        case 8:
+          tracks = _context82.v;
+          if (!tracks.length) {
+            _context82.n = 9;
+            break;
+          }
+          hydrateMissingCovers(tracks);
+          return _context82.a(2, {
+            id: 'kg-' + chain,
+            title: plTitle,
+            desc: '酷狗分享真实导入 · 共 ' + tracks.length + ' 首',
+            cover: normalizeHttpCover(d.info && d.info.img) || DEFAULT_TRACKS[1].cover,
+            tracks: tracks
+          });
+        case 9:
+          if (!d.id) {
+            _context82.n = 11;
+            break;
+          }
+          _context82.n = 10;
+          return fetchKugouBySpecialId(String(d.id));
+        case 10:
+          return _context82.a(2, _context82.v);
+        case 11:
+          _context82.n = 13;
+          break;
+        case 12:
+          _context82.p = 12;
+          _t57 = _context82.v;
+        case 13:
+          return _context82.a(2, null);
+      }
+    }, _callee81, null, [[1, 12]]);
+  }));
+  return _fetchKugouByChain.apply(this, arguments);
+}
+function fetchKugouBySpecialId(_x86) {
+  return _fetchKugouBySpecialId.apply(this, arguments);
+}
+function _fetchKugouBySpecialId() {
+  _fetchKugouBySpecialId = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee82(specialId) {
+    var params, r, arr, tracks, _t58;
+    return _regenerator().w(function (_context83) {
+      while (1) switch (_context83.p = _context83.n) {
+        case 0:
+          if (specialId) {
+            _context83.n = 1;
+            break;
+          }
+          return _context83.a(2, null);
+        case 1:
+          _context83.p = 1;
+          params = {
+            srcappid: 2919,
+            clientver: 20000,
+            appid: 1058,
+            type: 0,
+            module: 'playlist',
+            page: 1,
+            pagesize: 100,
+            specialid: String(specialId)
+          };
+          params.signature = kugouSignWeb(params, '');
+          _context83.n = 2;
+          return kugouHttpJson('https://pubsongscdn.kugou.com/v2/get_other_list_file?' + kugouBuildQuery(params), {
+            headers: {
+              Referer: 'https://m3ws.kugou.com/share/index.php',
+              dfid: '-'
+            }
+          });
+        case 2:
+          r = _context83.v;
+          arr = r.ok && r.data && r.data.data && Array.isArray(r.data.data.info) ? r.data.data.info : [];
+          if (arr.length) {
+            _context83.n = 3;
+            break;
+          }
+          return _context83.a(2, null);
+        case 3:
+          _context83.n = 4;
+          return fetchKugouMusicInfosByHashes(arr, '酷狗精选歌单 #' + specialId, 'kgsp');
+        case 4:
+          tracks = _context83.v;
+          if (tracks.length) {
+            _context83.n = 5;
+            break;
+          }
+          return _context83.a(2, null);
+        case 5:
+          hydrateMissingCovers(tracks);
+          return _context83.a(2, {
+            id: 'kgsp-' + specialId,
+            title: '酷狗歌单 #' + specialId,
+            desc: '酷狗真实导入 · 共 ' + tracks.length + ' 首',
             cover: DEFAULT_TRACKS[1].cover,
             tracks: tracks
           });
-        case 5:
-          _context67.p = 5;
-          _t44 = _context67.v;
-          return _context67.a(2, null);
+        case 6:
+          _context83.p = 6;
+          _t58 = _context83.v;
+          return _context83.a(2, null);
       }
-    }, _callee67, null, [[1, 5]]);
+    }, _callee82, null, [[1, 6]]);
+  }));
+  return _fetchKugouBySpecialId.apply(this, arguments);
+}
+/* 酷狗 / 酷狗概念版「酷狗码（纯数字分享码）」完整四分支解析（兼容 global_collection_id 新版协议！） */
+function fetchKugouCodePlaylist(_x87) {
+  return _fetchKugouCodePlaylist.apply(this, arguments);
+}
+function _fetchKugouCodePlaylist() {
+  _fetchKugouCodePlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee83(rawCodeOrUrl) {
+    var m, kgCode, step1, d1, info, byGcid, bySp, rawSongs, step2, plTitle, tracks, _t59;
+    return _regenerator().w(function (_context84) {
+      while (1) switch (_context84.p = _context84.n) {
+        case 0:
+          m = String(rawCodeOrUrl || '').match(/(\d{5,12})/);
+          if (m) {
+            _context84.n = 1;
+            break;
+          }
+          return _context84.a(2, null);
+        case 1:
+          kgCode = m[1];
+          _context84.p = 2;
+          _context84.n = 3;
+          return kugouHttpJson('http://t.kugou.com/command/', {
+            method: 'POST',
+            headers: {
+              'KG-RC': '1',
+              'KG-THash': 'network_super_call.cpp:3676261689:379',
+              'User-Agent': ''
+            },
+            body: {
+              appid: 1001,
+              clientver: 9020,
+              mid: '21511157a05844bd085308bc76ef3343',
+              clienttime: 640612895,
+              key: '36164c4015e704673c588ee202b9ecb8',
+              data: kgCode
+            }
+          });
+        case 3:
+          step1 = _context84.v;
+          if (!(!step1.ok || !step1.data || step1.data.status !== 1 || !step1.data.data)) {
+            _context84.n = 4;
+            break;
+          }
+          return _context84.a(2, null);
+        case 4:
+          d1 = step1.data.data;
+          info = d1.info || {}; // 分支 1：新版酷狗 & 酷狗概念版绝大多数歌单返回 global_collection_id！
+          if (!info.global_collection_id) {
+            _context84.n = 6;
+            break;
+          }
+          _context84.n = 5;
+          return fetchKugouByGlobalCollectionId(info.global_collection_id, info.name || '酷狗歌单 #' + kgCode, info.img_size && info.img_size.replace('{size}', '240') || info.img || '', null);
+        case 5:
+          byGcid = _context84.v;
+          if (!byGcid) {
+            _context84.n = 6;
+            break;
+          }
+          return _context84.a(2, byGcid);
+        case 6:
+          if (!(Number(info.type) === 2 && info.id)) {
+            _context84.n = 8;
+            break;
+          }
+          _context84.n = 7;
+          return fetchKugouBySpecialId(info.id);
+        case 7:
+          bySp = _context84.v;
+          if (!bySp) {
+            _context84.n = 8;
+            break;
+          }
+          return _context84.a(2, bySp);
+        case 8:
+          // 分支 3：用户自建歌单（kucodeAndShare/app，collect_type 固定 0 + 对齐 LX Music mid/key）
+          rawSongs = Array.isArray(d1.list) ? d1.list : [];
+          if (!(info.userid != null && info.id != null)) {
+            _context84.n = 10;
+            break;
+          }
+          _context84.n = 9;
+          return kugouHttpJson('http://www2.kugou.kugou.com/apps/kucodeAndShare/app/', {
+            method: 'POST',
+            headers: {
+              'KG-RC': '1',
+              'KG-THash': 'network_super_call.cpp:3676261689:379',
+              'User-Agent': ''
+            },
+            body: {
+              appid: 1001,
+              clientver: 9020,
+              mid: '21511157a05844bd085308bc76ef3343',
+              clienttime: 640612895,
+              key: '36164c4015e704673c588ee202b9ecb8',
+              data: {
+                id: info.id,
+                type: 3,
+                userid: info.userid,
+                collect_type: 0,
+                page: 1,
+                pagesize: Math.min(200, Math.max(50, Number(info.count || 100)))
+              }
+            }
+          });
+        case 9:
+          step2 = _context84.v;
+          if (step2.ok && step2.data && Array.isArray(step2.data.data) && step2.data.data.length) {
+            rawSongs = step2.data.data;
+          }
+        case 10:
+          if (rawSongs.length) {
+            _context84.n = 11;
+            break;
+          }
+          return _context84.a(2, null);
+        case 11:
+          plTitle = info.name || '酷狗歌单 #' + kgCode;
+          _context84.n = 12;
+          return fetchKugouMusicInfosByHashes(rawSongs, plTitle, 'kgcode');
+        case 12:
+          tracks = _context84.v;
+          if (tracks.length) {
+            _context84.n = 13;
+            break;
+          }
+          return _context84.a(2, null);
+        case 13:
+          hydrateMissingCovers(tracks);
+          return _context84.a(2, {
+            id: 'kg-' + kgCode,
+            title: plTitle,
+            desc: '酷狗码真实导入 · 共 ' + tracks.length + ' 首',
+            cover: normalizeHttpCover(info.img_size && info.img_size.replace('{size}', '240') || info.img) || DEFAULT_TRACKS[1].cover,
+            tracks: tracks
+          });
+        case 14:
+          _context84.p = 14;
+          _t59 = _context84.v;
+          return _context84.a(2, null);
+      }
+    }, _callee83, null, [[2, 14]]);
+  }));
+  return _fetchKugouCodePlaylist.apply(this, arguments);
+}
+/* 酷狗 & 酷狗概念版分享链接 6 路全格式解析（短链 finalUrl 重定向追踪 + gcid_ + chain + zlist.html + global_collection_id + HTML 内嵌兜底） */
+function fetchKugouSharePlaylist(_x88) {
+  return _fetchKugouSharePlaylist.apply(this, arguments);
+}
+function _fetchKugouSharePlaylist() {
+  _fetchKugouSharePlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee85(rawInput) {
+    var text, urlMatch, startUrl, tryExtractFromUrlOrText, _tryExtractFromUrlOrText, direct, r, fromFinal, html, fromHtml, titleMatch, plTitle, pairs, seen, fnReg, m, raw, k, tracks, _t60;
+    return _regenerator().w(function (_context86) {
+      while (1) switch (_context86.p = _context86.n) {
+        case 0:
+          _tryExtractFromUrlOrText = function _tryExtractFromUrlOrT2() {
+            _tryExtractFromUrlOrText = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee84(str) {
+              var clean, gcidParam, chainParam, res, _res4, _res5, gcidShort, decoded, _res6, collectionDirect, _res7, apiUrl, zr, zd, zInfo, zSongs, _plTitle, _tracks4, htmlChain, _res8, spM, _res9;
+              return _regenerator().w(function (_context85) {
+                while (1) switch (_context85.n) {
+                  case 0:
+                    if (str) {
+                      _context85.n = 1;
+                      break;
+                    }
+                    return _context85.a(2, null);
+                  case 1:
+                    clean = str.replace(/#.*$/, '');
+                    gcidParam = clean.match(/global_collection_id=([A-Za-z0-9_]+)/);
+                    chainParam = clean.match(/[?&]chain=([A-Za-z0-9]+)/);
+                    if (!(gcidParam && chainParam)) {
+                      _context85.n = 3;
+                      break;
+                    }
+                    _context85.n = 2;
+                    return fetchKugouByGcidChain(gcidParam[1], chainParam[1]);
+                  case 2:
+                    res = _context85.v;
+                    if (!res) {
+                      _context85.n = 3;
+                      break;
+                    }
+                    return _context85.a(2, res);
+                  case 3:
+                    if (!gcidParam) {
+                      _context85.n = 5;
+                      break;
+                    }
+                    _context85.n = 4;
+                    return fetchKugouByGlobalCollectionId(gcidParam[1], '', '', null);
+                  case 4:
+                    _res4 = _context85.v;
+                    if (!_res4) {
+                      _context85.n = 5;
+                      break;
+                    }
+                    return _context85.a(2, _res4);
+                  case 5:
+                    if (!chainParam) {
+                      _context85.n = 7;
+                      break;
+                    }
+                    _context85.n = 6;
+                    return fetchKugouByChain(chainParam[1]);
+                  case 6:
+                    _res5 = _context85.v;
+                    if (!_res5) {
+                      _context85.n = 7;
+                      break;
+                    }
+                    return _context85.a(2, _res5);
+                  case 7:
+                    gcidShort = clean.match(/(gcid_[A-Za-z0-9_]+)/);
+                    if (!gcidShort) {
+                      _context85.n = 10;
+                      break;
+                    }
+                    _context85.n = 8;
+                    return decodeKugouGcid(gcidShort[1]);
+                  case 8:
+                    decoded = _context85.v;
+                    if (!decoded) {
+                      _context85.n = 10;
+                      break;
+                    }
+                    _context85.n = 9;
+                    return fetchKugouByGlobalCollectionId(decoded, '', '', null);
+                  case 9:
+                    _res6 = _context85.v;
+                    if (!_res6) {
+                      _context85.n = 10;
+                      break;
+                    }
+                    return _context85.a(2, _res6);
+                  case 10:
+                    collectionDirect = clean.match(/(collection_[0-9]+_[0-9]+_[0-9]+)/);
+                    if (!collectionDirect) {
+                      _context85.n = 12;
+                      break;
+                    }
+                    _context85.n = 11;
+                    return fetchKugouByGlobalCollectionId(collectionDirect[1], '', '', null);
+                  case 11:
+                    _res7 = _context85.v;
+                    if (!_res7) {
+                      _context85.n = 12;
+                      break;
+                    }
+                    return _context85.a(2, _res7);
+                  case 12:
+                    if (!clean.includes('zlist.html')) {
+                      _context85.n = 15;
+                      break;
+                    }
+                    apiUrl = clean.replace(/^.*zlist\.html/, 'https://m3ws.kugou.com/zlist/list');
+                    apiUrl += (apiUrl.includes('?') ? '&' : '?') + 'pagesize=100&page=1';
+                    _context85.n = 13;
+                    return kugouHttpJson(apiUrl, {
+                      headers: {
+                        Referer: clean
+                      }
+                    });
+                  case 13:
+                    zr = _context85.v;
+                    zd = zr.ok && zr.data ? zr.data.data || zr.data : null;
+                    zInfo = zd && zd.info && zd.info['0'] ? zd.info['0'] : {};
+                    zSongs = zd && zd.list && Array.isArray(zd.list.info) ? zd.list.info : [];
+                    if (!zSongs.length) {
+                      _context85.n = 15;
+                      break;
+                    }
+                    _plTitle = zInfo.name || '酷狗导入歌单';
+                    _context85.n = 14;
+                    return fetchKugouMusicInfosByHashes(zSongs, _plTitle, 'kgzlist');
+                  case 14:
+                    _tracks4 = _context85.v;
+                    if (!_tracks4.length) {
+                      _context85.n = 15;
+                      break;
+                    }
+                    hydrateMissingCovers(_tracks4);
+                    return _context85.a(2, {
+                      id: 'kgz-' + Date.now(),
+                      title: _plTitle,
+                      desc: '酷狗分享链接真实导入 · 共 ' + _tracks4.length + ' 首',
+                      cover: normalizeHttpCover(String(zInfo.pic || '').replace('{size}', '240')) || DEFAULT_TRACKS[1].cover,
+                      tracks: _tracks4
+                    });
+                  case 15:
+                    htmlChain = clean.match(/\/([A-Za-z0-9]{4,16})\.html(?:\?|$)/);
+                    if (!(htmlChain && !clean.includes('song.html') && !clean.includes('index.html'))) {
+                      _context85.n = 17;
+                      break;
+                    }
+                    _context85.n = 16;
+                    return fetchKugouByChain(htmlChain[1]);
+                  case 16:
+                    _res8 = _context85.v;
+                    if (!_res8) {
+                      _context85.n = 17;
+                      break;
+                    }
+                    return _context85.a(2, _res8);
+                  case 17:
+                    spM = clean.match(/special\/single\/(\d+)/);
+                    if (!spM) {
+                      _context85.n = 19;
+                      break;
+                    }
+                    _context85.n = 18;
+                    return fetchKugouBySpecialId(spM[1]);
+                  case 18:
+                    _res9 = _context85.v;
+                    if (!_res9) {
+                      _context85.n = 19;
+                      break;
+                    }
+                    return _context85.a(2, _res9);
+                  case 19:
+                    return _context85.a(2, null);
+                }
+              }, _callee84);
+            }));
+            return _tryExtractFromUrlOrText.apply(this, arguments);
+          };
+          tryExtractFromUrlOrText = function _tryExtractFromUrlOrT(_x95) {
+            return _tryExtractFromUrlOrText.apply(this, arguments);
+          };
+          if (nativeBridge.isNativeAndroid()) {
+            _context86.n = 1;
+            break;
+          }
+          return _context86.a(2, null);
+        case 1:
+          text = String(rawInput || '').trim();
+          urlMatch = text.match(/https?:\/\/[^\s"'<>）)]+/i);
+          startUrl = urlMatch ? urlMatch[0] : '';
+          _context86.p = 2;
+          _context86.n = 3;
+          return tryExtractFromUrlOrText(startUrl || text);
+        case 3:
+          direct = _context86.v;
+          if (!direct) {
+            _context86.n = 4;
+            break;
+          }
+          return _context86.a(2, direct);
+        case 4:
+          if (!startUrl) {
+            _context86.n = 10;
+            break;
+          }
+          _context86.n = 5;
+          return nativeBridge.httpRequest({
+            url: startUrl,
+            method: 'GET',
+            timeoutMs: 9500,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
+              Referer: 'https://m.kugou.com/'
+            }
+          });
+        case 5:
+          r = _context86.v;
+          if (!r) {
+            _context86.n = 10;
+            break;
+          }
+          if (!(r.finalUrl && r.finalUrl !== startUrl)) {
+            _context86.n = 7;
+            break;
+          }
+          _context86.n = 6;
+          return tryExtractFromUrlOrText(r.finalUrl);
+        case 6:
+          fromFinal = _context86.v;
+          if (!fromFinal) {
+            _context86.n = 7;
+            break;
+          }
+          return _context86.a(2, fromFinal);
+        case 7:
+          html = String(r.body || '');
+          if (!html) {
+            _context86.n = 10;
+            break;
+          }
+          _context86.n = 8;
+          return tryExtractFromUrlOrText(html);
+        case 8:
+          fromHtml = _context86.v;
+          if (!fromHtml) {
+            _context86.n = 9;
+            break;
+          }
+          return _context86.a(2, fromHtml);
+        case 9:
+          titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+          plTitle = titleMatch ? titleMatch[1].replace(/[-_].*酷狗.*$/i, '').trim() : '酷狗导入歌单';
+          pairs = [];
+          seen = new Set();
+          fnReg = /"filename"\s*:\s*"([^"]+)"/g;
+          while ((m = fnReg.exec(html)) !== null && pairs.length < 100) {
+            raw = m[1].replace(/\\u([0-9a-fA-F]{4})/g, function (_, h) {
+              return String.fromCharCode(parseInt(h, 16));
+            });
+            k = normalizeMusicText(raw);
+            if (raw && !seen.has(k)) {
+              seen.add(k);
+              pairs.push({
+                filename: raw
+              });
+            }
+          }
+          if (!pairs.length) {
+            _context86.n = 10;
+            break;
+          }
+          tracks = buildKugouImportedTracks(pairs, plTitle, 'kghtml');
+          if (!tracks.length) {
+            _context86.n = 10;
+            break;
+          }
+          hydrateMissingCovers(tracks);
+          return _context86.a(2, {
+            id: 'kg-' + Date.now(),
+            title: plTitle,
+            desc: '酷狗分享页真实导入 · 共 ' + tracks.length + ' 首',
+            cover: DEFAULT_TRACKS[1].cover,
+            tracks: tracks
+          });
+        case 10:
+          _context86.n = 12;
+          break;
+        case 11:
+          _context86.p = 11;
+          _t60 = _context86.v;
+        case 12:
+          return _context86.a(2, null);
+      }
+    }, _callee85, null, [[2, 11]]);
   }));
   return _fetchKugouSharePlaylist.apply(this, arguments);
 }
@@ -11041,29 +13636,29 @@ function startLocalApkUpdate() {
   return _startLocalApkUpdate.apply(this, arguments);
 }
 function _startLocalApkUpdate() {
-  _startLocalApkUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee68() {
-    var res, _t45;
-    return _regenerator().w(function (_context68) {
-      while (1) switch (_context68.p = _context68.n) {
+  _startLocalApkUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee86() {
+    var res, _t61;
+    return _regenerator().w(function (_context87) {
+      while (1) switch (_context87.p = _context87.n) {
         case 0:
           nativeBridge.haptic('click');
           if (nativeBridge.isNativeAndroid()) {
-            _context68.n = 1;
+            _context87.n = 1;
             break;
           }
           showMiniNotice('请在安卓手机 App 内使用本地安装包更新');
-          return _context68.a(2);
+          return _context87.a(2);
         case 1:
-          _context68.p = 1;
-          _context68.n = 2;
+          _context87.p = 1;
+          _context87.n = 2;
           return nativeBridge.pickAndInstallLocalApk();
         case 2:
-          res = _context68.v;
+          res = _context87.v;
           if (!(!res || res.cancelled)) {
-            _context68.n = 3;
+            _context87.n = 3;
             break;
           }
-          return _context68.a(2);
+          return _context87.a(2);
         case 3:
           if (res.needPermission) {
             setUpdateStatusUI('需要安装权限', '请在系统设置中允许 JoeFree 安装未知应用，开启后回来再点一次即可本地更新。', 'err');
@@ -11072,42 +13667,42 @@ function _startLocalApkUpdate() {
             setUpdateStatusUI('已唤起本地安装', '本地 APK 校验通过，请在系统弹窗中点击「更新 / 安装」即可无损覆盖升级。', 'ok');
             showMiniNotice('正在调起系统安装器覆盖更新...');
           }
-          _context68.n = 5;
+          _context87.n = 5;
           break;
         case 4:
-          _context68.p = 4;
-          _t45 = _context68.v;
-          showMiniNotice('本地更新失败：' + (_t45 && _t45.message ? _t45.message : '请选择正确的 APK 文件'));
+          _context87.p = 4;
+          _t61 = _context87.v;
+          showMiniNotice('本地更新失败：' + (_t61 && _t61.message ? _t61.message : '请选择正确的 APK 文件'));
         case 5:
-          return _context68.a(2);
+          return _context87.a(2);
       }
-    }, _callee68, null, [[1, 4]]);
+    }, _callee86, null, [[1, 4]]);
   }));
   return _startLocalApkUpdate.apply(this, arguments);
 }
 /* QQ 音乐公开歌单真实解析（支持粘贴 y.qq.com 歌单链接或数字 ID） */
-function fetchQqPlaylistById(_x66) {
+function fetchQqPlaylistById(_x89) {
   return _fetchQqPlaylistById.apply(this, arguments);
 }
 function _fetchQqPlaylistById() {
-  _fetchQqPlaylistById = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee69(disstid) {
+  _fetchQqPlaylistById = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee87(disstid) {
     var url, r, cd, tracks;
-    return _regenerator().w(function (_context69) {
-      while (1) switch (_context69.n) {
+    return _regenerator().w(function (_context88) {
+      while (1) switch (_context88.n) {
         case 0:
           url = 'https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&disstid=' + encodeURIComponent(disstid) + '&format=json';
-          _context69.n = 1;
+          _context88.n = 1;
           return smartFetchJson(url, 8500, {
             Referer: 'https://y.qq.com/'
           });
         case 1:
-          r = _context69.v;
+          r = _context88.v;
           cd = r.ok && r.data && Array.isArray(r.data.cdlist) ? r.data.cdlist[0] : null;
           if (!(!cd || !Array.isArray(cd.songlist) || !cd.songlist.length)) {
-            _context69.n = 2;
+            _context88.n = 2;
             break;
           }
-          return _context69.a(2, null);
+          return _context88.a(2, null);
         case 2:
           tracks = cd.songlist.slice(0, 100).filter(function (s) {
             return s && s.songname;
@@ -11138,7 +13733,7 @@ function _fetchQqPlaylistById() {
               lyrics: []
             };
           });
-          return _context69.a(2, {
+          return _context88.a(2, {
             id: 'qq-' + disstid,
             title: String(cd.dissname || 'QQ歌单 #' + disstid).replace(/&#\d+;/g, ''),
             desc: 'QQ音乐真实导入 · 共 ' + tracks.length + ' 首',
@@ -11146,7 +13741,7 @@ function _fetchQqPlaylistById() {
             tracks: tracks
           });
       }
-    }, _callee69);
+    }, _callee87);
   }));
   return _fetchQqPlaylistById.apply(this, arguments);
 }
@@ -11160,105 +13755,109 @@ function confirmImportExternalPlaylist() {
   return _confirmImportExternalPlaylist.apply(this, arguments);
 }
 function _confirmImportExternalPlaylist() {
-  _confirmImportExternalPlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee70() {
-    var input, btn, raw, isQqLink, isKugouLink, idMatch, plId, loaded, urlMatch, acc, cookieStr;
-    return _regenerator().w(function (_context70) {
-      while (1) switch (_context70.n) {
+  _confirmImportExternalPlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee88() {
+    var input, btn, raw, isQqLink, isKugouLink, idMatch, plId, loaded, acc, cookieStr;
+    return _regenerator().w(function (_context89) {
+      while (1) switch (_context89.n) {
         case 0:
           input = document.getElementById('importPlaylistInput');
           btn = document.getElementById('importPlaylistSubmitBtn');
           raw = (input ? input.value : '').trim();
           if (raw) {
-            _context70.n = 1;
+            _context89.n = 1;
             break;
           }
           showMiniNotice('请先粘贴网易云或 QQ 音乐歌单链接 / 数字 ID');
-          return _context70.a(2);
+          return _context89.a(2);
         case 1:
           isQqLink = /qq\.com|gtimg\.cn/i.test(raw);
-          isKugouLink = /kugou\.com|酷狗码/i.test(raw);
+          isKugouLink = /kugou\.com|酷狗|gcid_|collection_\d|global_collection_id|chain=/i.test(raw);
           idMatch = raw.match(/[?&](?:id|disstid)=(\d+)/) || raw.match(/playlist\/(\d+)/) || raw.match(/(\d{5,12})/);
           if (!(!isKugouLink && !idMatch)) {
-            _context70.n = 2;
+            _context89.n = 2;
             break;
           }
-          showMiniNotice('未识别到有效歌单链接或酷狗码，请复制网易云 / QQ 歌单链接或酷狗码');
-          return _context70.a(2);
+          showMiniNotice('未识别到有效歌单链接或酷狗码，请复制网易云 / QQ / 酷狗概念版分享链接或酷狗码');
+          return _context89.a(2);
         case 2:
           plId = idMatch ? idMatch[1] : '';
           if (btn) btn.textContent = '正在拉取真实歌单曲目...';
           loaded = null;
           if (!isKugouLink) {
-            _context70.n = 6;
+            _context89.n = 7;
             break;
           }
-          _context70.n = 3;
-          return fetchKugouCodePlaylist(raw);
+          if (!/https?:\/\/|gcid_|collection_\d|chain=/i.test(raw)) {
+            _context89.n = 4;
+            break;
+          }
+          _context89.n = 3;
+          return fetchKugouSharePlaylist(raw);
         case 3:
-          loaded = _context70.v;
-          if (loaded) {
-            _context70.n = 5;
-            break;
-          }
-          urlMatch = raw.match(/https?:\/\/[^\s]+/i);
-          if (!urlMatch) {
-            _context70.n = 5;
-            break;
-          }
-          _context70.n = 4;
-          return fetchKugouSharePlaylist(urlMatch[0]);
+          loaded = _context89.v;
         case 4:
-          loaded = _context70.v;
-        case 5:
-          _context70.n = 13;
-          break;
-        case 6:
-          if (!isQqLink) {
-            _context70.n = 8;
+          if (loaded) {
+            _context89.n = 6;
             break;
           }
-          _context70.n = 7;
-          return fetchQqPlaylistById(plId);
-        case 7:
-          loaded = _context70.v;
-          _context70.n = 13;
+          _context89.n = 5;
+          return fetchKugouCodePlaylist(raw);
+        case 5:
+          loaded = _context89.v;
+        case 6:
+          _context89.n = 14;
           break;
+        case 7:
+          if (!isQqLink) {
+            _context89.n = 9;
+            break;
+          }
+          _context89.n = 8;
+          return fetchQqPlaylistById(plId);
         case 8:
-          // 纯数字 ID 依次智能尝试：网易云歌单 -> QQ 音乐歌单 -> 酷狗码歌单
+          loaded = _context89.v;
+          _context89.n = 14;
+          break;
+        case 9:
+          // 纯数字依次智能尝试：网易云歌单 -> QQ 音乐歌单 -> 酷狗码歌单
           acc = state.accounts.find(function (a) {
             return a.id === 'netease' && a.connected && a.localToken;
           });
           cookieStr = acc ? acc.localToken.includes('=') ? acc.localToken : 'MUSIC_U=' + acc.localToken : '';
-          _context70.n = 9;
+          _context89.n = 10;
           return fetchNeteasePlaylistById(plId, cookieStr, 100);
-        case 9:
-          loaded = _context70.v;
-          if (loaded) {
-            _context70.n = 11;
-            break;
-          }
-          _context70.n = 10;
-          return fetchQqPlaylistById(plId);
         case 10:
-          loaded = _context70.v;
-        case 11:
+          loaded = _context89.v;
           if (loaded) {
-            _context70.n = 13;
+            _context89.n = 12;
             break;
           }
-          _context70.n = 12;
-          return fetchKugouCodePlaylist(plId);
+          _context89.n = 11;
+          return fetchQqPlaylistById(plId);
+        case 11:
+          loaded = _context89.v;
         case 12:
-          loaded = _context70.v;
+          if (loaded) {
+            _context89.n = 14;
+            break;
+          }
+          _context89.n = 13;
+          return fetchKugouCodePlaylist(plId);
         case 13:
+          loaded = _context89.v;
+        case 14:
           if (btn) btn.textContent = '立即解析并永久导入';
           if (!(!loaded || !loaded.tracks || !loaded.tracks.length)) {
-            _context70.n = 14;
+            _context89.n = 15;
             break;
           }
-          showMiniNotice('拉取失败（请确认该歌单设为公开，或先连接对应账号）');
-          return _context70.a(2);
-        case 14:
+          if (isKugouLink || /^\d{5,12}$/.test(raw) && !isQqLink) {
+            showMiniNotice('拉取失败：若填的是「酷狗个人号/UID」无法无授权读取，请改用酷狗概念版扫码登录或粘贴歌单分享链接/酷狗码');
+          } else {
+            showMiniNotice('拉取失败（请确认该歌单设为公开，或先连接对应账号）');
+          }
+          return _context89.a(2);
+        case 15:
           state.importedPlaylists = (state.importedPlaylists || []).filter(function (p) {
             return String(p.id) !== String(loaded.id);
           });
@@ -11266,9 +13865,9 @@ function _confirmImportExternalPlaylist() {
             id: loaded.id,
             title: loaded.title,
             desc: loaded.desc,
-            badge: isQqLink ? 'QQ音乐导入' : '导入歌单',
+            badge: isKugouLink ? '酷狗导入' : isQqLink ? 'QQ音乐导入' : '导入歌单',
             cover: loaded.cover,
-            tint: isQqLink ? '#10b981' : '#fa233b',
+            tint: isKugouLink ? '#00a8ff' : isQqLink ? '#10b981' : '#fa233b',
             tracks: loaded.tracks
           });
           persistUserVault();
@@ -11280,10 +13879,10 @@ function _confirmImportExternalPlaylist() {
           setTimeout(function () {
             return openPlaylistDetail('imported-' + loaded.id);
           }, 180);
-        case 15:
-          return _context70.a(2);
+        case 16:
+          return _context89.a(2);
       }
-    }, _callee70);
+    }, _callee88);
   }));
   return _confirmImportExternalPlaylist.apply(this, arguments);
 }
@@ -11298,22 +13897,22 @@ function syncLocalVersionLabels() {
   return _syncLocalVersionLabels.apply(this, arguments);
 }
 function _syncLocalVersionLabels() {
-  _syncLocalVersionLabels = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee71() {
+  _syncLocalVersionLabels = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee89() {
     var info, badge, localTxt;
-    return _regenerator().w(function (_context71) {
-      while (1) switch (_context71.n) {
+    return _regenerator().w(function (_context90) {
+      while (1) switch (_context90.n) {
         case 0:
-          _context71.n = 1;
+          _context90.n = 1;
           return nativeBridge.getAppVersion();
         case 1:
-          info = _context71.v;
+          info = _context90.v;
           badge = document.getElementById('aboutVersionBadge');
           localTxt = document.getElementById('aboutLocalVerText');
           if (badge) badge.textContent = 'V' + info.versionName;
           if (localTxt) localTxt.textContent = '当前版本 V' + info.versionName + ' (Build ' + info.versionCode + ')';
-          return _context71.a(2, info);
+          return _context90.a(2, info);
       }
-    }, _callee71);
+    }, _callee89);
   }));
   return _syncLocalVersionLabels.apply(this, arguments);
 }
@@ -11344,45 +13943,45 @@ function openAboutUpdateDrawer() {
   if (drawer) drawer.classList.add('open');
   checkGithubUpdate(false);
 }
-function checkGithubUpdate(_x67) {
+function checkGithubUpdate(_x90) {
   return _checkGithubUpdate.apply(this, arguments);
 }
 function _checkGithubUpdate() {
-  _checkGithubUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee72(manual) {
+  _checkGithubUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee90(manual) {
     var local, btn, manifest, i, r, remoteCode, remoteName, buildTag, hasNewer;
-    return _regenerator().w(function (_context72) {
-      while (1) switch (_context72.n) {
+    return _regenerator().w(function (_context91) {
+      while (1) switch (_context91.n) {
         case 0:
-          _context72.n = 1;
+          _context91.n = 1;
           return syncLocalVersionLabels();
         case 1:
-          local = _context72.v;
+          local = _context91.v;
           btn = document.getElementById('startAutoUpdateBtn');
           setUpdateStatusUI('正在检查...', '正在从 GitHub Release 拉取最新版本号...', 'info');
           manifest = null;
           i = 0;
         case 2:
           if (!(i < GITHUB_VERSION_MANIFESTS.length)) {
-            _context72.n = 5;
+            _context91.n = 5;
             break;
           }
-          _context72.n = 3;
+          _context91.n = 3;
           return smartFetchJson(GITHUB_VERSION_MANIFESTS[i] + '?t=' + Date.now(), 7500);
         case 3:
-          r = _context72.v;
+          r = _context91.v;
           if (!(r.ok && r.data && (r.data.versionCode || r.data.versionName))) {
-            _context72.n = 4;
+            _context91.n = 4;
             break;
           }
           manifest = r.data;
-          return _context72.a(3, 5);
+          return _context91.a(3, 5);
         case 4:
           i++;
-          _context72.n = 2;
+          _context91.n = 2;
           break;
         case 5:
           if (manifest) {
-            _context72.n = 6;
+            _context91.n = 6;
             break;
           }
           latestRemoteRelease = {
@@ -11390,7 +13989,7 @@ function _checkGithubUpdate() {
           };
           setUpdateStatusUI('检查受限', '无法读取版本清单，但你仍可直接点击「立即下载并更新」拉取 GitHub 最新 JoeFree.apk。', 'err');
           if (btn) btn.textContent = '直接下载最新版';
-          return _context72.a(2);
+          return _context91.a(2);
         case 6:
           latestRemoteRelease = manifest;
           remoteCode = Number(manifest.versionCode || 0);
@@ -11406,9 +14005,9 @@ function _checkGithubUpdate() {
             if (manual) showMiniNotice('当前已是最新版本 V' + local.versionName);
           }
         case 7:
-          return _context72.a(2);
+          return _context91.a(2);
       }
-    }, _callee72);
+    }, _callee90);
   }));
   return _checkGithubUpdate.apply(this, arguments);
 }
@@ -11416,27 +14015,27 @@ function startAutoDownloadUpdate() {
   return _startAutoDownloadUpdate.apply(this, arguments);
 }
 function _startAutoDownloadUpdate() {
-  _startAutoDownloadUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee73() {
-    var apkUrl, btn, progWrap, progFill, progStage, progPct, res, _t46;
-    return _regenerator().w(function (_context73) {
-      while (1) switch (_context73.p = _context73.n) {
+  _startAutoDownloadUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee91() {
+    var apkUrl, btn, progWrap, progFill, progStage, progPct, res, _t62;
+    return _regenerator().w(function (_context92) {
+      while (1) switch (_context92.p = _context92.n) {
         case 0:
           if (!autoUpdateDownloading) {
-            _context73.n = 1;
+            _context92.n = 1;
             break;
           }
-          return _context73.a(2);
+          return _context92.a(2);
         case 1:
           apkUrl = latestRemoteRelease && latestRemoteRelease.apkUrl || GITHUB_DEFAULT_APK_URL;
           if (nativeBridge.isNativeAndroid()) {
-            _context73.n = 2;
+            _context92.n = 2;
             break;
           }
           showMiniNotice('正在浏览器打开 GitHub Releases 最新安装包...');
           try {
             window.open('https://github.com/lanhuanjin/Joe/releases/latest', '_blank');
           } catch (_) {}
-          return _context73.a(2);
+          return _context92.a(2);
         case 2:
           autoUpdateDownloading = true;
           btn = document.getElementById('startAutoUpdateBtn');
@@ -11449,11 +14048,11 @@ function _startAutoDownloadUpdate() {
           if (progStage) progStage.textContent = '正在连接下载源...';
           if (progPct) progPct.textContent = '0%';
           if (btn) btn.textContent = '下载中...';
-          _context73.p = 3;
-          _context73.n = 4;
+          _context92.p = 3;
+          _context92.n = 4;
           return nativeBridge.downloadAndInstallApk(apkUrl);
         case 4:
-          res = _context73.v;
+          res = _context92.v;
           if (res && res.needPermission) {
             setUpdateStatusUI('需要安装权限', '请在系统设置中开启「允许 JoeFree 安装未知应用」，开启后返回再点一次即可自动更新。', 'err');
             showMiniNotice('请先允许 JoeFree 安装应用更新');
@@ -11461,22 +14060,22 @@ function _startAutoDownloadUpdate() {
             setUpdateStatusUI('已唤起安装', '安装包已就绪，请在系统弹窗中点击「更新 / 安装」即可无缝升级。', 'ok');
             showMiniNotice('已下载完成，正在调起安装...');
           }
-          _context73.n = 6;
+          _context92.n = 6;
           break;
         case 5:
-          _context73.p = 5;
-          _t46 = _context73.v;
-          setUpdateStatusUI('下载失败', '下载受阻（' + (_t46 && _t46.message ? _t46.message : '网络波动') + '），可稍后重试。', 'err');
+          _context92.p = 5;
+          _t62 = _context92.v;
+          setUpdateStatusUI('下载失败', '下载受阻（' + (_t62 && _t62.message ? _t62.message : '网络波动') + '），可稍后重试。', 'err');
           showMiniNotice('自动下载失败，请稍后重试');
         case 6:
-          _context73.p = 6;
+          _context92.p = 6;
           autoUpdateDownloading = false;
           if (btn) btn.textContent = '立即下载并更新';
-          return _context73.f(6);
+          return _context92.f(6);
         case 7:
-          return _context73.a(2);
+          return _context92.a(2);
       }
-    }, _callee73, null, [[3, 5, 6, 7]]);
+    }, _callee91, null, [[3, 5, 6, 7]]);
   }));
   return _startAutoDownloadUpdate.apply(this, arguments);
 }
@@ -11854,21 +14453,21 @@ function confirmInstallPluginFromUrl() {
   return _confirmInstallPluginFromUrl.apply(this, arguments);
 }
 function _confirmInstallPluginFromUrl() {
-  _confirmInstallPluginFromUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee76() {
-    var input, url, addedCount, activeCount, fetchRawText, _fetchRawText, installSingleJsPlugin, _installSingleJsPlugin, txt, json, list, _loop, i, cleanSeg, finalName, _t49;
-    return _regenerator().w(function (_context77) {
-      while (1) switch (_context77.p = _context77.n) {
+  _confirmInstallPluginFromUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee94() {
+    var input, url, addedCount, activeCount, fetchRawText, _fetchRawText, installSingleJsPlugin, _installSingleJsPlugin, txt, json, list, _loop2, i, cleanSeg, finalName, _t65;
+    return _regenerator().w(function (_context96) {
+      while (1) switch (_context96.p = _context96.n) {
         case 0:
           _installSingleJsPlugin = function _installSingleJsPlugi2() {
-            _installSingleJsPlugin = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee75(pName, pUrl, pVersion) {
+            _installSingleJsPlugin = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee93(pName, pUrl, pVersion) {
               var code, meta, compiled;
-              return _regenerator().w(function (_context76) {
-                while (1) switch (_context76.n) {
+              return _regenerator().w(function (_context95) {
+                while (1) switch (_context95.n) {
                   case 0:
-                    _context76.n = 1;
+                    _context95.n = 1;
                     return fetchRawText(pUrl);
                   case 1:
-                    code = _context76.v;
+                    code = _context95.v;
                     meta = {
                       id: 'net-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
                       name: pName,
@@ -11890,145 +14489,145 @@ function _confirmInstallPluginFromUrl() {
                     state.plugins.unshift(meta);
                     addedCount++;
                   case 2:
-                    return _context76.a(2);
+                    return _context95.a(2);
                 }
-              }, _callee75);
+              }, _callee93);
             }));
             return _installSingleJsPlugin.apply(this, arguments);
           };
-          installSingleJsPlugin = function _installSingleJsPlugi(_x76, _x77, _x78) {
+          installSingleJsPlugin = function _installSingleJsPlugi(_x97, _x98, _x99) {
             return _installSingleJsPlugin.apply(this, arguments);
           };
           _fetchRawText = function _fetchRawText3() {
-            _fetchRawText = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee74(targetUrl) {
-              var r, _r2, _t47, _t48;
-              return _regenerator().w(function (_context75) {
-                while (1) switch (_context75.p = _context75.n) {
+            _fetchRawText = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee92(targetUrl) {
+              var r, _r3, _t63, _t64;
+              return _regenerator().w(function (_context94) {
+                while (1) switch (_context94.p = _context94.n) {
                   case 0:
                     if (!nativeBridge.isNativeAndroid()) {
-                      _context75.n = 2;
+                      _context94.n = 2;
                       break;
                     }
-                    _context75.n = 1;
+                    _context94.n = 1;
                     return nativeBridge.httpGet(targetUrl, 9000);
                   case 1:
-                    r = _context75.v;
-                    return _context75.a(2, r && r.ok ? r.body : '');
+                    r = _context94.v;
+                    return _context94.a(2, r && r.ok ? r.body : '');
                   case 2:
-                    _context75.p = 2;
-                    _context75.n = 3;
+                    _context94.p = 2;
+                    _context94.n = 3;
                     return fetchWithTimeout(targetUrl, 6500);
                   case 3:
-                    _r2 = _context75.v;
-                    if (!_r2.ok) {
-                      _context75.n = 5;
+                    _r3 = _context94.v;
+                    if (!_r3.ok) {
+                      _context94.n = 5;
                       break;
                     }
-                    _context75.n = 4;
-                    return _r2.text();
+                    _context94.n = 4;
+                    return _r3.text();
                   case 4:
-                    _t47 = _context75.v;
-                    _context75.n = 6;
+                    _t63 = _context94.v;
+                    _context94.n = 6;
                     break;
                   case 5:
-                    _t47 = '';
+                    _t63 = '';
                   case 6:
-                    return _context75.a(2, _t47);
+                    return _context94.a(2, _t63);
                   case 7:
-                    _context75.p = 7;
-                    _t48 = _context75.v;
-                    return _context75.a(2, '');
+                    _context94.p = 7;
+                    _t64 = _context94.v;
+                    return _context94.a(2, '');
                 }
-              }, _callee74, null, [[2, 7]]);
+              }, _callee92, null, [[2, 7]]);
             }));
             return _fetchRawText.apply(this, arguments);
           };
-          fetchRawText = function _fetchRawText2(_x75) {
+          fetchRawText = function _fetchRawText2(_x96) {
             return _fetchRawText.apply(this, arguments);
           };
           input = document.getElementById('pluginUrlInput');
           url = (input ? input.value : '').trim();
           if (!(!url || !/^https?:\/\//i.test(url))) {
-            _context77.n = 1;
+            _context96.n = 1;
             break;
           }
           showMiniNotice('请输入有效的 http/https 插件或订阅源链接');
-          return _context77.a(2);
+          return _context96.a(2);
         case 1:
           showMiniNotice('正在拉取并编译 MusicFree 音源插件...');
           addedCount = 0;
           activeCount = 0;
           if (!url.toLowerCase().includes('.json')) {
-            _context77.n = 10;
+            _context96.n = 10;
             break;
           }
-          _context77.n = 2;
+          _context96.n = 2;
           return fetchRawText(url);
         case 2:
-          txt = _context77.v;
+          txt = _context96.v;
           if (!txt) {
-            _context77.n = 9;
+            _context96.n = 9;
             break;
           }
-          _context77.p = 3;
+          _context96.p = 3;
           json = JSON.parse(txt);
           list = Array.isArray(json.plugins) ? json.plugins : Array.isArray(json) ? json : [];
-          _loop = /*#__PURE__*/_regenerator().m(function _loop() {
+          _loop2 = /*#__PURE__*/_regenerator().m(function _loop2() {
             var item, pName;
-            return _regenerator().w(function (_context74) {
-              while (1) switch (_context74.n) {
+            return _regenerator().w(function (_context93) {
+              while (1) switch (_context93.n) {
                 case 0:
                   item = list[i];
                   if (!(!item || !item.url)) {
-                    _context74.n = 1;
+                    _context93.n = 1;
                     break;
                   }
-                  return _context74.a(2, 1);
+                  return _context93.a(2, 1);
                 case 1:
                   pName = item.name || '远程音源 #' + (i + 1);
                   if (state.plugins.some(function (p) {
                     return p.name === pName;
                   })) {
-                    _context74.n = 2;
+                    _context93.n = 2;
                     break;
                   }
-                  _context74.n = 2;
+                  _context93.n = 2;
                   return installSingleJsPlugin(pName, item.url, item.version);
                 case 2:
-                  return _context74.a(2);
+                  return _context93.a(2);
               }
-            }, _loop);
+            }, _loop2);
           });
           i = 0;
         case 4:
           if (!(i < Math.min(5, list.length))) {
-            _context77.n = 7;
+            _context96.n = 7;
             break;
           }
-          return _context77.d(_regeneratorValues(_loop()), 5);
+          return _context96.d(_regeneratorValues(_loop2()), 5);
         case 5:
-          if (!_context77.v) {
-            _context77.n = 6;
+          if (!_context96.v) {
+            _context96.n = 6;
             break;
           }
-          return _context77.a(3, 6);
+          return _context96.a(3, 6);
         case 6:
           i++;
-          _context77.n = 4;
+          _context96.n = 4;
           break;
         case 7:
-          _context77.n = 9;
+          _context96.n = 9;
           break;
         case 8:
-          _context77.p = 8;
-          _t49 = _context77.v;
+          _context96.p = 8;
+          _t65 = _context96.v;
         case 9:
-          _context77.n = 11;
+          _context96.n = 11;
           break;
         case 10:
           cleanSeg = url.split('/').pop().replace(/\.(js|json)$/i, '') || '自定义插件';
           finalName = samplePluginAlias || '插件 · ' + cleanSeg;
-          _context77.n = 11;
+          _context96.n = 11;
           return installSingleJsPlugin(finalName, url, 'v1.0');
         case 11:
           samplePluginAlias = '';
@@ -12043,9 +14642,9 @@ function _confirmInstallPluginFromUrl() {
             showMiniNotice('未能从该链接读取到有效插件清单，请检查链接是否可访问');
           }
         case 12:
-          return _context77.a(2);
+          return _context96.a(2);
       }
-    }, _callee76, null, [[3, 8]]);
+    }, _callee94, null, [[3, 8]]);
   }));
   return _confirmInstallPluginFromUrl.apply(this, arguments);
 }
@@ -12102,7 +14701,18 @@ function bootCodaApp() {
     renderSearchHistory();
   } catch (_) {}
   try {
+    state.lyricTransEnabled = localStorage.getItem('joefree_lyric_trans_on_v1') === '1';
+    var savedLang = localStorage.getItem('joefree_lyric_trans_lang_v1');
+    if (savedLang && LYRIC_LANG_META[savedLang]) state.lyricTransLang = savedLang;
+  } catch (_) {}
+  try {
+    updateLyricTranslationUI();
+  } catch (_) {}
+  try {
     refreshNativeOverlayStatus();
+  } catch (_) {}
+  try {
+    refreshNotificationStyleUI();
   } catch (_) {}
   try {
     if (state.nativeOverlayEnabled && nativeBridge.isNativeAndroid()) {

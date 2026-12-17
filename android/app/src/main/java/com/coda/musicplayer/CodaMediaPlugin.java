@@ -83,9 +83,11 @@ public class CodaMediaPlugin extends Plugin {
     private static String lastArtist = "G-DRAGON/JENNIE";
     private static String lastAlbum = "JoeFree Music";
     private static String lastAudioUrl = "";
+    private static String lastArtworkUrl = "";
     private static long lastPositionMs = 0L;
     private static long lastDurationMs = 204000L;
     private static boolean lastPlaying = false;
+    private static long lastOverlayTickMs = 0L;
 
     @Override
     public void load() {
@@ -148,7 +150,10 @@ public class CodaMediaPlugin extends Plugin {
             lastPlaying = true;
             String artwork = call.getString("artwork", "");
             Integer startPos = call.getInt("startPositionMs", 0);
+            Integer durMs = call.getInt("durationMs", 210000);
             Double vol = call.getDouble("volume", 1.0);
+            lastArtworkUrl = artwork != null ? artwork : "";
+            if (durMs != null && durMs > 1000) lastDurationMs = durMs.longValue();
 
             Intent i = new Intent(ctx, CodaPlaybackService.class);
             i.setAction(CodaPlaybackService.ACTION_PLAY_URL);
@@ -157,8 +162,9 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("artist", lastArtist);
             i.putExtra("album", lastAlbum);
             i.putExtra("url", url);
-            i.putExtra("artwork", artwork);
+            i.putExtra("artwork", lastArtworkUrl);
             i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
+            i.putExtra("durationMs", lastDurationMs);
             i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
             ctx.startService(i);
             serviceStarted = true;
@@ -615,7 +621,7 @@ public class CodaMediaPlugin extends Plugin {
                 int redirects = 0;
                 int status = 0;
 
-                while (redirects < 5) {
+                while (redirects < 8) {
                     URL u = new URL(currentUrl);
                     conn = (HttpURLConnection) u.openConnection();
                     conn.setRequestMethod(method);
@@ -702,6 +708,7 @@ public class CodaMediaPlugin extends Plugin {
                 ret.put("status", status);
                 ret.put("ok", status >= 200 && status < 300);
                 ret.put("cookies", cookieBuilder.toString());
+                ret.put("finalUrl", currentUrl);
                 if (asBinary) {
                     ret.put("base64", Base64.encodeToString(rawBytes, Base64.NO_WRAP));
                     ret.put("body", "");
@@ -959,10 +966,42 @@ public class CodaMediaPlugin extends Plugin {
             lastTitle = call.getString("title", "JoeFree");
             lastArtist = call.getString("artist", "");
             lastAlbum = call.getString("album", "JoeFree Music");
+            String art = call.getString("artwork", "");
+            if (art != null && art.startsWith("http")) lastArtworkUrl = art;
+            Integer dur = call.getInt("duration", 210000);
+            if (dur != null && dur > 1000) lastDurationMs = dur.longValue();
             syncOverlayIfNeeded(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void setNotificationStyle(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String style = call.getString("style", "auto");
+            CodaPlaybackService.setNotifStylePref(ctx, style);
+            if (serviceStarted) {
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_REFRESH_NOTIF);
+                ctx.startService(i);
+            }
+            JSObject ret = new JSObject();
+            ret.put("style", CodaPlaybackService.getNotifStylePref(ctx));
+            ret.put("isVivo", CodaPlaybackService.isVivoOrIqooDevice());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("setNotificationStyle failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void getNotificationStyle(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("style", CodaPlaybackService.getNotifStylePref(getContext()));
+        ret.put("isVivo", CodaPlaybackService.isVivoOrIqooDevice());
+        call.resolve(ret);
     }
 
     @PluginMethod
@@ -1087,6 +1126,29 @@ public class CodaMediaPlugin extends Plugin {
         }
     }
 
+    public static void updateOverlayProgressIfRunning(Context ctx, String title, String artist, String artwork, boolean playing, long posMs, long durMs) {
+        lastPositionMs = posMs;
+        if (durMs > 1000L) lastDurationMs = durMs;
+        lastPlaying = playing;
+        if (!floatingIslandEnabled || !overlayRunning) return;
+        long now = System.currentTimeMillis();
+        if (now - lastOverlayTickMs < 950L) return;
+        lastOverlayTickMs = now;
+        try {
+            if (!Settings.canDrawOverlays(ctx)) return;
+            Intent showIntent = new Intent(ctx, FloatingIslandOverlayService.class);
+            showIntent.setAction(FloatingIslandOverlayService.ACTION_UPDATE);
+            showIntent.putExtra("title", title != null ? title : lastTitle);
+            showIntent.putExtra("artist", artist != null ? artist : lastArtist);
+            showIntent.putExtra("artwork", artwork != null ? artwork : lastArtworkUrl);
+            showIntent.putExtra("isPlaying", playing);
+            showIntent.putExtra("positionMs", posMs);
+            showIntent.putExtra("durationMs", lastDurationMs);
+            ctx.startService(showIntent);
+        } catch (Exception ignored) {
+        }
+    }
+
     private void syncOverlayIfNeeded(Context ctx) {
         try {
             if (!floatingIslandEnabled || !Settings.canDrawOverlays(ctx)) {
@@ -1100,7 +1162,10 @@ public class CodaMediaPlugin extends Plugin {
             showIntent.setAction(FloatingIslandOverlayService.ACTION_UPDATE);
             showIntent.putExtra("title", lastTitle);
             showIntent.putExtra("artist", lastArtist);
+            showIntent.putExtra("artwork", lastArtworkUrl);
             showIntent.putExtra("isPlaying", lastPlaying);
+            showIntent.putExtra("positionMs", lastPositionMs);
+            showIntent.putExtra("durationMs", lastDurationMs);
             ctx.startService(showIntent);
             overlayRunning = true;
         } catch (Exception ignored) {

@@ -194,6 +194,12 @@ assert(!accBlock.includes('connected: true'), 'All 6 accounts must default to co
 
 assert(srcJs.includes('setPositionState') && srcJs.includes("'seekto'") && srcJs.includes('artwork:'), 'Incomplete MediaSession implementation');
 assert(manifest.includes('FOREGROUND_SERVICE_MEDIA_PLAYBACK') && manifest.includes('WAKE_LOCK') && manifest.includes('CodaPlaybackService'), 'AndroidManifest missing playback service or permissions');
+assert(playbackSvc.includes('buildCenteredCustomNotification') && playbackSvc.includes('DecoratedCustomViewStyle') && playbackSvc.includes('isVivoOrIqooDevice'), 'Missing vivo/OriginOS centered progress bar notification card');
+assert(mediaPlugin.includes('ret.put("finalUrl"') && mediaPlugin.includes('public void setNotificationStyle('), 'CodaMediaPlugin missing finalUrl redirect tracking or notification style switcher');
+assert(srcJs.includes('LYRICS_IMMERSIVE_DELAY_MS = 1500') && srcJs.includes('wakeLyricsControls') && css.includes('.lyrics-mode.lyrics-immersive'), 'Missing 1.5s auto-hide immersive lyrics controls');
+assert(srcJs.includes('ensureTrackLyricTranslation') && srcJs.includes('translateLinesViaYoudao') && html.includes('id="lyricTranslateBtn"') && html.includes('id="lyricLangPopover"'), 'Missing Apple Music multi-language lyric translation');
+assert(srcJs.includes('joefreeMd5') && srcJs.includes('pollKugouQrStatus') && srcJs.includes('syncRealKugouUserPlaylists') && srcJs.includes('fetchKugouByGlobalCollectionId'), 'Missing Kugou Concept official QR login or 6-path playlist importer');
+assert(srcJs.includes('fetchNeteaseSimilarGraphTracks') && srcJs.includes('fetchDeezerRelatedGraphTracks') && srcJs.includes('sampleBanditScore') && srcJs.includes('dislikeDiscoverTrack'), 'Missing JoeRec V2 collaborative graph & Thompson Bandit recommendation engine');
 
 if (errors.length > 0) {
   console.error('Verification FAILED with', errors.length, 'error(s):');

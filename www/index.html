@@ -107,7 +107,7 @@
             <div class="flex items-end justify-between px-0.5">
               <div class="min-w-0">
                 <h2 class="text-[19px] font-bold tracking-tight">为你推荐</h2>
-                <p id="spotifyProfileSummary" class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">Spotify 三路混合算法 · 下滑自动加载更多</p>
+                <p id="spotifyProfileSummary" class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">协同图谱 + 完播反馈 + 探索均衡 · 下滑加载更多</p>
               </div>
               <button
                 id="spotifyRefreshBtn"
@@ -319,8 +319,8 @@
                 </svg>
               </span>
               <div class="min-w-0">
-                <div class="text-[14px] font-semibold">通过链接 / ID 导入外部歌单</div>
-                <div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">粘贴网易云歌单链接或 ID，原样同步整张歌单</div>
+                <div class="text-[14px] font-semibold">通过链接 / 酷狗码导入外部歌单</div>
+                <div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">支持网易云 / QQ / 酷狗概念版分享链接与酷狗码</div>
               </div>
             </div>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
@@ -657,7 +657,7 @@
 
         <!-- 中央舞台：唱片模式 <-> 歌词模式联动 -->
         <div id="fullStageArea" class="full-stage-area" onclick="handleStageTap(event)">
-          <!-- 歌词模式顶部紧凑曲目栏 -->
+          <!-- 歌词模式顶部紧凑曲目栏（含 Apple Music 同款双语翻译开关与语种选择） -->
           <div class="lyrics-compact-header" onclick="event.stopPropagation()">
             <div class="min-w-0 flex-1">
               <h3 id="compactTitleText" onclick="toggleLyricsMode()" class="text-[15px] font-bold truncate cursor-pointer">Black</h3>
@@ -670,16 +670,49 @@
                 <span class="text-[11px]" style="color: var(--text-muted);">›</span>
               </button>
             </div>
-            <button
-              type="button"
-              onclick="toggleCurrentLike()"
-              aria-label="喜欢"
-              class="w-9 h-9 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
-            >
-              <svg id="compactHeartSvg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
-              </svg>
-            </button>
+            <div class="flex items-center gap-1.5 shrink-0 relative">
+              <div class="lyric-trans-group">
+                <button
+                  id="lyricTranslateBtn"
+                  type="button"
+                  onclick="toggleLyricTranslation()"
+                  aria-label="切换歌词翻译"
+                  class="lyric-trans-btn"
+                >
+                  <span class="text-[12px] font-bold leading-none">译</span>
+                </button>
+                <button
+                  id="lyricLangBtn"
+                  type="button"
+                  onclick="toggleLyricLangPopover(event)"
+                  aria-label="选择翻译语言"
+                  class="lyric-lang-btn"
+                >
+                  <span id="lyricLangLabel" class="text-[10.5px] font-semibold">中</span>
+                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+              </div>
+              <div id="lyricLangPopover" class="lyric-lang-popover" onclick="event.stopPropagation()">
+                <div class="text-[10.5px] font-semibold px-2.5 py-1" style="color: var(--text-muted);">歌词翻译目标语言</div>
+                <button type="button" data-lang="zh-CN" onclick="selectLyricTargetLang('zh-CN')" class="lyric-lang-opt">简体中文 (优先官方精译)</button>
+                <button type="button" data-lang="en" onclick="selectLyricTargetLang('en')" class="lyric-lang-opt">English (英语)</button>
+                <button type="button" data-lang="ja" onclick="selectLyricTargetLang('ja')" class="lyric-lang-opt">日本語 (日语)</button>
+                <button type="button" data-lang="ko" onclick="selectLyricTargetLang('ko')" class="lyric-lang-opt">한국어 (韩语)</button>
+                <button type="button" data-lang="fr" onclick="selectLyricTargetLang('fr')" class="lyric-lang-opt">Français (法语)</button>
+                <button type="button" data-lang="es" onclick="selectLyricTargetLang('es')" class="lyric-lang-opt">Español (西班牙语)</button>
+                <button type="button" data-lang="roma" onclick="selectLyricTargetLang('roma')" class="lyric-lang-opt">音译 / 罗马音 (日韩)</button>
+              </div>
+              <button
+                type="button"
+                onclick="toggleCurrentLike()"
+                aria-label="喜欢"
+                class="w-9 h-9 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+              >
+                <svg id="compactHeartSvg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                </svg>
+              </button>
+            </div>
           </div>
 
           <!-- 大黑胶载体 -->
@@ -716,8 +749,9 @@
                 </svg>
               </button>
             </div>
-            <div class="mt-4 space-y-1.5 min-h-[54px] cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
+            <div class="mt-4 space-y-1 min-h-[54px] cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
               <p id="vinylSingleLyricLine" class="lyric-sweep-active text-[16px] font-semibold leading-snug line-clamp-1"></p>
+              <p id="vinylSingleLyricTrans" class="hidden text-[12.5px] font-medium leading-snug line-clamp-1" style="color: var(--text-sub);"></p>
               <p id="vinylNextLyricLine" class="text-[13.5px] font-normal leading-snug line-clamp-1 transition-opacity duration-300" style="color: var(--text-muted);"></p>
             </div>
           </div>
@@ -726,8 +760,8 @@
           <div id="lyricsScrollStage" class="lyrics-scroll-stage no-scrollbar"></div>
         </div>
 
-        <!-- 底部播放控制区 -->
-        <div class="px-6 pt-2 pb-5 shrink-0 space-y-3 relative">
+        <!-- 底部播放控制区（歌词模式 1.5 秒无操作自动丝滑隐藏，轻触屏幕即刻唤起） -->
+        <div id="fullPlayerControls" class="full-player-controls px-6 pt-2 pb-5 shrink-0 space-y-3 relative">
           <div>
             <div id="smoothSeekWrap" class="smooth-seek-wrap">
               <div class="smooth-seek-track">
@@ -1257,7 +1291,7 @@
         <!-- 分组 2：系统能力 -->
         <div class="space-y-1.5 shrink-0">
           <div class="text-[10.5px] font-semibold uppercase tracking-wider px-1" style="color: var(--text-muted);">系统能力</div>
-          <div class="am-grouped-card px-3 py-2.5 space-y-1.5">
+          <div class="am-grouped-card px-3 py-2.5 space-y-2">
             <button
               id="nativeIslandPermBtn"
               type="button"
@@ -1269,8 +1303,23 @@
               <span id="nativeIslandPermStatus" class="text-sky-500 font-semibold shrink-0 ml-2">去开启</span>
             </button>
             <p id="nativeIslandHintText" class="text-[10px] px-0.5 leading-snug" style="color: var(--text-muted);">
-              适配 Android 10–16 · 授权后可开关系统全局悬浮岛
+              适配 Android 10–16 · vivo 原子岛受厂商白名单限制，开启全局悬浮岛可免 Root 直接顶部上岛
             </p>
+            <div class="pt-1.5 space-y-1" style="border-top: 0.5px solid var(--divider);">
+              <button
+                id="notifStyleToggleBtn"
+                type="button"
+                onclick="cycleNotificationStyle()"
+                class="w-full py-1.5 px-2 rounded-xl text-[12px] font-medium flex items-center justify-between active:opacity-70 transition-opacity"
+                style="background: var(--input-bg); color: var(--text-main);"
+              >
+                <span>通知栏卡片样式</span>
+                <span id="notifStyleSummary" class="text-sky-500 font-semibold shrink-0 ml-2">自动适配</span>
+              </button>
+              <p class="text-[10px] px-0.5 leading-snug" style="color: var(--text-muted);">
+                vivo / OriginOS 默认启用居中进度卡片；其他品牌默认系统 MediaStyle
+              </p>
+            </div>
           </div>
         </div>
 
@@ -1293,7 +1342,7 @@
             <button type="button" onclick="openAboutUpdateDrawer()" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
               <span class="text-[13px] font-medium">关于软件 · 更新</span>
               <div class="flex items-center gap-1">
-                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.13</span>
+                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.14</span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </div>
             </button>
@@ -1453,12 +1502,15 @@
           </button>
         </div>
         <p class="text-[12px] leading-relaxed" style="color: var(--text-sub);">
-          支持粘贴 <strong>网易云歌单链接 / ID</strong>、<strong>QQ 音乐歌单链接 / ID</strong>，或 <strong>酷狗 / 酷狗概念版「酷狗码」（纯数字分享码）</strong>，一首不差还原整张歌单并永久保存：
+          支持粘贴 <strong>网易云 / QQ 音乐歌单链接或 ID</strong>，以及 <strong>酷狗 / 酷狗概念版歌单分享链接（t1.kugou.com / gcid / chain）或酷狗码</strong>，完整还原歌单并永久保存：
+        </p>
+        <p class="text-[11px] leading-relaxed px-2.5 py-1.5 rounded-xl" style="background: rgba(56, 189, 248, 0.1); color: var(--text-sub);">
+          提示：酷狗「个人酷狗号(UID)」不支持无授权直拉私密歌单——同步酷狗概念版个人歌单请到「我的 → 酷狗概念版」<strong>官方扫码登录</strong>，或分享歌单后粘贴<strong>分享链接 / 酷狗码</strong>。
         </p>
         <input
           id="importPlaylistInput"
           type="text"
-          placeholder="粘贴网易云/QQ歌单链接，或酷狗码（如 8823412）"
+          placeholder="粘贴网易云 / QQ / 酷狗概念版分享链接，或酷狗码"
           class="w-full h-10 px-3.5 rounded-xl text-[12.5px] coda-input focus:outline-none"
         />
         <button
@@ -1488,7 +1540,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.13</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.14</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
