@@ -1,13 +1,16 @@
-name: Build Coda Android APK
+name: Build JoeFree Android APK
 
 on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
-    name: Build Debug APK
+    name: Build JoeFree.apk
     runs-on: ubuntu-latest
 
     steps:
@@ -28,7 +31,6 @@ jobs:
 
       - name: Verify pre-installed Android SDK & accept licenses
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME}"
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
@@ -61,9 +63,25 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
 
-      - name: Upload Debug APK artifact
+      - name: Package JoeFree.apk
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk dist/JoeFree.apk
+          ls -lh dist/JoeFree.apk
+
+      - name: Publish JoeFree.apk to GitHub Releases (Mobile Direct Download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: JoeFree 最新安卓安装包
+          body: |
+            手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（无需解压压缩包）。
+          files: dist/JoeFree.apk
+          make_latest: true
+
+      - name: Upload Actions Artifact Backup
         uses: actions/upload-artifact@v4
         with:
-          name: Coda-Music-Player-Debug-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: JoeFree.apk
+          path: dist/JoeFree.apk
           retention-days: 30
