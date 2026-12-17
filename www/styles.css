@@ -1366,6 +1366,12 @@ html, body {
   color: transparent;
   -webkit-text-fill-color: transparent;
 }
+.lyric-line.active.solid-highlight .lyric-line-text,
+.lyric-sweep-active.solid-highlight {
+  background-image: none !important;
+  color: var(--text-main) !important;
+  -webkit-text-fill-color: var(--text-main) !important;
+}
 .lyric-line.near {
   color: var(--text-sub);
   filter: blur(0.2px);
@@ -1471,7 +1477,7 @@ html, body {
   position: absolute;
   top: 42px;
   right: 0;
-  width: 176px;
+  width: 196px;
   padding: 6px;
   border-radius: 16px;
   background: var(--drawer-bg);

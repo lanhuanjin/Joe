@@ -118,6 +118,7 @@ public class CodaMediaPlugin extends Plugin {
     public static void dispatchPlaybackTick(
             String trackId,
             boolean isPlaying,
+            boolean isBuffering,
             long positionMs,
             long durationMs,
             boolean ended,
@@ -132,6 +133,7 @@ public class CodaMediaPlugin extends Plugin {
         JSObject payload = new JSObject();
         payload.put("trackId", trackId != null ? trackId : "");
         payload.put("isPlaying", isPlaying);
+        payload.put("isBuffering", isBuffering);
         payload.put("positionMs", positionMs);
         payload.put("durationMs", durationMs);
         payload.put("ended", ended);
@@ -165,6 +167,7 @@ public class CodaMediaPlugin extends Plugin {
             lastAudioUrl = url;
             lastPlaying = true;
             String artwork = call.getString("artwork", "");
+            String referer = call.getString("referer", "");
             Integer startPos = call.getInt("startPositionMs", 0);
             Integer durMs = call.getInt("durationMs", 210000);
             Double vol = call.getDouble("volume", 1.0);
@@ -179,6 +182,7 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("album", lastAlbum);
             i.putExtra("url", url);
             i.putExtra("artwork", lastArtworkUrl);
+            if (referer != null && !referer.isEmpty()) i.putExtra("referer", referer);
             i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
             i.putExtra("durationMs", lastDurationMs);
             i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
@@ -719,7 +723,7 @@ public class CodaMediaPlugin extends Plugin {
                     }
 
                     status = conn.getResponseCode();
-                    if ("GET".equals(method) && (status == HttpURLConnection.HTTP_MOVED_TEMP
+                    if (("GET".equals(method) || "HEAD".equals(method)) && (status == HttpURLConnection.HTTP_MOVED_TEMP
                             || status == HttpURLConnection.HTTP_MOVED_PERM
                             || status == HttpURLConnection.HTTP_SEE_OTHER
                             || status == 307
@@ -772,6 +776,7 @@ public class CodaMediaPlugin extends Plugin {
                 ret.put("ok", status >= 200 && status < 300);
                 ret.put("cookies", cookieBuilder.toString());
                 ret.put("finalUrl", currentUrl);
+                ret.put("contentLength", conn.getContentLengthLong());
                 if (asBinary) {
                     ret.put("base64", Base64.encodeToString(rawBytes, Base64.NO_WRAP));
                     ret.put("body", "");
@@ -1065,6 +1070,75 @@ public class CodaMediaPlugin extends Plugin {
         ret.put("style", CodaPlaybackService.getNotifStylePref(getContext()));
         ret.put("isVivo", CodaPlaybackService.isVivoOrIqooDevice());
         call.resolve(ret);
+    }
+
+    /**
+     * 查询 vivo OriginOS 6 真·系统原生原子岛（SuperX + Shizuku）支持与注册状态
+     */
+    @PluginMethod
+    public void getOriginIslandStatus(PluginCall call) {
+        Context ctx = getContext();
+        JSObject ret = new JSObject();
+        ret.put("supported", OriginOsNativeIsland.isSupportedOriginOsDevice());
+        ret.put("enabled", OriginOsNativeIsland.isEnabled(ctx));
+        ret.put("registered", OriginOsNativeIsland.isRegistered(ctx));
+        ret.put("shizukuRunning", OriginOsNativeIsland.isShizukuAvailable());
+        ret.put("shizukuGranted", OriginOsNativeIsland.hasShizukuPermission());
+        call.resolve(ret);
+    }
+
+    /**
+     * 一键激活或关闭 vivo OriginOS 6 真·系统原生原子岛（首次经 Shizuku 注册后重启永久有效）
+     */
+    @PluginMethod
+    public void toggleOriginOsNativeIsland(PluginCall call) {
+        final Context ctx = getContext();
+        final boolean targetEnable = Boolean.TRUE.equals(call.getBoolean("enabled", true));
+        // 若此前已注册过白名单，直接切换本地开关并刷新，无需再次运行 Shizuku！
+        if (OriginOsNativeIsland.isRegistered(ctx)) {
+            OriginOsNativeIsland.setEnabledPref(ctx, targetEnable, true);
+            if (serviceStarted) {
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_REFRESH_NOTIF);
+                ctx.startService(i);
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("enabled", targetEnable);
+            ret.put("message", targetEnable ? "已开启 vivo 系统原生原子岛" : "已关闭 vivo 系统原生原子岛");
+            call.resolve(ret);
+            return;
+        }
+        OriginOsNativeIsland.registerViaShizuku(ctx, targetEnable, (ok, reason) -> {
+            if (ok && serviceStarted) {
+                try {
+                    Intent i = new Intent(ctx, CodaPlaybackService.class);
+                    i.setAction(CodaPlaybackService.ACTION_REFRESH_NOTIF);
+                    ctx.startService(i);
+                } catch (Exception ignored) {
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", ok);
+            ret.put("enabled", OriginOsNativeIsland.isEnabled(ctx));
+            ret.put("message", reason != null ? reason : "");
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void updateLiveLyric(PluginCall call) {
+        try {
+            if (serviceStarted && OriginOsNativeIsland.isEnabled(getContext())) {
+                String lyric = call.getString("lyric", "");
+                Intent i = new Intent(getContext(), CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_UPDATE_LYRIC);
+                i.putExtra("lyric", lyric != null ? lyric : "");
+                getContext().startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
     }
 
     @PluginMethod

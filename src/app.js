@@ -245,18 +245,50 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.15', versionCode: 15, isWebPreview: true };
+      return { versionName: '1.0.16', versionCode: 16, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.15',
-        versionCode: Number((res && res.versionCode) || 15),
+        versionName: (res && res.versionName) || '1.0.16',
+        versionCode: Number((res && res.versionCode) || 16),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.15', versionCode: 15, isWebPreview: false };
+      return { versionName: '1.0.16', versionCode: 16, isWebPreview: false };
     }
+  },
+
+  async getOriginIslandStatus() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.getOriginIslandStatus !== 'function') {
+      return { supported: false, enabled: false, registered: false, shizukuRunning: false, shizukuGranted: false };
+    }
+    try {
+      return await plugin.getOriginIslandStatus();
+    } catch (_) {
+      return { supported: false, enabled: false, registered: false, shizukuRunning: false, shizukuGranted: false };
+    }
+  },
+
+  async toggleOriginOsNativeIsland(enabled) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.toggleOriginOsNativeIsland !== 'function') {
+      return { ok: false, enabled: false, message: '请在安卓 vivo / iQOO OriginOS 设备上使用' };
+    }
+    try {
+      return await plugin.toggleOriginOsNativeIsland({ enabled: !!enabled });
+    } catch (e) {
+      return { ok: false, enabled: false, message: (e && e.message) || '注册失败' };
+    }
+  },
+
+  updateLiveLyric(lyricText) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.updateLiveLyric !== 'function') return;
+    try {
+      plugin.updateLiveLyric({ lyric: String(lyricText || '').slice(0, 80) });
+    } catch (_) {}
   },
 
   async setSmartTransition(sec) {
@@ -321,6 +353,7 @@ const nativeBridge = {
         album: track.album || 'JoeFree Music',
         url: url,
         artwork: (track.cover && /^https?:\/\//.test(track.cover)) ? track.cover : '',
+        referer: track.audioReferer || '',
         startPositionMs: Math.max(0, Math.round((startPosSec || 0) * 1000)),
         durationMs: Math.max(10000, Math.round(durSec * 1000)),
         volume: Math.max(0, Math.min(1, volume == null ? 1.0 : volume))
@@ -773,9 +806,13 @@ const state = {
   theme: 'dark',
   surfaceStyle: 'solid', // 'solid' | 'glass'
   nativeExoActive: false,
+  nativeExoBuffering: false,
   fpsMode: 'max', // '30' | '60' | 'max'
   rocketExhaustOn: true,
   nativeOverlayEnabled: false,
+  originIslandNativeEnabled: false,
+  lyricSweepMode: 'vocal', // 'vocal' (智能人声时长渐进) | 'solid' (整行清晰高亮)
+  lyricOffsets: {}, // { trackKey: offsetSec }
   volumeTier: 100, // 100 | 50 | 20
   actualGain: 1.0,
   playMode: 'loop', // 'loop' | 'one' | 'shuffle'
@@ -2814,18 +2851,50 @@ function isInstrumentalTrack(track) {
 function parseLrcText(lrcStr) {
   if (!lrcStr || typeof lrcStr !== 'string') return [];
   const lines = lrcStr.split('\n');
+  let offsetSec = 0;
+  // 精准读取 LRC 标准头部 [offset:±ms] 校准标签（很多慢半拍/快半拍就是因为忽略了 offset！）
+  const offMatch = lrcStr.match(/\[offset\s*:\s*([+-]?\d+)\]/i);
+  if (offMatch) {
+    offsetSec = Number(offMatch[1] || 0) / 1000;
+  }
+
   const result = [];
   const timeReg = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+  const wordReg = /<(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?>([^<]*)/g;
+
   lines.forEach((line) => {
-    const text = line.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, '').trim();
-    if (!text) return;
+    const rawBody = line.replace(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g, '').trim();
+    if (!rawBody) return;
+
+    // 兼容逐字增强 LRC (<mm:ss.xx>词)
+    let words = null;
+    if (rawBody.indexOf('<') >= 0 && /<\d{1,2}:\d{2}/.test(rawBody)) {
+      const parsedWords = [];
+      let wm;
+      wordReg.lastIndex = 0;
+      while ((wm = wordReg.exec(rawBody)) !== null) {
+        const wMin = parseInt(wm[1], 10);
+        const wSec = parseInt(wm[2], 10);
+        const wMs = wm[3] ? parseInt(wm[3].padEnd(3, '0'), 10) : 0;
+        const wTime = Math.max(0, wMin * 60 + wSec + wMs / 1000 - offsetSec);
+        if (wm[4]) parsedWords.push({ time: wTime, text: wm[4] });
+      }
+      if (parsedWords.length >= 2) words = parsedWords;
+    }
+
+    const cleanText = rawBody.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
+    if (!cleanText) return;
+
     let match;
     timeReg.lastIndex = 0;
     while ((match = timeReg.exec(line)) !== null) {
       const min = parseInt(match[1], 10);
       const sec = parseInt(match[2], 10);
       const ms = match[3] ? parseInt(match[3].padEnd(3, '0'), 10) : 0;
-      result.push({ time: min * 60 + sec + ms / 1000, text: text });
+      const lineTime = Math.max(0, min * 60 + sec + ms / 1000 - offsetSec);
+      const entry = { time: lineTime, text: cleanText };
+      if (words) entry.words = words;
+      result.push(entry);
     }
   });
   result.sort((a, b) => a.time - b.time);
@@ -3013,16 +3082,21 @@ async function resolveGdTrackUrl(source, trackId, overrideBr) {
     if (Date.now() < gdCooldownUntil) break;
   }
 
-  // 网易云高可用公共 Meting 备用直链节点（当 GD 音乐台临时限流 429 时无缝顶上，直连网易云 CDN 完整音频）
+  // 网易云高可用公共 Meting 备用直链节点（严格校验 Content-Length >= 1.5MB，绝不放行 0.46MB 30秒VIP试听片段！）
   if (source === 'netease' && /^\d+$/.test(String(trackId))) {
     try {
       const metingUrl = 'https://api.injahow.cn/meting/?server=netease&type=url&id=' + encodeURIComponent(String(trackId));
       if (nativeBridge.isNativeAndroid()) {
         const probe = await nativeBridge.httpRequest({ url: metingUrl, method: 'HEAD', timeoutMs: 5500 });
-        const finalUrl = (probe && probe.finalUrl && probe.finalUrl.startsWith('http')) ? probe.finalUrl : metingUrl;
-        const result = { url: finalUrl, br: 192, size: 0, source: 'meting-netease' };
-        sourceCache.url.set(cacheKey, { ts: Date.now(), value: result });
-        return result;
+        const cl = Number((probe && probe.contentLength) || 0);
+        const finalUrl = (probe && probe.finalUrl && probe.finalUrl.startsWith('http')) ? probe.finalUrl : '';
+        // 只放行真实完整版（> 1.5MB），跳过 30 秒 VIP 试听（通常 0.45~0.75MB）
+        if (finalUrl && cl >= 1500000) {
+          const estBr = cl > 15000000 ? 740 : (cl > 6500000 ? 320 : 192);
+          const result = { url: finalUrl, br: estBr, size: cl, source: 'meting-netease' };
+          sourceCache.url.set(cacheKey, { ts: Date.now(), value: result });
+          return result;
+        }
       }
     } catch (_) {}
   }
@@ -3610,6 +3684,57 @@ async function fetchRealLyricsIfNeeded(track) {
   } catch (_) {}
 }
 
+/* 零登录完整音频兜底：B 站纯音频 DASH 流（fnval=16，只拉高码率音频轨，周杰伦/王力宏/小众歌手免 VIP 完整版！） */
+async function resolveBilibiliDirectAudio(title, artist) {
+  if (!title || !nativeBridge.isNativeAndroid()) return null;
+  const kw = (title + ' ' + (artist || '') + ' 原唱').trim();
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36',
+    Referer: 'https://www.bilibili.com/',
+    Cookie: 'buvid3=JOEFREE-' + Date.now() + 'infoc'
+  };
+  const sr = await smartFetchJson(
+    'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=' + encodeURIComponent(kw),
+    7000,
+    headers
+  );
+  const list = (sr.ok && sr.data && sr.data.data && Array.isArray(sr.data.data.result)) ? sr.data.data.result : [];
+  if (!list.length) return null;
+
+  // 严格过滤翻唱/AI/鬼畜/长合集，优先挑选 2~6 分钟单曲原唱
+  const cleanCandidates = list
+    .map((v) => {
+      const cleanT = String(v.title || '').replace(/<[^>]+>/g, '').trim();
+      const parts = String(v.duration || '0:0').split(':').map(Number);
+      const durSec = parts.length === 2 ? (parts[0] * 60 + parts[1]) : (parts.length === 3 ? (parts[0] * 3600 + parts[1] * 60 + parts[2]) : 210);
+      return { bvid: v.bvid, title: cleanT, artist: v.author || '', duration: durSec };
+    })
+    .filter((v) => v.bvid && v.duration >= 95 && v.duration <= 460 && !isLikelyAiOrCover(v));
+  const best = cleanCandidates.find((v) => normalizeMusicText(v.title).includes(normalizeMusicText(title))) || cleanCandidates[0];
+  if (!best || !best.bvid) return null;
+
+  const viewRes = await smartFetchJson('https://api.bilibili.com/x/web-interface/view?bvid=' + encodeURIComponent(best.bvid), 6000, headers);
+  const cid = viewRes.ok && viewRes.data && viewRes.data.data ? viewRes.data.data.cid : 0;
+  if (!cid) return null;
+
+  const playRes = await smartFetchJson(
+    'https://api.bilibili.com/x/player/playurl?bvid=' + encodeURIComponent(best.bvid) + '&cid=' + encodeURIComponent(String(cid)) + '&fnval=16&fourk=0',
+    7000,
+    headers
+  );
+  const audios = (playRes.ok && playRes.data && playRes.data.data && playRes.data.data.dash && Array.isArray(playRes.data.data.dash.audio))
+    ? playRes.data.data.dash.audio
+    : [];
+  if (!audios.length) return null;
+  // 按码率从高到低挑选最清晰音频流（最高可达 192K–320K AAC / Hi-Res FLAC）
+  const sorted = audios.slice().sort((a, b) => Number(b.bandwidth || 0) - Number(a.bandwidth || 0));
+  const pick = sorted.find((a) => a && (a.baseUrl || a.base_url)) || sorted[0];
+  const audioUrl = pick ? (pick.baseUrl || pick.base_url || '') : '';
+  if (!audioUrl || !audioUrl.startsWith('http')) return null;
+  const kbps = pick.bandwidth ? Math.round(Number(pick.bandwidth) / 1000) : 192;
+  return { url: audioUrl, br: kbps, duration: best.duration };
+}
+
 async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   if (!track || track.isLocal) return track ? track.audioUrl : '';
   if (!forceRetry && track.audioUrl && !track.isPreview) return track.audioUrl;
@@ -3749,6 +3874,23 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
     }
   }
 
+  // 2.5 零登录完整曲目强力兜底：B 站官方纯音频 DASH 流（fnval=16，周杰伦/王力宏/小众独立/日韩零VIP门槛完整版！）
+  if (!track.audioUrl && nativeBridge.isNativeAndroid() && isProviderEnabled('bilibili') && !failedProviders.bilibili) {
+    try {
+      const biliRes = await resolveBilibiliDirectAudio(track.title, primaryArtist);
+      if (biliRes && biliRes.url) {
+        track.audioUrl = biliRes.url;
+        track.audioReferer = 'https://www.bilibili.com/';
+        track.isPreview = false;
+        track.source = 'B站高品完整流';
+        track.qualityTag = formatQualityBadge(biliRes.br || 192, 0, 'audio/mp4');
+        if (biliRes.duration > 35) { track.duration = biliRes.duration; track.originDuration = biliRes.duration; }
+        return track.audioUrl;
+      }
+    } catch (_) {}
+    failedProviders.bilibili = true;
+  }
+
   // 3. 全部完整音源均暂时不可达时的最后兜底
   if (!track.audioUrl) {
     try {
@@ -3826,6 +3968,7 @@ function syncTrackMetaToUI(slideDir) {
   state.activeLyricIndex = -1;
   currentMorphProgress = state.isPlaying ? 1 : 0;
   applyPlayPauseMorphFrame(currentMorphProgress);
+  updateLyricCalibrationUI();
   renderLyricsStage();
   renderAllLists();
   updateMediaSession(track);
@@ -3889,11 +4032,69 @@ function renderLyricsStage() {
   updateActiveLyricHighlight(true);
 }
 
+function getTrackLyricOffsetKey(track) {
+  if (!track) return '';
+  return normalizeMusicText((track.title || '') + '|' + (track.artist || '').split(/[\/,&、]/)[0]);
+}
+
+function getTrackLyricOffset(track) {
+  const k = getTrackLyricOffsetKey(track);
+  if (!k || !state.lyricOffsets) return 0;
+  const v = Number(state.lyricOffsets[k] || 0);
+  return isFinite(v) ? v : 0;
+}
+
+function updateLyricCalibrationUI() {
+  const track = state.queue[state.currentIndex];
+  const off = getTrackLyricOffset(track);
+  const offEl = document.getElementById('lyricOffsetLabel');
+  if (offEl) offEl.textContent = (off > 0 ? '+' : '') + off.toFixed(1) + 's';
+  const modeEl = document.getElementById('lyricSweepModeLabel');
+  if (modeEl) modeEl.textContent = state.lyricSweepMode === 'solid' ? '整行高亮' : '逐句渐进';
+}
+
+function adjustLyricOffset(delta) {
+  const track = state.queue[state.currentIndex];
+  if (!track) return;
+  nativeBridge.haptic('tick');
+  wakeLyricsControls();
+  const k = getTrackLyricOffsetKey(track);
+  if (!k) return;
+  state.lyricOffsets = state.lyricOffsets || {};
+  const next = delta === 0 ? 0 : Math.max(-5, Math.min(5, Number((getTrackLyricOffset(track) + delta).toFixed(1))));
+  if (next === 0) delete state.lyricOffsets[k];
+  else state.lyricOffsets[k] = next;
+  try { localStorage.setItem('joefree_lyric_offsets_v1', JSON.stringify(state.lyricOffsets)); } catch (_) {}
+  updateLyricCalibrationUI();
+  updateActiveLyricHighlight(true);
+  showMiniNotice(next === 0 ? '已恢复歌词原始时间轴' : ('歌词已校准 ' + (next > 0 ? '提前 +' : '延后 ') + next.toFixed(1) + 's'));
+}
+
+function toggleLyricSweepMode() {
+  nativeBridge.haptic('tick');
+  wakeLyricsControls();
+  state.lyricSweepMode = state.lyricSweepMode === 'solid' ? 'vocal' : 'solid';
+  try { localStorage.setItem('joefree_lyric_sweep_mode_v1', state.lyricSweepMode); } catch (_) {}
+  updateLyricCalibrationUI();
+  updateActiveLyricHighlight(true);
+  showMiniNotice(state.lyricSweepMode === 'solid' ? '已切换为「整行清晰高亮」模式' : '已切换为「智能人声时长渐进」模式');
+}
+
+/* 人声实际演唱时长估算：避免短句后面接 10 秒间奏时渐变被拉长 5 倍显得“慢半拍”！ */
+function estimateVocalDurationSec(text, gapSec) {
+  const clean = String(text || '').trim();
+  const cjkCount = (clean.match(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+  const enWords = (clean.replace(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]/g, ' ').match(/[A-Za-z0-9']+/g) || []).length;
+  const est = cjkCount * 0.28 + enWords * 0.36 + 0.55;
+  const maxAllowed = Math.max(0.8, Math.min(gapSec * 0.92, 6.2));
+  return Math.max(Math.min(1.15, maxAllowed), Math.min(est, maxAllowed));
+}
+
 function updateActiveLyricHighlight(instant) {
   const track = state.queue[state.currentIndex];
   if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
 
-  const t = state.currentTime;
+  const t = Math.max(0, state.currentTime + getTrackLyricOffset(track));
   let newIdx = 0;
   for (let i = 0; i < track.lyrics.length; i++) {
     if (t >= track.lyrics[i].time) newIdx = i;
@@ -3907,13 +4108,19 @@ function updateActiveLyricHighlight(instant) {
   const singleTrans = document.getElementById('vinylSingleLyricTrans');
   const nextLine = document.getElementById('vinylNextLyricLine');
   const transArr = getActiveLyricTranslationArray(track);
+  const isSolidMode = state.lyricSweepMode === 'solid';
   if (singleLine && track.lyrics[newIdx]) {
     singleLine.textContent = track.lyrics[newIdx].text;
-    singleLine.style.setProperty('--lyric-pct', '0%');
+    singleLine.classList.toggle('solid-highlight', isSolidMode);
+    singleLine.style.setProperty('--lyric-pct', isSolidMode ? '100%' : '0%');
     if (!instant) {
       singleLine.classList.remove('lyric-line-shift');
       void singleLine.offsetWidth;
       singleLine.classList.add('lyric-line-shift');
+    }
+    // 同步当前行歌词到 vivo OriginOS 6 系统原生原子岛
+    if (state.isPlaying && !isLyricMetaCreditLine(track.lyrics[newIdx].text)) {
+      nativeBridge.updateLiveLyric(track.lyrics[newIdx].text);
     }
   }
   if (singleTrans) {
@@ -3931,6 +4138,7 @@ function updateActiveLyricHighlight(instant) {
   nodes.forEach((node, idx) => {
     const dist = Math.abs(idx - newIdx);
     node.classList.toggle('active', idx === newIdx);
+    node.classList.toggle('solid-highlight', idx === newIdx && isSolidMode);
     node.classList.toggle('near', dist === 1);
     node.classList.toggle('far', dist >= 2);
     if (idx !== newIdx) {
@@ -3950,22 +4158,60 @@ function updateActiveLyricHighlight(instant) {
   updateLyricSweepProgress();
 }
 
-/* 卡拉OK 实时逐句时间插值扫色进度（每帧平滑推进当前句点亮比例 0% -> 100%，方便精准跟唱） */
+/* 精准歌词扫色进度：优先逐字增强时间戳 -> 智能人声时长估测（杜绝间奏拖慢半拍）-> 可一键切整行高亮 */
 function updateLyricSweepProgress() {
   const track = state.queue[state.currentIndex];
   if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
   const idx = state.activeLyricIndex;
   if (idx < 0 || !track.lyrics[idx]) return;
 
-  const startT = Number(track.lyrics[idx].time || 0);
+  const singleLine = document.getElementById('vinylSingleLyricLine');
+  if (state.lyricSweepMode === 'solid') {
+    if (singleLine) singleLine.style.setProperty('--lyric-pct', '100%');
+    if (state.lyricsViewOpen) {
+      const activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
+      if (activeText) activeText.style.setProperty('--lyric-pct', '100%');
+    }
+    return;
+  }
+
+  const lineObj = track.lyrics[idx];
+  const calibratedT = Math.max(0, state.currentTime + getTrackLyricOffset(track));
+  const startT = Number(lineObj.time || 0);
   const nextT = track.lyrics[idx + 1]
     ? Number(track.lyrics[idx + 1].time)
     : Math.max(startT + 3.5, state.duration || (startT + 4));
-  const span = Math.max(0.6, nextT - startT);
-  const pct = Math.max(0, Math.min(100, ((state.currentTime - startT) / span) * 100));
-  const pctStr = pct.toFixed(1) + '%';
+  const gapSpan = Math.max(0.6, nextT - startT);
 
-  const singleLine = document.getElementById('vinylSingleLyricLine');
+  let pct = 0;
+  if (Array.isArray(lineObj.words) && lineObj.words.length >= 2) {
+    // 真正逐字增强时间戳精准插值
+    const totalChars = lineObj.words.reduce((s, w) => s + (w.text ? w.text.length : 1), 0) || 1;
+    let passedChars = 0;
+    for (let i = 0; i < lineObj.words.length; i++) {
+      const w = lineObj.words[i];
+      const wNextT = lineObj.words[i + 1] ? lineObj.words[i + 1].time : nextT;
+      const wLen = w.text ? w.text.length : 1;
+      if (calibratedT >= wNextT) {
+        passedChars += wLen;
+      } else if (calibratedT >= w.time) {
+        const wSpan = Math.max(0.08, wNextT - w.time);
+        passedChars += wLen * Math.max(0, Math.min(1, (calibratedT - w.time) / wSpan));
+        break;
+      } else {
+        break;
+      }
+    }
+    pct = Math.max(0, Math.min(100, (passedChars / totalChars) * 100));
+  } else {
+    // 行级 LRC 采用人声演唱时长估算 + 轻缓声乐曲线，唱完即满格，绝不拖到下一段间奏！
+    const vocalDur = estimateVocalDurationSec(lineObj.text, gapSpan);
+    const rawP = Math.max(0, Math.min(1, (calibratedT - startT) / vocalDur));
+    const smoothP = rawP * 0.68 + (0.5 - 0.5 * Math.cos(Math.PI * rawP)) * 0.32;
+    pct = smoothP * 100;
+  }
+
+  const pctStr = pct.toFixed(1) + '%';
   if (singleLine) singleLine.style.setProperty('--lyric-pct', pctStr);
 
   if (state.lyricsViewOpen) {
@@ -4384,8 +4630,10 @@ function masterRenderLoop(now) {
         }
         state.currentTime = synthEngine.virtualTime;
       } else if (state.nativeExoActive) {
-        // 原生 Media3 ExoPlayer 每 250ms 校准精准硬件时钟，帧间平滑插值确保 120Hz 满帧流畅
-        state.currentTime = Math.min(state.duration || 999, state.currentTime + elapsedSec);
+        // 仅在 ExoPlayer 真正出声且未缓冲时插值推进时钟，彻底消除缓冲期歌词抢跑半拍又回弹的问题！
+        if (!state.nativeExoBuffering) {
+          state.currentTime = Math.min(state.duration || 999, state.currentTime + elapsedSec);
+        }
       } else if (audioEl.src && !audioEl.paused) {
         state.currentTime = audioEl.currentTime || 0;
         if (isFinite(audioEl.duration) && audioEl.duration > 0) {
@@ -7165,39 +7413,133 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region) {
   return ranked.map((t) => Object.assign({}, t));
 }
 
+/* 实时获取 Apple Music 官方地区 Top 25 实时榜（全球 US / 华语 CN / 日本 JP / 韩国 KR，带真实更新时间！） */
+async function fetchAppleMusicLiveChart(regionCode, label) {
+  const url = 'https://rss.applemarketingtools.com/api/v2/' + encodeURIComponent(regionCode) + '/music/most-played/25/songs.json';
+  const r = await smartFetchJson(url, 7000);
+  const feed = r.ok && r.data ? r.data.feed : null;
+  const items = feed && Array.isArray(feed.results) ? feed.results : [];
+  if (!items.length) return { tracks: [], updatedAt: '' };
+  const tracks = items.map((it) => ({
+    id: 'amchart-' + regionCode + '-' + it.id,
+    title: String(it.name || '').trim(),
+    artist: String(it.artistName || 'Artist').trim(),
+    album: '',
+    cover: normalizeHttpCover(String(it.artworkUrl100 || '').replace(/\d+x\d+bb/, '500x500bb')) || buildFallbackCoverForProvider('joox', it.name),
+    tint: '#fa233b',
+    source: label || 'Apple Music 实时榜',
+    recReason: '实时热榜',
+    provider: 'netease',
+    providerTrackId: '',
+    audioUrl: '',
+    searchQuery: String(it.name || '') + ' ' + String(it.artistName || '').split(/[&,/]/)[0],
+    duration: 210,
+    originDuration: 210,
+    isPreview: false,
+    genre: regionCode === 'cn' ? 'chinese' : (regionCode === 'jp' ? 'jpop' : (regionCode === 'kr' ? 'kpop' : 'ukus')),
+    liked: false,
+    lyrics: []
+  }));
+  return { tracks: tracks, updatedAt: feed.updated || '' };
+}
+
+/* 实时获取 Deezer 官方全球热歌榜（api.deezer.com/chart/0/tracks，真正全球实时！） */
+async function fetchDeezerLiveChart(limit) {
+  const r = await smartFetchJson('https://api.deezer.com/chart/0/tracks?limit=' + (limit || 25), 6500);
+  const items = r.ok && r.data && Array.isArray(r.data.data) ? r.data.data : [];
+  return items.map((d) => ({
+    id: 'dzchart-' + d.id,
+    title: d.title_short || d.title,
+    artist: (d.artist && d.artist.name) || 'Global Artist',
+    album: (d.album && d.album.title) || '',
+    cover: normalizeHttpCover((d.album && (d.album.cover_big || d.album.cover_medium)) || '') || buildFallbackCoverForProvider('joox', d.title),
+    tint: '#7c3aed',
+    source: 'Deezer 全球实时榜',
+    recReason: '全球实时热歌',
+    provider: 'deezer',
+    providerTrackId: String(d.id),
+    audioUrl: '',
+    searchQuery: (d.title_short || d.title) + ' ' + ((d.artist && d.artist.name) || ''),
+    duration: Number(d.duration || 210),
+    originDuration: Number(d.duration || 210),
+    isPreview: false,
+    genre: 'ukus',
+    liked: false,
+    lyrics: []
+  }));
+}
+
+function formatLiveChartTimestamp(rawDateStr) {
+  const d = rawDateStr ? new Date(rawDateStr) : new Date();
+  if (isNaN(d.getTime())) return '刚刚同步';
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mi = String(d.getMinutes()).padStart(2, '0');
+  return mm + '/' + dd + ' ' + hh + ':' + mi;
+}
+
 async function loadQuickChart(type) {
   const chartConfig = {
-    global: { neteaseId: '3778678', queries: ['Taylor Swift', 'Bruno Mars', 'YOASOBI', '周杰伦'], region: 'global', label: '全球热歌实时榜' },
-    chinese: { neteaseId: '3778678', queries: ['周杰伦', '陈奕迅', '邓紫棋', '林俊杰'], region: 'chinese', label: '全华语原唱热榜' },
-    jpop: { neteaseId: '5059644681', queries: ['YOASOBI', '米津玄師', '藤井風', 'Ado'], region: 'jpop', label: '日本 J-Pop 原唱榜' },
-    ukus: { neteaseId: '2809513713', queries: ['Taylor Swift', 'Billie Eilish', 'The Weeknd', 'Linkin Park'], region: 'ukus', label: '美国欧美原唱榜' },
-    kpop: { queries: ['G-DRAGON', 'JENNIE', 'ROSÉ', 'aespa'], region: 'kpop', label: '韩流 K-Pop 原唱榜' },
-    chill: { queries: ['方大同', '陈粒', 'keshi', '毛不易'], region: 'chill', label: '深夜轻柔原唱榜' }
+    global: { appleRegion: 'us', useDeezerGlobal: true, neteaseId: '2809513713', queries: ['Taylor Swift', 'Bruno Mars', 'The Weeknd', 'Billie Eilish'], region: 'global', label: '全球热歌实时榜' },
+    chinese: { appleRegion: 'cn', neteaseId: '3778678', queries: ['周杰伦', '陈奕迅', '邓紫棋', '林俊杰'], region: 'chinese', label: '全华语实时热榜' },
+    jpop: { appleRegion: 'jp', neteaseId: '5059644681', queries: ['YOASOBI', '米津玄師', '藤井風', 'Ado'], region: 'jpop', label: '日本 J-Pop 实时榜' },
+    ukus: { appleRegion: 'us', neteaseId: '2809513713', queries: ['Taylor Swift', 'Billie Eilish', 'The Weeknd', 'Linkin Park'], region: 'ukus', label: '美国欧美实时榜' },
+    kpop: { appleRegion: 'kr', neteaseId: '745956260', queries: ['G-DRAGON', 'JENNIE', 'ROSÉ', 'aespa'], region: 'kpop', label: '韩流 K-Pop 实时榜' },
+    chill: { neteaseId: '19723756', queries: ['方大同', '陈粒', 'keshi', '毛不易'], region: 'chill', label: '飙升与深夜氛围榜' }
   };
   const cfg = chartConfig[type] || chartConfig.global;
-  showMiniNotice('正在刷新 ' + cfg.label + '...');
+  showMiniNotice('正在实时拉取 ' + cfg.label + '...');
 
-  let tracks = [];
-  if (cfg.neteaseId) {
-    const official = await fetchNeteasePlaylistById(cfg.neteaseId, '', 25);
-    if (official && official.tracks && official.tracks.length) {
-      tracks = official.tracks;
-    }
+  const summaryEl = document.getElementById('spotifyProfileSummary');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (summaryEl) summaryEl.textContent = '当前离线 · 展示本地上次缓存列表';
+    showMiniNotice('当前网络离线，无法刷新实时榜单');
+    return;
   }
-  if (tracks.length < 16) {
-    const extra = await fetchMultiArtistCollection(cfg.queries, 24, cfg.label, cfg.region);
-    const seen = new Set(tracks.map((t) => normalizeMusicText(t.title + '|' + t.artist.split('/')[0])));
-    extra.forEach((t) => {
-      const k = normalizeMusicText(t.title + '|' + t.artist.split('/')[0]);
-      if (!seen.has(k)) { seen.add(k); tracks.push(t); }
+
+  const [appleRes, deezerTracks, neOfficial] = await Promise.all([
+    cfg.appleRegion ? fetchAppleMusicLiveChart(cfg.appleRegion, cfg.label).catch(() => ({ tracks: [], updatedAt: '' })) : Promise.resolve({ tracks: [], updatedAt: '' }),
+    cfg.useDeezerGlobal ? fetchDeezerLiveChart(20).catch(() => []) : Promise.resolve([]),
+    cfg.neteaseId ? fetchNeteasePlaylistById(cfg.neteaseId, '', 25).catch(() => null) : Promise.resolve(null)
+  ]);
+
+  const merged = [];
+  const seen = new Set();
+  const pushUnique = (arr) => {
+    (arr || []).forEach((t) => {
+      if (!t || !t.title) return;
+      const k = normalizeMusicText(t.title + '|' + (t.artist || '').split(/[\/,&、]/)[0]);
+      if (!seen.has(k)) {
+        seen.add(k);
+        merged.push(t);
+      }
     });
+  };
+
+  // 真实实时多榜交叉融合：全球榜优先 Deezer + Apple Music 全球实时 + 欧美榜；华语/日/韩融合 Apple Music 地区实时 + 网易云官方地区榜
+  const sourcesUsed = [];
+  if (deezerTracks.length) { pushUnique(deezerTracks); sourcesUsed.push('Deezer'); }
+  if (appleRes.tracks && appleRes.tracks.length) { pushUnique(appleRes.tracks); sourcesUsed.push('Apple Music'); }
+  if (neOfficial && neOfficial.tracks && neOfficial.tracks.length) { pushUnique(neOfficial.tracks); sourcesUsed.push('网易云实时榜'); }
+
+  if (merged.length < 14) {
+    const extra = await fetchMultiArtistCollection(cfg.queries, 20, cfg.label, cfg.region);
+    pushUnique(extra);
   }
-  if (tracks.length) {
-    state.discoverList = tracks.slice(0, 30);
+
+  if (merged.length) {
+    state.discoverList = merged.slice(0, 30);
     syncLikedFlagsAcrossLists();
     renderAllLists();
+    const stamp = formatLiveChartTimestamp(appleRes.updatedAt || '');
+    const srcText = sourcesUsed.length ? sourcesUsed.join(' + ') : '在线多源';
+    if (summaryEl) {
+      summaryEl.textContent = cfg.label + ' · 实时更新于 ' + stamp + ' (' + srcText + ')';
+    }
+    showMiniNotice('已同步最新 ' + cfg.label + ' (' + stamp + ')');
   } else {
-    showMiniNotice('当前网络波动，请稍后再试');
+    showMiniNotice('当前网络波动，暂未拉取到最新榜单');
   }
 }
 
@@ -7336,6 +7678,55 @@ async function requestNativeOverlayIsland() {
   showMiniNotice(state.nativeOverlayEnabled ? '已开启安卓全局系统悬浮岛' : '已关闭安卓全局系统悬浮岛');
 }
 
+async function refreshOriginOsNativeIslandStatus() {
+  const statusEl = document.getElementById('originIslandNativeStatus');
+  const hintEl = document.getElementById('originIslandNativeHint');
+  const info = await nativeBridge.getOriginIslandStatus();
+  state.originIslandNativeEnabled = !!(info && info.enabled);
+  if (!statusEl) return;
+  if (!nativeBridge.isNativeAndroid()) {
+    statusEl.textContent = '仅安卓';
+    return;
+  }
+  if (!info || !info.supported) {
+    statusEl.textContent = '非 vivo 15+';
+    if (hintEl) hintEl.textContent = '当前机型非 vivo / iQOO Android 15/16，可使用下方自绘悬浮胶囊';
+    return;
+  }
+  if (info.enabled) {
+    statusEl.textContent = '已激活 ✓';
+    statusEl.style.color = '#34d399';
+    if (hintEl) hintEl.textContent = '已接入 vivo 系统原生原子岛 (SuperX)，切后台播放自动上系统岛并显示实时歌词';
+  } else if (info.registered) {
+    statusEl.textContent = '已注册·点开';
+    statusEl.style.color = '#38bdf8';
+    if (hintEl) hintEl.textContent = '白名单已永久注册，点击即可重新开启系统原生原子岛（无需再开 Shizuku）';
+  } else if (info.shizukuRunning) {
+    statusEl.textContent = '一键注册';
+    statusEl.style.color = '#fa233b';
+    if (hintEl) hintEl.textContent = '检测到 Shizuku 正在运行！点击立即一次性注册 vivo 系统原生原子岛 + 原子随身听';
+  } else {
+    statusEl.textContent = '需 Shizuku';
+    statusEl.style.color = '#fb7185';
+    if (hintEl) hintEl.textContent = 'vivo 原生原子岛受系统白名单限制：先装免 Root 的 Shizuku 无线调试启动，再点此一次注册永久生效';
+  }
+}
+
+async function handleOriginOsNativeIslandToggle() {
+  nativeBridge.haptic('click');
+  if (!nativeBridge.isNativeAndroid()) {
+    showMiniNotice('请在 vivo / iQOO 安卓手机上激活系统原生原子岛');
+    return;
+  }
+  const nextEnable = !state.originIslandNativeEnabled;
+  showMiniNotice(nextEnable ? '正在连接 vivo OriginOS 系统原子岛接口...' : '正在关闭系统原生原子岛...');
+  const res = await nativeBridge.toggleOriginOsNativeIsland(nextEnable);
+  await refreshOriginOsNativeIslandStatus();
+  if (res && res.message) {
+    showMiniNotice(res.message);
+  }
+}
+
 async function refreshNotificationStyleUI() {
   const el = document.getElementById('notifStyleSummary');
   const res = await nativeBridge.getNotificationStyle();
@@ -7363,10 +7754,12 @@ async function cycleNotificationStyle() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
     refreshNativeOverlayStatus();
+    refreshOriginOsNativeIslandStatus();
   }
 });
 window.addEventListener('focus', () => {
   refreshNativeOverlayStatus();
+  refreshOriginOsNativeIslandStatus();
 });
 
 /* 方案 B：独立全屏二级阅读页（「开发者的话」原文一字不差保留 + 「隐私条款」） */
@@ -9771,11 +10164,20 @@ function bootCodaApp() {
     if (savedLang && LYRIC_LANG_META[savedLang]) state.lyricTransLang = savedLang;
     const savedSt = Number(localStorage.getItem('joefree_smart_transition_v1') || 0);
     if (isFinite(savedSt) && savedSt >= 0 && savedSt <= 12) state.smartTransitionSec = savedSt;
+    const savedSweep = localStorage.getItem('joefree_lyric_sweep_mode_v1');
+    if (savedSweep === 'solid' || savedSweep === 'vocal') state.lyricSweepMode = savedSweep;
+    const savedOff = localStorage.getItem('joefree_lyric_offsets_v1');
+    if (savedOff) {
+      const parsedOff = JSON.parse(savedOff);
+      if (parsedOff && typeof parsedOff === 'object') state.lyricOffsets = parsedOff;
+    }
   } catch (_) {}
   try { updateLyricTranslationUI(); } catch (_) {}
+  try { updateLyricCalibrationUI(); } catch (_) {}
   try { updateSmartTransitionUI(); } catch (_) {}
   try { nativeBridge.setSmartTransition(state.smartTransitionSec); } catch (_) {}
   try { refreshNativeOverlayStatus(); } catch (_) {}
+  try { refreshOriginOsNativeIslandStatus(); } catch (_) {}
   try { refreshNotificationStyleUI(); } catch (_) {}
   try {
     if (state.nativeOverlayEnabled && nativeBridge.isNativeAndroid()) {
@@ -9841,6 +10243,7 @@ function bootCodaApp() {
       if (!state.isScrubbing && typeof evt.positionMs === 'number' && evt.positionMs >= 0) {
         state.currentTime = evt.positionMs / 1000;
       }
+      state.nativeExoBuffering = !!evt.isBuffering;
 
       // 智能过渡开启时：距曲尾 <= 14s 自动静默预解析下一首并推送给原生副 Deck
       if (state.smartTransitionSec > 0 && state.isPlaying && state.duration > 25) {

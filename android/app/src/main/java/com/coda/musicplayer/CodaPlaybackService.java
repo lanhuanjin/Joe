@@ -48,7 +48,9 @@ import com.google.common.collect.ImmutableList;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -77,6 +79,7 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_NOTIF_TOGGLE = "com.coda.musicplayer.ACTION_NOTIF_TOGGLE";
     public static final String ACTION_NOTIF_NEXT = "com.coda.musicplayer.ACTION_NOTIF_NEXT";
     public static final String ACTION_REFRESH_NOTIF = "com.coda.musicplayer.ACTION_REFRESH_NOTIF";
+    public static final String ACTION_UPDATE_LYRIC = "com.coda.musicplayer.ACTION_UPDATE_LYRIC";
 
     private static final ExecutorService ART_EXECUTOR = Executors.newSingleThreadExecutor();
 
@@ -86,12 +89,14 @@ public class CodaPlaybackService extends MediaSessionService {
     private AudioAttributes sharedAudioAttributes;
     private MediaSession mediaSession;
     private DefaultMediaNotificationProvider systemMediaProvider;
+    private OriginOsNativeIsland originOsNativeIsland;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private String currentTrackId = "";
     private String currentTitle = "JoeFree";
     private String currentArtist = "";
     private String currentArtworkUrl = "";
+    private String currentLiveLyric = "";
     private long expectedDurationMs = 210000L;
     private float targetUserVolume = 1.0f;
 
@@ -277,6 +282,7 @@ public class CodaPlaybackService extends MediaSessionService {
         CodaMediaPlugin.dispatchPlaybackTick(
                 currentTrackId,
                 true,
+                false,
                 Math.max(0L, exoPlayer.getCurrentPosition()),
                 getEffectiveDurationMs(),
                 false,
@@ -286,6 +292,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 "",
                 swappedId
         );
+        syncOriginOsNativeIsland();
         if (mediaSession != null) {
             try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
         }
@@ -348,6 +355,7 @@ public class CodaPlaybackService extends MediaSessionService {
         long pos = Math.max(0L, exoPlayer.getCurrentPosition());
         long rawDur = exoPlayer.getDuration();
         long dur = (rawDur != C.TIME_UNSET && rawDur > 0L) ? rawDur : expectedDurationMs;
+        boolean buffering = exoPlayer.getPlaybackState() == Player.STATE_BUFFERING;
         boolean playing = !ended && isPlayerEffectivelyPlaying(exoPlayer);
 
         int audioBitrate = 0;
@@ -367,6 +375,7 @@ public class CodaPlaybackService extends MediaSessionService {
         CodaMediaPlugin.dispatchPlaybackTick(
                 currentTrackId,
                 playing,
+                buffering,
                 pos,
                 dur,
                 ended,
@@ -377,6 +386,19 @@ public class CodaPlaybackService extends MediaSessionService {
                 ""
         );
         CodaMediaPlugin.updateOverlayProgressIfRunning(this, currentTitle, currentArtist, currentArtworkUrl, playing, pos, dur);
+    }
+
+    private void syncOriginOsNativeIsland() {
+        if (originOsNativeIsland == null || mediaSession == null || exoPlayer == null) return;
+        originOsNativeIsland.update(
+                currentTrackId,
+                currentTitle,
+                currentArtist,
+                currentLiveLyric,
+                isPlayerEffectivelyPlaying(exoPlayer),
+                cachedRoundedArt,
+                mediaSession.getSessionActivity()
+        );
     }
 
     private void ensureNotificationChannel() {
@@ -424,6 +446,7 @@ public class CodaPlaybackService extends MediaSessionService {
                             if (url.equals(cachedArtUrl)) {
                                 cachedRoundedArt = rounded;
                                 mainHandler.post(() -> {
+                                    syncOriginOsNativeIsland();
                                     if (mediaSession != null && exoPlayer != null) {
                                         try {
                                             onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer));
@@ -530,6 +553,11 @@ public class CodaPlaybackService extends MediaSessionService {
                 .setShowWhen(false)
                 .setOngoing(isPlaying)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
+
+        if (OriginOsNativeIsland.isSupportedOriginOsDevice()) {
+            // 与 SuperX 系统原子岛通知共享组名：SystemUI 自动折叠多余摘要，只保留这一张媒体卡片 + 系统原子岛
+            builder.setGroup(OriginOsNativeIsland.NOTIFICATION_GROUP);
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE);
@@ -741,6 +769,7 @@ public class CodaPlaybackService extends MediaSessionService {
         exoPlayer = createExoDeck(true);
         attachMainPlayerListener(exoPlayer);
         rebuildSessionForActivePlayer();
+        originOsNativeIsland = new OriginOsNativeIsland(this);
     }
 
     @Override
@@ -757,6 +786,14 @@ public class CodaPlaybackService extends MediaSessionService {
                     String album = safeStr(intent.getStringExtra("album"), "JoeFree Music");
                     String artworkUrl = intent.getStringExtra("artwork");
                     currentArtworkUrl = artworkUrl != null ? artworkUrl : "";
+                    currentLiveLyric = "";
+                    String referer = intent.getStringExtra("referer");
+                    Map<String, String> reqProps = new HashMap<>();
+                    if (referer != null && !referer.isEmpty()) {
+                        reqProps.put("Referer", referer);
+                    }
+                    sharedHttpFactory.setDefaultRequestProperties(reqProps);
+
                     long startPosMs = intent.getLongExtra("startPositionMs", 0L);
                     long passedDurMs = intent.getLongExtra("durationMs", 210000L);
                     expectedDurationMs = passedDurMs > 1000L ? passedDurMs : 210000L;
@@ -797,10 +834,15 @@ public class CodaPlaybackService extends MediaSessionService {
                     exoPlayer.setPlayWhenReady(true);
                     lastNotifProgressMs = 0L;
                     ensureTickRunning();
+                    syncOriginOsNativeIsland();
                     if (mediaSession != null) {
                         try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
                     }
                 }
+            } else if (ACTION_UPDATE_LYRIC.equals(action)) {
+                String lrc = intent.getStringExtra("lyric");
+                currentLiveLyric = lrc != null ? lrc : "";
+                syncOriginOsNativeIsland();
             } else if (ACTION_PRELOAD_NEXT.equals(action)) {
                 String nextUrl = intent.getStringExtra("url");
                 String nextId = safeStr(intent.getStringExtra("id"), "");
@@ -855,6 +897,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 boolean playing = intent.getBooleanExtra("isPlaying", false);
                 exoPlayer.setPlayWhenReady(playing);
                 if (playing) ensureTickRunning();
+                syncOriginOsNativeIsland();
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, playing); } catch (Exception ignored) {}
                 }
@@ -863,6 +906,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 boolean nextPlaying = !isPlayerEffectivelyPlaying(exoPlayer);
                 exoPlayer.setPlayWhenReady(nextPlaying);
                 if (nextPlaying) ensureTickRunning();
+                syncOriginOsNativeIsland();
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, nextPlaying); } catch (Exception ignored) {}
                 }
@@ -872,6 +916,7 @@ public class CodaPlaybackService extends MediaSessionService {
             } else if (ACTION_NOTIF_NEXT.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("next", -1);
             } else if (ACTION_REFRESH_NOTIF.equals(action)) {
+                syncOriginOsNativeIsland();
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
                 }
@@ -893,6 +938,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 mainHandler.removeCallbacks(softFadeInRunnable);
                 tickRunning = false;
                 currentTrackId = "";
+                if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
                 exoPlayer.pause();
                 exoPlayer.stop();
             }
@@ -921,6 +967,7 @@ public class CodaPlaybackService extends MediaSessionService {
     public void onDestroy() {
         tickRunning = false;
         cancelCrossfade(true);
+        if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
         mainHandler.removeCallbacks(tickRunnable);
         mainHandler.removeCallbacks(softFadeInRunnable);
         if (mediaSession != null) {
