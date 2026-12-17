@@ -139,7 +139,7 @@ assert(mediaPlugin.includes('public void httpGet('), 'CodaMediaPlugin missing na
 assert(html.includes('viewport-fit=cover'), 'Missing viewport-fit=cover');
 assert(css.includes('safe-area-inset-top') && css.includes('safe-area-inset-bottom'), 'Missing safe-area-inset-* CSS');
 assert(css.includes('border-radius: 9999px'), 'Missing 9999px floating capsule bottom nav');
-assert(srcJs.includes('首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。'), 'Verbatim developer notes text missing');
+assert(srcJs.includes('首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一款安卓软件。'), 'Updated developer notes text missing');
 assert(html.includes('id="subReaderPage"'), 'Missing Plan B full-screen sub-reader page');
 assert(html.includes('id="playlistDetailPage"'), 'Missing playlist detail page');
 assert(!html.includes('id="dynamicIslandCapsule"'), 'In-app floating Dynamic Island capsule must be removed');
@@ -147,10 +147,10 @@ assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局�
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('id="aboutUpdateDrawer"'), 'Missing About & GitHub Auto-Update drawer');
 assert(html.includes('floating-settings-btn') && html.includes('>JoeFree<'), 'Missing fixed top-right settings button or JoeFree brand title');
-assert(playbackSvc.includes('SimpleBasePlayer') && playbackSvc.includes('COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM') && playbackSvc.includes('setDurationUs'), 'Missing Media3 SimpleBasePlayer lock-screen/notification progress bar');
+assert(playbackSvc.includes('android.media.session.MediaSession') && playbackSvc.includes('METADATA_KEY_DURATION') && playbackSvc.includes('ACTION_SEEK_TO') && playbackSvc.includes('R.drawable.ic_media_play'), 'Missing Framework MediaSession lock-screen progress bar & vector icons');
 assert(mediaPlugin.includes('public void downloadAndInstallApk(') && mediaPlugin.includes('public void getAppVersion('), 'Missing native APK auto-updater methods');
-assert(css.includes('.full-play-main-btn') && css.includes('background: transparent;'), 'Missing Apple Music transparent play/pause button');
-assert(css.includes('.floating-search-dock.mode-docked') && html.includes('id="floatingSearchDock"'), 'Missing thumb-zone centered/bottom search bar');
+assert(css.includes('.full-play-main-btn') && css.includes('background: transparent !important;'), 'Missing pure transparent Apple Music play/pause button');
+assert(css.includes('.floating-nav-wrap.search-morphed') && html.includes('id="bottomSearchMorphBar"') && srcJs.includes('initLiquidNavDrag'), 'Missing morphing bottom search bar or liquid glass drag glider');
 const mainAct = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/MainActivity.java'), 'utf8');
 assert(mainAct.includes('OnBackPressedCallback') && srcJs.includes('window.__handleHardwareBack'), 'Missing Android hardware back hierarchical navigation stack');
 assert(mediaPlugin.includes('public void openWebAuth('), 'Missing native openWebAuth for official login cookie extraction');

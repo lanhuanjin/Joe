@@ -245,17 +245,17 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.5', versionCode: 5, isWebPreview: true };
+      return { versionName: '1.0.6', versionCode: 6, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.5',
-        versionCode: Number((res && res.versionCode) || 5),
+        versionName: (res && res.versionName) || '1.0.6',
+        versionCode: Number((res && res.versionCode) || 6),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.5', versionCode: 5, isWebPreview: false };
+      return { versionName: '1.0.6', versionCode: 6, isWebPreview: false };
     }
   },
 
@@ -655,6 +655,15 @@ const state = {
       }
     }
 
+    // SWR 首屏瞬开：先还原上次缓存的推荐列表，冷启动后后台自动静默刷新全新推荐
+    const savedDiscover = localStorage.getItem('joefree_discover_cache_v1');
+    if (savedDiscover) {
+      const parsedDisc = JSON.parse(savedDiscover);
+      if (Array.isArray(parsedDisc) && parsedDisc.length >= 3) {
+        state.discoverList = parsedDisc;
+      }
+    }
+
     const savedProfile = localStorage.getItem('coda_spotify_profile_v2');
     if (savedProfile) {
       const parsed = JSON.parse(savedProfile);
@@ -894,17 +903,32 @@ function createTrackRowHTML(track, listType, idx) {
 }
 
 function syncSearchStageMode() {
-  const dock = document.getElementById('floatingSearchDock');
+  const navWrap = document.getElementById('floatingNavWrap');
   const filterBar = document.getElementById('searchPluginFilterBar');
+  const emptyWrap = document.getElementById('searchEmptyWrap');
   const hasResults = state.searchResults.length > 0;
-  const shouldShowDock = state.activeTab === 1 && !state.activePlaylistDetail && !state.fullPlayerOpen && !state.subReaderOpen;
-  if (dock) {
-    dock.classList.toggle('active', shouldShowDock);
-    dock.classList.toggle('mode-empty', !hasResults);
-    dock.classList.toggle('mode-docked', hasResults);
+  const inSearch = state.activeTab === 1 && !state.activePlaylistDetail && !state.fullPlayerOpen && !state.subReaderOpen;
+
+  if (navWrap) {
+    navWrap.classList.toggle('search-morphed', inSearch);
   }
   if (filterBar) {
     filterBar.classList.toggle('hidden', !hasResults);
+  }
+  if (emptyWrap) {
+    emptyWrap.classList.toggle('hidden', hasResults);
+  }
+}
+
+function exitSearchMorphMode() {
+  const inp = document.getElementById('globalSearchInput');
+  if (inp) inp.blur();
+  if (Array.isArray(state.tabHistory) && state.tabHistory.length > 1) {
+    state.tabHistory.pop();
+    const prevTab = state.tabHistory[state.tabHistory.length - 1];
+    switchTab(prevTab !== 1 ? prevTab : 0, true);
+  } else {
+    switchTab(0, true);
   }
 }
 
@@ -1908,11 +1932,13 @@ function renderLyricsStage() {
   const track = state.queue[state.currentIndex];
   const stage = document.getElementById('lyricsScrollStage');
   const singleLine = document.getElementById('vinylSingleLyricLine');
+  const nextLine = document.getElementById('vinylNextLyricLine');
   if (!track || !stage) return;
 
   const lyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
   if (isInstrumentalTrack(track) || track.isInstrumental || lyrics.length === 0) {
-    if (singleLine) singleLine.textContent = '';
+    if (singleLine) singleLine.textContent = (isInstrumentalTrack(track) || track.isInstrumental) ? '纯音乐 · 静享旋律' : '';
+    if (nextLine) nextLine.textContent = '';
     const msg = (isInstrumentalTrack(track) || track.isInstrumental) ? '纯音乐，暂无歌词' : '暂无歌词';
     stage.innerHTML =
       '<div class="h-full flex flex-col items-center justify-center text-center pb-12">' +
@@ -1925,9 +1951,12 @@ function renderLyricsStage() {
     return;
   }
 
+  const idx = Math.max(0, state.activeLyricIndex);
   if (singleLine) {
-    const idx = Math.max(0, state.activeLyricIndex);
     singleLine.textContent = lyrics[idx] ? lyrics[idx].text : lyrics[0].text;
+  }
+  if (nextLine) {
+    nextLine.textContent = lyrics[idx + 1] ? lyrics[idx + 1].text : '';
   }
 
   stage.innerHTML = lyrics.map((item, i) =>
@@ -1955,8 +1984,12 @@ function updateActiveLyricHighlight(instant) {
   state.activeLyricIndex = newIdx;
 
   const singleLine = document.getElementById('vinylSingleLyricLine');
+  const nextLine = document.getElementById('vinylNextLyricLine');
   if (singleLine && track.lyrics[newIdx]) {
     singleLine.textContent = track.lyrics[newIdx].text;
+  }
+  if (nextLine) {
+    nextLine.textContent = track.lyrics[newIdx + 1] ? track.lyrics[newIdx + 1].text : '';
   }
 
   const stage = document.getElementById('lyricsScrollStage');
@@ -2062,11 +2095,13 @@ function setPlayingState(playing) {
 
 function togglePlayPause(fromFullMainBtn) {
   if (fromFullMainBtn) {
+    try { if (navigator.vibrate) navigator.vibrate(10); } catch (_) {}
     const btn = document.getElementById('fullPlayMainBtn');
     if (btn) {
       btn.classList.remove('pulsing');
       void btn.offsetWidth;
       btn.classList.add('pulsing');
+      try { btn.blur(); } catch (_) {}
     }
   }
 
@@ -2763,6 +2798,126 @@ function closeFullPlayer() {
    10. 底部悬浮圆胶囊导航、播放模式流动动画、三档防炸耳音量、本地下载、更多菜单
    ========================================================================= */
 const TAB_KEYS = ['discover', 'search', 'library', 'mine'];
+let navLastDragTs = 0;
+
+function handleNavTabTap(idx) {
+  if (Date.now() - navLastDragTs < 260) return;
+  switchTab(idx);
+}
+
+/* Apple Music iOS 26 液态玻璃底栏：长按 / 按住拖动水滴胶囊实时跟手滑行 + 速度拉伸 + 触觉刻度磁吸切换 */
+(function initLiquidNavDrag() {
+  const navBar = document.getElementById('iosTabBar');
+  const glider = document.getElementById('iosNavGlider');
+  if (!navBar || !glider) return;
+
+  let pointerActive = false;
+  let isDragging = false;
+  let longPressTimer = null;
+  let startX = 0;
+  let lastX = 0;
+  let lastMoveTs = 0;
+  let hoverIdx = state.activeTab;
+
+  function triggerDetentHaptic() {
+    try {
+      if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
+        navigator.vibrate(8);
+      }
+    } catch (_) {}
+  }
+
+  function highlightTabButtons(idx) {
+    navBar.querySelectorAll('.ios-tab-btn').forEach((btn, bIdx) => {
+      btn.classList.toggle('active', bIdx === idx);
+    });
+  }
+
+  function moveGliderToClientX(clientX, velocity) {
+    const rect = navBar.getBoundingClientRect();
+    const innerWidth = Math.max(1, rect.width - 10);
+    const slotW = innerWidth / 4;
+    const relX = Math.max(0, Math.min(innerWidth, clientX - rect.left - 5));
+    const maxOffset = slotW * 3;
+    const rawOffset = Math.max(0, Math.min(maxOffset, relX - slotW * 0.5));
+    const stretch = Math.min(0.14, Math.abs(velocity || 0) * 0.08);
+    const sx = (1.06 + stretch).toFixed(3);
+    const sy = (1.05 - stretch * 0.35).toFixed(3);
+    glider.style.transform = 'translate3d(' + rawOffset.toFixed(1) + 'px, 0, 0) scale(' + sx + ', ' + sy + ')';
+
+    const nextHover = Math.max(0, Math.min(3, Math.floor(relX / slotW)));
+    if (nextHover !== hoverIdx) {
+      hoverIdx = nextHover;
+      highlightTabButtons(hoverIdx);
+      triggerDetentHaptic();
+    }
+  }
+
+  function activateDrag(clientX, pointerId) {
+    if (isDragging) return;
+    isDragging = true;
+    hoverIdx = state.activeTab;
+    glider.classList.add('dragging');
+    try { navBar.setPointerCapture(pointerId); } catch (_) {}
+    triggerDetentHaptic();
+    moveGliderToClientX(clientX, 0);
+  }
+
+  navBar.addEventListener('pointerdown', (e) => {
+    if (e.button && e.button !== 0) return;
+    pointerActive = true;
+    isDragging = false;
+    startX = e.clientX;
+    lastX = e.clientX;
+    lastMoveTs = performance.now();
+    hoverIdx = state.activeTab;
+    const pid = e.pointerId;
+    if (longPressTimer) clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(() => {
+      if (pointerActive && !isDragging) {
+        activateDrag(lastX, pid);
+      }
+    }, 145);
+  });
+
+  navBar.addEventListener('pointermove', (e) => {
+    if (!pointerActive) return;
+    const now = performance.now();
+    const dxTotal = Math.abs(e.clientX - startX);
+    const dt = Math.max(8, now - lastMoveTs);
+    const velocity = (e.clientX - lastX) / dt;
+    lastX = e.clientX;
+    lastMoveTs = now;
+
+    if (!isDragging && dxTotal > 8) {
+      if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+      activateDrag(e.clientX, e.pointerId);
+    }
+    if (isDragging) {
+      moveGliderToClientX(e.clientX, velocity);
+    }
+  });
+
+  function finishDrag() {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+    if (!pointerActive) return;
+    pointerActive = false;
+    if (!isDragging) return;
+    isDragging = false;
+    navLastDragTs = Date.now();
+    glider.classList.remove('dragging');
+    const targetIdx = hoverIdx;
+    // 弹簧磁吸回标准百分比槽位
+    glider.style.transform = 'translate3d(' + (targetIdx * 100) + '%, 0, 0)';
+    highlightTabButtons(targetIdx);
+    if (targetIdx !== state.activeTab) {
+      switchTab(targetIdx);
+    }
+  }
+
+  navBar.addEventListener('pointerup', finishDrag);
+  navBar.addEventListener('pointercancel', finishDrag);
+})();
 
 function switchTab(idx, fromBack) {
   if (state.activePlaylistDetail) {
@@ -3230,48 +3385,76 @@ function updateSpotifySummaryText() {
   }
 }
 
-async function runSpotifySmartRecommend() {
+const DISCOVER_SEED_POOL = {
+  morning: ['周杰伦', 'Taylor Swift', 'YOASOBI', '林俊杰', 'Coldplay', '藤井風', '陶喆', 'Bruno Mars'],
+  afternoon: ['陈奕迅', 'Billie Eilish', '米津玄師', '邓紫棋', 'The Weeknd', 'G-DRAGON', '王力宏', 'Sabrina Carpenter'],
+  evening: ['方大同', 'keshi', 'Aimer', '薛之谦', 'Lana Del Rey', 'IU', '孙燕姿', 'Ed Sheeran'],
+  night: ['陈粒', '窦靖童', 'Cigarettes After Sex', '宇多田光', '毛不易', 'Joji', '蔡健雅', 'RADWIMPS']
+};
+let lastRecommendBatchIds = new Set();
+
+async function runSpotifySmartRecommend(isAutoBoot) {
   const icon = document.getElementById('spotifyRefreshIcon');
-  if (icon) icon.classList.add('animate-spin');
+  if (icon && !isAutoBoot) icon.classList.add('animate-spin');
 
   try {
     applySpotifyTimeDecay();
-    const isChillMode = state.volumeTier === 20 || new Date().getHours() >= 23 || new Date().getHours() < 6;
+    const hour = new Date().getHours();
+    const isChillMode = state.volumeTier === 20 || hour >= 23 || hour < 6;
+    const periodKey = isChillMode ? 'night' : (hour < 11 ? 'morning' : (hour < 17 ? 'afternoon' : 'evening'));
+    const periodLabel = isChillMode ? '深夜轻柔' : (hour < 11 ? '早安通勤' : (hour < 17 ? '午后热播' : '傍晚放松'));
+
     const topArtists = Object.entries(state.tasteProfile.artists)
       .sort((a, b) => b[1] - a[1])
       .map((e) => e[0]);
 
-    const exploitSeed = isChillMode
-      ? (topArtists[0] ? topArtists[0] + ' acoustic' : 'acoustic chill piano')
-      : (topArtists.slice(0, 2).join(' ') || 'G-DRAGON Taylor Swift');
+    // 结合用户听歌/搜索画像 + 分时段热门原唱池 + 每次随机不重样探索池
+    const pool = DISCOVER_SEED_POOL[periodKey] || DISCOVER_SEED_POOL.afternoon;
+    const allPool = [...DISCOVER_SEED_POOL.morning, ...DISCOVER_SEED_POOL.afternoon, ...DISCOVER_SEED_POOL.evening, ...DISCOVER_SEED_POOL.night];
 
-    const explorePool = ['YOASOBI', 'Billie Eilish', '方大同', 'keshi', '藤井風', '窦靖童', 'The Weeknd', 'IU'];
-    const exploreSeed = isChillMode
-      ? 'keshi chill acoustic'
-      : explorePool[Math.floor(Math.random() * explorePool.length)];
+    const pickRandom = (arr, exclude) => {
+      const cand = arr.filter((x) => x !== exclude);
+      return cand[Math.floor(Math.random() * cand.length)] || arr[0];
+    };
+
+    const userSeed = (topArtists.length && Math.random() < 0.65)
+      ? topArtists[Math.floor(Math.random() * Math.min(4, topArtists.length))]
+      : pickRandom(pool, '');
+    const exploreSeed = pickRandom(allPool, userSeed);
 
     const [exploitTracks, exploreTracks] = await Promise.all([
-      fetchMultiSourceTracks(exploitSeed, 6, isChillMode ? '深夜轻柔契合' : ('因为你常听 ' + (topArtists[0] || '热歌')), isChillMode ? 'chill' : 'all'),
-      fetchMultiSourceTracks(exploreSeed, 3, '25% 新曲风格探索', 'global')
+      fetchMultiSourceTracks(userSeed, 6, periodLabel + ' · 常听契合', isChillMode ? 'chill' : 'all'),
+      fetchMultiSourceTracks(exploreSeed, 5, '每日新鲜探索', 'global')
     ]);
 
-    const merged = [...exploitTracks, ...exploreTracks].filter(
-      (t) => !state.tasteProfile.skippedIds[t.id]
-    );
-
-    if (merged.length > 0) {
-      merged.forEach((t, idx) => {
-        const artistKey = t.artist.split('/')[0].trim();
-        const aScore = state.tasteProfile.artists[artistKey] || 3;
-        const matchPct = Math.min(99, Math.max(84, Math.round(86 + aScore * 1.1 - idx * 0.6)));
-        if (!t.matchReason.includes('探索')) {
-          t.matchReason = t.matchReason + ' · ' + matchPct + '% 契合';
-        }
+    const merged = [];
+    const seen = new Set();
+    const maxLen = Math.max(exploitTracks.length, exploreTracks.length);
+    for (let i = 0; i < maxLen; i++) {
+      [exploitTracks[i], exploreTracks[i]].forEach((t) => {
+        if (!t || state.tasteProfile.skippedIds[t.id]) return;
+        const key = normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]);
+        if (seen.has(key)) return;
+        seen.add(key);
+        merged.push(t);
       });
-      state.discoverList = merged;
     }
-    updateSpotifySummaryText();
-    renderAllLists();
+
+    // 优先排前面没在上一批出现过的歌，确保每次重进与点击「换一批」都有明显新鲜感
+    const freshFirst = [
+      ...merged.filter((t) => !lastRecommendBatchIds.has(t.id)),
+      ...merged.filter((t) => lastRecommendBatchIds.has(t.id))
+    ].slice(0, 10);
+
+    if (freshFirst.length >= 3) {
+      lastRecommendBatchIds = new Set(freshFirst.map((t) => t.id));
+      state.discoverList = freshFirst;
+      try {
+        localStorage.setItem('joefree_discover_cache_v1', JSON.stringify(freshFirst));
+      } catch (_) {}
+      updateSpotifySummaryText();
+      renderAllLists();
+    }
   } finally {
     if (icon) setTimeout(() => icon.classList.remove('animate-spin'), 280);
   }
@@ -3940,7 +4123,7 @@ function openSubReaderPage(type) {
           '</div>' +
         '</div>' +
         '<p class="text-[15px] leading-8 font-medium" style="color: var(--text-main);">' +
-          '首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。' +
+          '首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一款安卓软件。' +
         '</p>' +
       '</div>' +
       '<div class="rounded-2xl coda-card p-4 space-y-2">' +
@@ -4811,11 +4994,15 @@ function bootCodaApp() {
   try { syncTrackMetaToUI(); } catch (_) {}
   requestAnimationFrame(masterRenderLoop);
 
-  // 冷启动不主动消耗完整音源 API 频控额度，点击播放时按需极速拉取 320K 完整版；仅静默拉取首曲歌词
   const firstTrack = state.queue[0];
   if (firstTrack) {
     fetchRealLyricsIfNeeded(firstTrack);
   }
+
+  // 主流音乐 App 风格：每次重新打开软件立即在后台静默刷新一批全新的原唱推荐歌单
+  setTimeout(() => {
+    runSpotifySmartRecommend(true);
+  }, 120);
 }
 
 if (document.readyState === 'loading') {

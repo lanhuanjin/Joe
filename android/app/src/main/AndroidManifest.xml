@@ -37,15 +37,11 @@
 
         </activity>
 
-        <!-- Media3 / ExoPlayer 前台后台播放服务（支持锁屏、通知栏、蓝牙切歌、原生灵动岛、来电/拔耳机暂停） -->
+        <!-- Android 原生 MediaSession 前台后台播放服务（支持锁屏进度条、通知中心媒体卡片、蓝牙切歌、拔耳机暂停） -->
         <service
             android:name=".CodaPlaybackService"
-            android:exported="true"
-            android:foregroundServiceType="mediaPlayback">
-            <intent-filter>
-                <action android:name="androidx.media3.session.MediaSessionService" />
-            </intent-filter>
-        </service>
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- 可选：全机型安卓全局悬浮灵动岛窗口服务 -->
         <service

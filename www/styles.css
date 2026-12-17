@@ -153,9 +153,21 @@ html, body {
   }
 }
 
-/* 主滚动区全机型安全区避让（留出底部双悬浮胶囊空间） */
+/* 顶部状态栏安全区柔光遮罩（滚动内容时绝不与状态栏时间/电量图标重叠） */
+.status-bar-scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--safe-top) + 18px);
+  z-index: 25;
+  pointer-events: none;
+  background: linear-gradient(180deg, var(--app-bg) 52%, transparent 100%);
+}
+
+/* 主滚动区全机型安全区避让（留出顶部状态栏与底部双悬浮胶囊空间） */
 .main-scroll-area {
-  padding-top: calc(14px + var(--safe-top));
+  padding-top: calc(18px + var(--safe-top));
   padding-left: calc(18px + var(--safe-left));
   padding-right: calc(18px + var(--safe-right));
   padding-bottom: calc(158px + var(--safe-bottom));
@@ -244,52 +256,72 @@ html, body {
   display: none;
 }
 
-/* 单手拇指工程学悬浮搜索舱（挂在 #appRoot 顶层：空态居中偏下黄金区，有结果后平滑停靠在迷你胶囊正上方） */
-.floating-search-dock {
+/* 搜索态底栏原地变形（与主导航共用底部 58px 轨道，永远最多只有 2 层胶囊，绝不叠三层） */
+.floating-nav-wrap {
   position: absolute;
-  left: calc(16px + var(--safe-left));
-  right: calc(16px + var(--safe-right));
-  bottom: 42%;
-  z-index: 29;
+  left: calc(14px + var(--safe-left));
+  right: calc(14px + var(--safe-right));
+  bottom: calc(10px + var(--safe-bottom));
+  height: 58px;
+  z-index: 26;
+}
+.floating-nav-wrap.search-morphed .ios-tab-bar {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate3d(0, 14px, 0);
-  transition:
-    bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.22s ease,
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0.24s;
+  transform: scale(0.95);
 }
-.floating-search-dock.active {
+.bottom-search-morph-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(0.95);
+  transition: opacity 0.24s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0.24s;
+}
+.floating-nav-wrap.search-morphed .bottom-search-morph-bar {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
-  transform: translate3d(0, 0, 0);
-  transition:
-    bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.24s ease,
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    visibility 0s linear 0s;
+  transform: scale(1);
+  transition: opacity 0.24s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), visibility 0s linear 0s;
 }
-.floating-search-dock.mode-docked {
-  bottom: calc(142px + var(--safe-bottom));
+.search-morph-back-btn {
+  width: 50px;
+  height: 50px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-main);
+  background: var(--nav-bg);
+  border: 1px solid var(--nav-border);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 var(--nav-highlight);
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  transition: transform 0.18s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.floating-search-dock.mode-docked #searchHeroCaption,
-.floating-search-dock.mode-docked #searchHistorySection {
-  display: none !important;
+.search-morph-back-btn:active {
+  transform: scale(0.88);
 }
-.search-big-input {
+.search-morph-input {
   height: 50px;
   border-radius: 9999px;
   background: var(--nav-bg);
   border: 1px solid var(--nav-border);
   color: var(--text-main);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 var(--nav-highlight);
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32), inset 0 1px 0 var(--nav-highlight);
+  backdrop-filter: blur(var(--glass-blur)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(185%);
 }
-.search-big-input::placeholder {
+.search-morph-input::placeholder {
   color: var(--text-muted);
 }
 
@@ -428,14 +460,7 @@ html, body {
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
 }
 
-/* 方案 A：Apple Music 液态玻璃悬浮圆胶囊底栏（左右留边 + 9999px 全圆角 + 水滴圆滑块） */
-.floating-nav-wrap {
-  position: absolute;
-  left: calc(14px + var(--safe-left));
-  right: calc(14px + var(--safe-right));
-  bottom: calc(10px + var(--safe-bottom));
-  z-index: 26;
-}
+/* Apple Music iOS 26 液态玻璃圆胶囊底栏（支持长按/拖拽水滴胶囊弹性放大跟手滑行） */
 .ios-tab-bar {
   position: relative;
   height: 58px;
@@ -453,7 +478,9 @@ html, body {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   padding: 5px;
-  overflow: hidden;
+  overflow: visible;
+  touch-action: none;
+  transition: opacity 0.22s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .android-frame[data-theme="light"] .ios-tab-bar {
   background:
@@ -476,10 +503,26 @@ html, body {
   border: 1px solid var(--nav-pill-border);
   box-shadow:
     0 4px 14px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.32);
-  transition: transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  transition:
+    transform 0.4s cubic-bezier(0.22, 1.18, 0.36, 1),
+    box-shadow 0.22s ease,
+    background 0.22s ease,
+    border-color 0.22s ease;
   pointer-events: none;
   will-change: transform;
+}
+/* 长按/拖拽时液态玻璃水滴晶莹浮起、通透折射高光增强（1:1 复刻 Apple Music iOS 26） */
+.ios-nav-glider.dragging {
+  transition: box-shadow 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+  background:
+    radial-gradient(120% 140% at 30% 18%, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.14) 55%, rgba(255, 255, 255, 0.22) 100%);
+  border-color: rgba(255, 255, 255, 0.48);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.38),
+    0 0 18px rgba(255, 255, 255, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -1.5px 4px rgba(255, 255, 255, 0.18);
 }
 .android-frame[data-theme="light"] .ios-nav-glider {
   background:
@@ -487,6 +530,14 @@ html, body {
   box-shadow:
     0 4px 12px rgba(15, 23, 42, 0.09),
     inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+.android-frame[data-theme="light"] .ios-nav-glider.dragging {
+  background:
+    radial-gradient(120% 140% at 30% 18%, rgba(255, 255, 255, 1) 0%, rgba(242, 246, 255, 0.88) 100%);
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow:
+    0 10px 24px rgba(15, 23, 42, 0.18),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
 }
 .ios-tab-btn {
   position: relative;
@@ -810,33 +861,35 @@ html, body {
   filter: brightness(0.76);
 }
 
-/* Apple Music 风格透明通透播放/暂停主控键（无实心白底圆，按压浮现柔和液态玻璃圆晕） */
+/* Apple Music 风格纯透明主控键（彻底消除任何灰白圆圈残留，靠图标本体物理弹簧缩放提供清脆触感） */
 .full-play-main-btn {
   width: 68px;
   height: 68px;
   border-radius: 9999px;
-  background: transparent;
+  background: transparent !important;
   color: var(--text-main);
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1), background 0.2s ease;
+  outline: none !important;
+  box-shadow: none !important;
+  -webkit-tap-highlight-color: transparent !important;
 }
-.full-play-main-btn:active {
-  transform: scale(0.84);
-  background: rgba(255, 255, 255, 0.14);
+.full-play-main-btn svg {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
-.android-frame[data-theme="light"] .full-play-main-btn:active {
-  background: rgba(15, 23, 42, 0.09);
+.full-play-main-btn:active svg {
+  transform: scale(0.8);
 }
-@keyframes cleanBtnBounce {
-  0% { transform: scale(0.88); }
-  55% { transform: scale(1.045); }
+@keyframes appleSpringPop {
+  0% { transform: scale(0.8); }
+  52% { transform: scale(1.13); }
   100% { transform: scale(1); }
 }
-.full-play-main-btn.pulsing {
-  animation: cleanBtnBounce 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+.full-play-main-btn.pulsing svg {
+  animation: appleSpringPop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* 唱片模式 <-> 歌词模式丝滑切换舞台 */
@@ -849,8 +902,8 @@ html, body {
   justify-content: center;
 }
 .full-vinyl-carrier {
-  width: 238px;
-  height: 238px;
+  width: 252px;
+  height: 252px;
   margin: 0 auto;
   transform-origin: center center;
   will-change: transform;
@@ -865,8 +918,8 @@ html, body {
 }
 @media (max-height: 720px) {
   .full-vinyl-carrier {
-    width: 198px;
-    height: 198px;
+    width: 208px;
+    height: 208px;
   }
 }
 

@@ -2830,8 +2830,8 @@ var nativeBridge = {
               break;
             }
             return _context9.a(2, {
-              versionName: '1.0.5',
-              versionCode: 5,
+              versionName: '1.0.6',
+              versionCode: 6,
               isWebPreview: true
             });
           case 1:
@@ -2841,16 +2841,16 @@ var nativeBridge = {
           case 2:
             res = _context9.v;
             return _context9.a(2, {
-              versionName: res && res.versionName || '1.0.5',
-              versionCode: Number(res && res.versionCode || 5),
+              versionName: res && res.versionName || '1.0.6',
+              versionCode: Number(res && res.versionCode || 6),
               isWebPreview: false
             });
           case 3:
             _context9.p = 3;
             _t8 = _context9.v;
             return _context9.a(2, {
-              versionName: '1.0.5',
-              versionCode: 5,
+              versionName: '1.0.6',
+              versionCode: 6,
               isWebPreview: false
             });
         }
@@ -3379,6 +3379,15 @@ var state = {
         }).filter(Boolean).slice(0, 12);
       }
     }
+
+    // SWR 首屏瞬开：先还原上次缓存的推荐列表，冷启动后后台自动静默刷新全新推荐
+    var savedDiscover = localStorage.getItem('joefree_discover_cache_v1');
+    if (savedDiscover) {
+      var parsedDisc = JSON.parse(savedDiscover);
+      if (Array.isArray(parsedDisc) && parsedDisc.length >= 3) {
+        state.discoverList = parsedDisc;
+      }
+    }
     var savedProfile = localStorage.getItem('coda_spotify_profile_v2');
     if (savedProfile) {
       var parsed = JSON.parse(savedProfile);
@@ -3582,17 +3591,30 @@ function createTrackRowHTML(track, listType, idx) {
   return '<div onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" class="am-track-row">' + '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'' + fallbackCover + '\'" alt="" class="w-12 h-12 rounded-[10px] object-cover shrink-0 shadow-sm bg-white/5" loading="lazy" />' + '<div class="min-w-0 flex-1">' + '<div class="text-[14.5px] font-semibold leading-snug truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' + '<div class="text-[12px] truncate mt-0.5" style="color: var(--text-sub);">' + escapeHTML(subParts.join(' · ')) + '</div>' + '</div>' + '<div class="flex items-center gap-2 shrink-0 pl-1">' + '<span class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">' + durLabel + '</span>' + (isCurrent && state.isPlaying ? '<div class="flex items-end gap-[2px] h-3.5 playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' : '') + '</div>' + '</div>';
 }
 function syncSearchStageMode() {
-  var dock = document.getElementById('floatingSearchDock');
+  var navWrap = document.getElementById('floatingNavWrap');
   var filterBar = document.getElementById('searchPluginFilterBar');
+  var emptyWrap = document.getElementById('searchEmptyWrap');
   var hasResults = state.searchResults.length > 0;
-  var shouldShowDock = state.activeTab === 1 && !state.activePlaylistDetail && !state.fullPlayerOpen && !state.subReaderOpen;
-  if (dock) {
-    dock.classList.toggle('active', shouldShowDock);
-    dock.classList.toggle('mode-empty', !hasResults);
-    dock.classList.toggle('mode-docked', hasResults);
+  var inSearch = state.activeTab === 1 && !state.activePlaylistDetail && !state.fullPlayerOpen && !state.subReaderOpen;
+  if (navWrap) {
+    navWrap.classList.toggle('search-morphed', inSearch);
   }
   if (filterBar) {
     filterBar.classList.toggle('hidden', !hasResults);
+  }
+  if (emptyWrap) {
+    emptyWrap.classList.toggle('hidden', hasResults);
+  }
+}
+function exitSearchMorphMode() {
+  var inp = document.getElementById('globalSearchInput');
+  if (inp) inp.blur();
+  if (Array.isArray(state.tabHistory) && state.tabHistory.length > 1) {
+    state.tabHistory.pop();
+    var prevTab = state.tabHistory[state.tabHistory.length - 1];
+    switchTab(prevTab !== 1 ? prevTab : 0, true);
+  } else {
+    switchTab(0, true);
   }
 }
 function getLikedTracks() {
@@ -4964,17 +4986,22 @@ function renderLyricsStage() {
   var track = state.queue[state.currentIndex];
   var stage = document.getElementById('lyricsScrollStage');
   var singleLine = document.getElementById('vinylSingleLyricLine');
+  var nextLine = document.getElementById('vinylNextLyricLine');
   if (!track || !stage) return;
   var lyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
   if (isInstrumentalTrack(track) || track.isInstrumental || lyrics.length === 0) {
-    if (singleLine) singleLine.textContent = '';
+    if (singleLine) singleLine.textContent = isInstrumentalTrack(track) || track.isInstrumental ? '纯音乐 · 静享旋律' : '';
+    if (nextLine) nextLine.textContent = '';
     var msg = isInstrumentalTrack(track) || track.isInstrumental ? '纯音乐，暂无歌词' : '暂无歌词';
     stage.innerHTML = '<div class="h-full flex flex-col items-center justify-center text-center pb-12">' + '<div class="w-11 h-11 rounded-2xl coda-card flex items-center justify-center mb-3" style="color: var(--text-muted);">' + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>' + '</div>' + '<p class="text-[14px] font-semibold" style="color: var(--text-sub);">' + msg + '</p>' + '<p class="text-[11px] mt-1" style="color: var(--text-muted);">轻触此处返回黑胶唱片视图</p>' + '</div>';
     return;
   }
+  var idx = Math.max(0, state.activeLyricIndex);
   if (singleLine) {
-    var idx = Math.max(0, state.activeLyricIndex);
     singleLine.textContent = lyrics[idx] ? lyrics[idx].text : lyrics[0].text;
+  }
+  if (nextLine) {
+    nextLine.textContent = lyrics[idx + 1] ? lyrics[idx + 1].text : '';
   }
   stage.innerHTML = lyrics.map(function (item, i) {
     return '<div class="lyric-line" data-lyric-idx="' + i + '">' + '<span class="lyric-line-text" onclick="event.stopPropagation(); seekToTime(' + Number(item.time || 0).toFixed(2) + ')">' + escapeHTML(item.text) + '</span>' + '</div>';
@@ -4992,8 +5019,12 @@ function updateActiveLyricHighlight(instant) {
   if (newIdx === state.activeLyricIndex && !instant) return;
   state.activeLyricIndex = newIdx;
   var singleLine = document.getElementById('vinylSingleLyricLine');
+  var nextLine = document.getElementById('vinylNextLyricLine');
   if (singleLine && track.lyrics[newIdx]) {
     singleLine.textContent = track.lyrics[newIdx].text;
+  }
+  if (nextLine) {
+    nextLine.textContent = track.lyrics[newIdx + 1] ? track.lyrics[newIdx + 1].text : '';
   }
   var stage = document.getElementById('lyricsScrollStage');
   if (!stage) return;
@@ -5138,11 +5169,17 @@ function setPlayingState(playing) {
 }
 function togglePlayPause(fromFullMainBtn) {
   if (fromFullMainBtn) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(10);
+    } catch (_) {}
     var btn = document.getElementById('fullPlayMainBtn');
     if (btn) {
       btn.classList.remove('pulsing');
       void btn.offsetWidth;
       btn.classList.add('pulsing');
+      try {
+        btn.blur();
+      } catch (_) {}
     }
   }
   var track = state.queue[state.currentIndex];
@@ -5814,6 +5851,122 @@ function closeFullPlayer() {
    10. 底部悬浮圆胶囊导航、播放模式流动动画、三档防炸耳音量、本地下载、更多菜单
    ========================================================================= */
 var TAB_KEYS = ['discover', 'search', 'library', 'mine'];
+var navLastDragTs = 0;
+function handleNavTabTap(idx) {
+  if (Date.now() - navLastDragTs < 260) return;
+  switchTab(idx);
+}
+
+/* Apple Music iOS 26 液态玻璃底栏：长按 / 按住拖动水滴胶囊实时跟手滑行 + 速度拉伸 + 触觉刻度磁吸切换 */
+(function initLiquidNavDrag() {
+  var navBar = document.getElementById('iosTabBar');
+  var glider = document.getElementById('iosNavGlider');
+  if (!navBar || !glider) return;
+  var pointerActive = false;
+  var isDragging = false;
+  var longPressTimer = null;
+  var startX = 0;
+  var lastX = 0;
+  var lastMoveTs = 0;
+  var hoverIdx = state.activeTab;
+  function triggerDetentHaptic() {
+    try {
+      if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) {
+        navigator.vibrate(8);
+      }
+    } catch (_) {}
+  }
+  function highlightTabButtons(idx) {
+    navBar.querySelectorAll('.ios-tab-btn').forEach(function (btn, bIdx) {
+      btn.classList.toggle('active', bIdx === idx);
+    });
+  }
+  function moveGliderToClientX(clientX, velocity) {
+    var rect = navBar.getBoundingClientRect();
+    var innerWidth = Math.max(1, rect.width - 10);
+    var slotW = innerWidth / 4;
+    var relX = Math.max(0, Math.min(innerWidth, clientX - rect.left - 5));
+    var maxOffset = slotW * 3;
+    var rawOffset = Math.max(0, Math.min(maxOffset, relX - slotW * 0.5));
+    var stretch = Math.min(0.14, Math.abs(velocity || 0) * 0.08);
+    var sx = (1.06 + stretch).toFixed(3);
+    var sy = (1.05 - stretch * 0.35).toFixed(3);
+    glider.style.transform = 'translate3d(' + rawOffset.toFixed(1) + 'px, 0, 0) scale(' + sx + ', ' + sy + ')';
+    var nextHover = Math.max(0, Math.min(3, Math.floor(relX / slotW)));
+    if (nextHover !== hoverIdx) {
+      hoverIdx = nextHover;
+      highlightTabButtons(hoverIdx);
+      triggerDetentHaptic();
+    }
+  }
+  function activateDrag(clientX, pointerId) {
+    if (isDragging) return;
+    isDragging = true;
+    hoverIdx = state.activeTab;
+    glider.classList.add('dragging');
+    try {
+      navBar.setPointerCapture(pointerId);
+    } catch (_) {}
+    triggerDetentHaptic();
+    moveGliderToClientX(clientX, 0);
+  }
+  navBar.addEventListener('pointerdown', function (e) {
+    if (e.button && e.button !== 0) return;
+    pointerActive = true;
+    isDragging = false;
+    startX = e.clientX;
+    lastX = e.clientX;
+    lastMoveTs = performance.now();
+    hoverIdx = state.activeTab;
+    var pid = e.pointerId;
+    if (longPressTimer) clearTimeout(longPressTimer);
+    longPressTimer = setTimeout(function () {
+      if (pointerActive && !isDragging) {
+        activateDrag(lastX, pid);
+      }
+    }, 145);
+  });
+  navBar.addEventListener('pointermove', function (e) {
+    if (!pointerActive) return;
+    var now = performance.now();
+    var dxTotal = Math.abs(e.clientX - startX);
+    var dt = Math.max(8, now - lastMoveTs);
+    var velocity = (e.clientX - lastX) / dt;
+    lastX = e.clientX;
+    lastMoveTs = now;
+    if (!isDragging && dxTotal > 8) {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      activateDrag(e.clientX, e.pointerId);
+    }
+    if (isDragging) {
+      moveGliderToClientX(e.clientX, velocity);
+    }
+  });
+  function finishDrag() {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+    if (!pointerActive) return;
+    pointerActive = false;
+    if (!isDragging) return;
+    isDragging = false;
+    navLastDragTs = Date.now();
+    glider.classList.remove('dragging');
+    var targetIdx = hoverIdx;
+    // 弹簧磁吸回标准百分比槽位
+    glider.style.transform = 'translate3d(' + targetIdx * 100 + '%, 0, 0)';
+    highlightTabButtons(targetIdx);
+    if (targetIdx !== state.activeTab) {
+      switchTab(targetIdx);
+    }
+  }
+  navBar.addEventListener('pointerup', finishDrag);
+  navBar.addEventListener('pointercancel', finishDrag);
+})();
 function switchTab(idx, fromBack) {
   if (state.activePlaylistDetail) {
     closePlaylistDetail();
@@ -6300,50 +6453,81 @@ function updateSpotifySummaryText() {
     el.textContent = '偏好画像：' + (sortedArtists.join(' · ') || '全球热歌') + ' (75% 契合 + 25% 探索)';
   }
 }
-function runSpotifySmartRecommend() {
+var DISCOVER_SEED_POOL = {
+  morning: ['周杰伦', 'Taylor Swift', 'YOASOBI', '林俊杰', 'Coldplay', '藤井風', '陶喆', 'Bruno Mars'],
+  afternoon: ['陈奕迅', 'Billie Eilish', '米津玄師', '邓紫棋', 'The Weeknd', 'G-DRAGON', '王力宏', 'Sabrina Carpenter'],
+  evening: ['方大同', 'keshi', 'Aimer', '薛之谦', 'Lana Del Rey', 'IU', '孙燕姿', 'Ed Sheeran'],
+  night: ['陈粒', '窦靖童', 'Cigarettes After Sex', '宇多田光', '毛不易', 'Joji', '蔡健雅', 'RADWIMPS']
+};
+var lastRecommendBatchIds = new Set();
+function runSpotifySmartRecommend(_x14) {
   return _runSpotifySmartRecommend.apply(this, arguments);
 }
 function _runSpotifySmartRecommend() {
-  _runSpotifySmartRecommend = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee23() {
-    var icon, isChillMode, topArtists, exploitSeed, explorePool, exploreSeed, _yield$Promise$all, exploitTracks, exploreTracks, merged;
+  _runSpotifySmartRecommend = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee23(isAutoBoot) {
+    var icon, hour, isChillMode, periodKey, periodLabel, topArtists, pool, allPool, pickRandom, userSeed, exploreSeed, _yield$Promise$all, exploitTracks, exploreTracks, merged, seen, maxLen, i, freshFirst;
     return _regenerator().w(function (_context23) {
       while (1) switch (_context23.p = _context23.n) {
         case 0:
           icon = document.getElementById('spotifyRefreshIcon');
-          if (icon) icon.classList.add('animate-spin');
+          if (icon && !isAutoBoot) icon.classList.add('animate-spin');
           _context23.p = 1;
           applySpotifyTimeDecay();
-          isChillMode = state.volumeTier === 20 || new Date().getHours() >= 23 || new Date().getHours() < 6;
+          hour = new Date().getHours();
+          isChillMode = state.volumeTier === 20 || hour >= 23 || hour < 6;
+          periodKey = isChillMode ? 'night' : hour < 11 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
+          periodLabel = isChillMode ? '深夜轻柔' : hour < 11 ? '早安通勤' : hour < 17 ? '午后热播' : '傍晚放松';
           topArtists = Object.entries(state.tasteProfile.artists).sort(function (a, b) {
             return b[1] - a[1];
           }).map(function (e) {
             return e[0];
-          });
-          exploitSeed = isChillMode ? topArtists[0] ? topArtists[0] + ' acoustic' : 'acoustic chill piano' : topArtists.slice(0, 2).join(' ') || 'G-DRAGON Taylor Swift';
-          explorePool = ['YOASOBI', 'Billie Eilish', '方大同', 'keshi', '藤井風', '窦靖童', 'The Weeknd', 'IU'];
-          exploreSeed = isChillMode ? 'keshi chill acoustic' : explorePool[Math.floor(Math.random() * explorePool.length)];
+          }); // 结合用户听歌/搜索画像 + 分时段热门原唱池 + 每次随机不重样探索池
+          pool = DISCOVER_SEED_POOL[periodKey] || DISCOVER_SEED_POOL.afternoon;
+          allPool = [].concat(DISCOVER_SEED_POOL.morning.slice(), DISCOVER_SEED_POOL.afternoon.slice(), DISCOVER_SEED_POOL.evening.slice(), DISCOVER_SEED_POOL.night);
+          pickRandom = function pickRandom(arr, exclude) {
+            var cand = arr.filter(function (x) {
+              return x !== exclude;
+            });
+            return cand[Math.floor(Math.random() * cand.length)] || arr[0];
+          };
+          userSeed = topArtists.length && Math.random() < 0.65 ? topArtists[Math.floor(Math.random() * Math.min(4, topArtists.length))] : pickRandom(pool, '');
+          exploreSeed = pickRandom(allPool, userSeed);
           _context23.n = 2;
-          return Promise.all([fetchMultiSourceTracks(exploitSeed, 6, isChillMode ? '深夜轻柔契合' : '因为你常听 ' + (topArtists[0] || '热歌'), isChillMode ? 'chill' : 'all'), fetchMultiSourceTracks(exploreSeed, 3, '25% 新曲风格探索', 'global')]);
+          return Promise.all([fetchMultiSourceTracks(userSeed, 6, periodLabel + ' · 常听契合', isChillMode ? 'chill' : 'all'), fetchMultiSourceTracks(exploreSeed, 5, '每日新鲜探索', 'global')]);
         case 2:
           _yield$Promise$all = _context23.v;
           exploitTracks = _yield$Promise$all[0];
           exploreTracks = _yield$Promise$all[1];
-          merged = [].concat(exploitTracks, exploreTracks).filter(function (t) {
-            return !state.tasteProfile.skippedIds[t.id];
-          });
-          if (merged.length > 0) {
-            merged.forEach(function (t, idx) {
-              var artistKey = t.artist.split('/')[0].trim();
-              var aScore = state.tasteProfile.artists[artistKey] || 3;
-              var matchPct = Math.min(99, Math.max(84, Math.round(86 + aScore * 1.1 - idx * 0.6)));
-              if (!t.matchReason.includes('探索')) {
-                t.matchReason = t.matchReason + ' · ' + matchPct + '% 契合';
-              }
+          merged = [];
+          seen = new Set();
+          maxLen = Math.max(exploitTracks.length, exploreTracks.length);
+          for (i = 0; i < maxLen; i++) {
+            [exploitTracks[i], exploreTracks[i]].forEach(function (t) {
+              if (!t || state.tasteProfile.skippedIds[t.id]) return;
+              var key = normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]);
+              if (seen.has(key)) return;
+              seen.add(key);
+              merged.push(t);
             });
-            state.discoverList = merged;
           }
-          updateSpotifySummaryText();
-          renderAllLists();
+
+          // 优先排前面没在上一批出现过的歌，确保每次重进与点击「换一批」都有明显新鲜感
+          freshFirst = [].concat(merged.filter(function (t) {
+            return !lastRecommendBatchIds.has(t.id);
+          }).slice(), merged.filter(function (t) {
+            return lastRecommendBatchIds.has(t.id);
+          })).slice(0, 10);
+          if (freshFirst.length >= 3) {
+            lastRecommendBatchIds = new Set(freshFirst.map(function (t) {
+              return t.id;
+            }));
+            state.discoverList = freshFirst;
+            try {
+              localStorage.setItem('joefree_discover_cache_v1', JSON.stringify(freshFirst));
+            } catch (_) {}
+            updateSpotifySummaryText();
+            renderAllLists();
+          }
         case 3:
           _context23.p = 3;
           if (icon) setTimeout(function () {
@@ -6475,7 +6659,7 @@ function scoreTrackOriginality(track, query) {
 }
 
 /* 异步高清专辑封面补齐器（零额度消耗，自动修复占位图并持久化缓存） */
-function ensureTrackRealCover(_x14) {
+function ensureTrackRealCover(_x15) {
   return _ensureTrackRealCover.apply(this, arguments);
 }
 function _ensureTrackRealCover() {
@@ -6594,7 +6778,7 @@ function renderSearchHistory() {
     return '<div class="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg coda-card text-[11px]" style="color: var(--text-sub);">' + '<button type="button" onclick="quickSearch(\'' + escapeHTML(kw).replace(/'/g, '&#39;') + '\')" class="max-w-[140px] truncate">' + escapeHTML(kw) + '</button>' + '<button type="button" onclick="removeSearchHistory(' + idx + ')" aria-label="删除记录" class="w-4 h-4 rounded-full flex items-center justify-center opacity-60 active:opacity-100">×</button>' + '</div>';
   }).join('');
 }
-function searchVkeysNetease(_x15, _x16, _x17) {
+function searchVkeysNetease(_x16, _x17, _x18) {
   return _searchVkeysNetease.apply(this, arguments);
 }
 function _searchVkeysNetease() {
@@ -6645,7 +6829,7 @@ function _searchVkeysNetease() {
   }));
   return _searchVkeysNetease.apply(this, arguments);
 }
-function searchVkeysTencent(_x18, _x19, _x20) {
+function searchVkeysTencent(_x19, _x20, _x21) {
   return _searchVkeysTencent.apply(this, arguments);
 }
 function _searchVkeysTencent() {
@@ -6695,7 +6879,7 @@ function _searchVkeysTencent() {
   }));
   return _searchVkeysTencent.apply(this, arguments);
 }
-function searchGdSource(_x21, _x22, _x23, _x24) {
+function searchGdSource(_x22, _x23, _x24, _x25) {
   return _searchGdSource.apply(this, arguments);
 }
 function _searchGdSource() {
@@ -6766,7 +6950,7 @@ function _searchGdSource() {
   }));
   return _searchGdSource.apply(this, arguments);
 }
-function searchAudiusTracks(_x25, _x26, _x27) {
+function searchAudiusTracks(_x26, _x27, _x28) {
   return _searchAudiusTracks.apply(this, arguments);
 }
 function _searchAudiusTracks() {
@@ -6816,7 +7000,7 @@ function _searchAudiusTracks() {
   }));
   return _searchAudiusTracks.apply(this, arguments);
 }
-function fetchMultiSourceTracks(_x28, _x29, _x30, _x31) {
+function fetchMultiSourceTracks(_x29, _x30, _x31, _x32) {
   return _fetchMultiSourceTracks.apply(this, arguments);
 }
 function _fetchMultiSourceTracks() {
@@ -6930,7 +7114,7 @@ function _fetchMultiSourceTracks() {
   }));
   return _fetchMultiSourceTracks.apply(this, arguments);
 }
-function loadQuickChart(_x32) {
+function loadQuickChart(_x33) {
   return _loadQuickChart.apply(this, arguments);
 }
 function _loadQuickChart() {
@@ -6990,7 +7174,7 @@ function _loadQuickChart() {
   }));
   return _loadQuickChart.apply(this, arguments);
 }
-function handleSearchSubmit(_x33) {
+function handleSearchSubmit(_x34) {
   return _handleSearchSubmit.apply(this, arguments);
 }
 function _handleSearchSubmit() {
@@ -7016,7 +7200,7 @@ function _handleSearchSubmit() {
   }));
   return _handleSearchSubmit.apply(this, arguments);
 }
-function quickSearch(_x34) {
+function quickSearch(_x35) {
   return _quickSearch.apply(this, arguments);
 }
 function _quickSearch() {
@@ -7222,7 +7406,7 @@ function openSubReaderPage(type) {
   if (!titleEl || !contentEl || !pageEl) return;
   if (type === 'devnotes') {
     titleEl.textContent = '开发者的话';
-    contentEl.innerHTML = '<div class="rounded-3xl coda-card p-5 space-y-4">' + '<div class="flex items-center gap-3">' + '<div class="w-11 h-11 rounded-2xl bg-white flex items-center justify-center shrink-0 shadow-md">' + '<svg width="28" height="28" viewBox="0 0 100 100" fill="none">' + '<path d="M52 25.5 L63 18 L63 59.5 C63 76.8, 49.2 85, 36.8 82 C24.8 79, 20.8 66.8, 24.8 55.8 C25.6 53.8, 26.8 55.8, 27.4 58 C30 68, 37 73, 44 72 C50 71, 52 64.8, 52 57 Z" fill="#0a58ed"></path>' + '<path d="M38.5 55 L38.5 27.6 L63 18 L63 28.4 L42.6 36.2 L42.6 55 Z" fill="#009dff"></path>' + '<ellipse cx="34.4" cy="56.5" rx="8.3" ry="6.6" transform="rotate(-24 34.4 56.5)" fill="#1326b5"></ellipse>' + '</svg>' + '</div>' + '<div>' + '<div class="text-[15px] font-bold">Coda × MusicFree 整合版</div>' + '<div class="text-[11px]" style="color: var(--text-muted);">致敬开源社区 · Android 原生客户端</div>' + '</div>' + '</div>' + '<p class="text-[15px] leading-8 font-medium" style="color: var(--text-main);">' + '首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一个安卓软件。' + '</p>' + '</div>' + '<div class="rounded-2xl coda-card p-4 space-y-2">' + '<div class="text-[12px] font-semibold" style="color: var(--text-sub);">开源致谢</div>' + '<div class="flex flex-wrap gap-2">' + '<span class="text-[11px] px-2.5 py-1 rounded-full coda-card">Coda 极简黑胶交互理念</span>' + '<span class="text-[11px] px-2.5 py-1 rounded-full coda-card">MusicFree 插件化音源架构</span>' + '<span class="text-[11px] px-2.5 py-1 rounded-full coda-card">GD音乐台 (music.gdstudio.xyz)</span>' + '</div>' + '</div>';
+    contentEl.innerHTML = '<div class="rounded-3xl coda-card p-5 space-y-4">' + '<div class="flex items-center gap-3">' + '<div class="w-11 h-11 rounded-2xl bg-white flex items-center justify-center shrink-0 shadow-md">' + '<svg width="28" height="28" viewBox="0 0 100 100" fill="none">' + '<path d="M52 25.5 L63 18 L63 59.5 C63 76.8, 49.2 85, 36.8 82 C24.8 79, 20.8 66.8, 24.8 55.8 C25.6 53.8, 26.8 55.8, 27.4 58 C30 68, 37 73, 44 72 C50 71, 52 64.8, 52 57 Z" fill="#0a58ed"></path>' + '<path d="M38.5 55 L38.5 27.6 L63 18 L63 28.4 L42.6 36.2 L42.6 55 Z" fill="#009dff"></path>' + '<ellipse cx="34.4" cy="56.5" rx="8.3" ry="6.6" transform="rotate(-24 34.4 56.5)" fill="#1326b5"></ellipse>' + '</svg>' + '</div>' + '<div>' + '<div class="text-[15px] font-bold">Coda × MusicFree 整合版</div>' + '<div class="text-[11px]" style="color: var(--text-muted);">致敬开源社区 · Android 原生客户端</div>' + '</div>' + '</div>' + '<p class="text-[15px] leading-8 font-medium" style="color: var(--text-main);">' + '首先感谢coda和MusicFree开发者给的开源项目，这个项目是基于这两位开发者项目整合到一起的一款安卓软件。' + '</p>' + '</div>' + '<div class="rounded-2xl coda-card p-4 space-y-2">' + '<div class="text-[12px] font-semibold" style="color: var(--text-sub);">开源致谢</div>' + '<div class="flex flex-wrap gap-2">' + '<span class="text-[11px] px-2.5 py-1 rounded-full coda-card">Coda 极简黑胶交互理念</span>' + '<span class="text-[11px] px-2.5 py-1 rounded-full coda-card">MusicFree 插件化音源架构</span>' + '<span class="text-[11px] px-2.5 py-1 rounded-full coda-card">GD音乐台 (music.gdstudio.xyz)</span>' + '</div>' + '</div>';
   } else {
     titleEl.textContent = '隐私条款';
     contentEl.innerHTML = '<div class="rounded-3xl coda-card p-5 space-y-4">' + '<div class="space-y-1.5">' + '<h3 class="text-[14px] font-bold">1. 本地优先与零追踪承诺</h3>' + '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">本软件遵循本地优先与开源透明原则：您的听歌偏好算法数据、红心收藏记录、最近播放历史、自定义背景壁纸与本地导入音频均仅存储于手机本地，不向任何私服上传个人画像或设备标识。</p>' + '</div>' + '<div class="space-y-1.5">' + '<h3 class="text-[14px] font-bold">2. 账号授权与本地凭证保护</h3>' + '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">六大音乐平台（酷狗概念版、网易云音乐、QQ音乐、酷狗音乐、汽水音乐、Spotify）的扫码会话与 Cookie 凭证仅保存在当前设备本机存储空间中，用于直接同步您的个人歌单；您可随时在「我的」中点击对应平台一键退出并彻底清空本地凭证。</p>' + '</div>' + '<div class="space-y-1.5">' + '<h3 class="text-[14px] font-bold">3. 音源插件与网络请求</h3>' + '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">外部音源插件基于 MusicFree 协议由用户自主导入、启用或停用；在线歌词检索与封面元数据仅在您触发播放或搜索时按需请求公开接口。</p>' + '</div>' + '<div class="space-y-1.5">' + '<h3 class="text-[14px] font-bold">4. 安卓系统权限说明</h3>' + '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">应用仅在必要场景申请后台媒体播放前台服务权限（保障锁屏与息屏不断播）、通知栏控播权限以及可选的悬浮灵动岛展示权限，不申请通讯录、定位、相机等无关隐私权限。</p>' + '</div>' + '</div>';
@@ -7353,7 +7537,7 @@ function startQrCountdown() {
     if (cdEl) cdEl.textContent = qrRemainSec + 's';
   }, 1000);
 }
-function pollNeteaseQrStatus(_x35, _x36) {
+function pollNeteaseQrStatus(_x36, _x37) {
   return _pollNeteaseQrStatus.apply(this, arguments);
 }
 function _pollNeteaseQrStatus() {
@@ -7818,7 +8002,7 @@ function openAboutUpdateDrawer() {
   if (drawer) drawer.classList.add('open');
   checkGithubUpdate(false);
 }
-function checkGithubUpdate(_x37) {
+function checkGithubUpdate(_x38) {
   return _checkGithubUpdate.apply(this, arguments);
 }
 function _checkGithubUpdate() {
@@ -8295,12 +8479,15 @@ function bootCodaApp() {
     syncTrackMetaToUI();
   } catch (_) {}
   requestAnimationFrame(masterRenderLoop);
-
-  // 冷启动不主动消耗完整音源 API 频控额度，点击播放时按需极速拉取 320K 完整版；仅静默拉取首曲歌词
   var firstTrack = state.queue[0];
   if (firstTrack) {
     fetchRealLyricsIfNeeded(firstTrack);
   }
+
+  // 主流音乐 App 风格：每次重新打开软件立即在后台静默刷新一批全新的原唱推荐歌单
+  setTimeout(function () {
+    runSpotifySmartRecommend(true);
+  }, 120);
 }
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootCodaApp);
