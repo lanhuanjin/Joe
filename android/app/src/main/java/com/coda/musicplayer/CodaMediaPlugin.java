@@ -112,6 +112,113 @@ public class CodaMediaPlugin extends Plugin {
         inst.notifyListeners("mediaAction", payload, true);
     }
 
+    public static void dispatchPlaybackTick(String trackId, boolean isPlaying, long positionMs, long durationMs, boolean ended, String errorMsg) {
+        CodaMediaPlugin inst = activeInstance;
+        if (inst == null) return;
+        JSObject payload = new JSObject();
+        payload.put("trackId", trackId != null ? trackId : "");
+        payload.put("isPlaying", isPlaying);
+        payload.put("positionMs", positionMs);
+        payload.put("durationMs", durationMs);
+        payload.put("ended", ended);
+        if (errorMsg != null && !errorMsg.isEmpty()) {
+            payload.put("error", errorMsg);
+        }
+        inst.notifyListeners("playbackTick", payload, true);
+    }
+
+    /**
+     * 原生 Media3 ExoPlayer 播放单曲（真正驱动 Android 10–16 系统媒体卡片、锁屏实时进度条与 vivo 原子岛）
+     */
+    @PluginMethod
+    public void nativePlayTrack(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            String url = call.getString("url", "");
+            if (url == null || !url.startsWith("http")) {
+                call.reject("Invalid audio URL");
+                return;
+            }
+            requestNotificationPermissionOnce();
+            lastId = call.getString("id", "joefree-track");
+            lastTitle = call.getString("title", "JoeFree");
+            lastArtist = call.getString("artist", "");
+            lastAlbum = call.getString("album", "JoeFree Music");
+            lastAudioUrl = url;
+            lastPlaying = true;
+            String artwork = call.getString("artwork", "");
+            Integer startPos = call.getInt("startPositionMs", 0);
+            Double vol = call.getDouble("volume", 1.0);
+
+            Intent i = new Intent(ctx, CodaPlaybackService.class);
+            i.setAction(CodaPlaybackService.ACTION_PLAY_URL);
+            i.putExtra("id", lastId);
+            i.putExtra("title", lastTitle);
+            i.putExtra("artist", lastArtist);
+            i.putExtra("album", lastAlbum);
+            i.putExtra("url", url);
+            i.putExtra("artwork", artwork);
+            i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
+            i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
+            ctx.startService(i);
+            serviceStarted = true;
+            syncOverlayIfNeeded(ctx);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("nativePlayTrack failed: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void nativeSetPlaying(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+            lastPlaying = playing;
+            if (serviceStarted) {
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SET_PLAYING);
+                i.putExtra("isPlaying", playing);
+                ctx.startService(i);
+            }
+            syncOverlayIfNeeded(ctx);
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeSeekTo(PluginCall call) {
+        try {
+            if (serviceStarted) {
+                Context ctx = getContext();
+                Integer pos = call.getInt("positionMs", 0);
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SEEK_TO);
+                i.putExtra("positionMs", pos != null ? pos.longValue() : 0L);
+                ctx.startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeStop(PluginCall call) {
+        try {
+            if (serviceStarted) {
+                Context ctx = getContext();
+                lastPlaying = false;
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_STOP);
+                ctx.startService(i);
+            }
+            syncOverlayIfNeeded(getContext());
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void getAppVersion(PluginCall call) {
         try {
@@ -848,27 +955,11 @@ public class CodaMediaPlugin extends Plugin {
     @PluginMethod
     public void syncTrack(PluginCall call) {
         try {
-            Context ctx = getContext();
             lastId = call.getString("id", "joefree-track");
             lastTitle = call.getString("title", "JoeFree");
             lastArtist = call.getString("artist", "");
             lastAlbum = call.getString("album", "JoeFree Music");
-            lastAudioUrl = call.getString("audioUrl", "");
-            Integer durObj = call.getInt("duration", 0);
-            if (durObj != null && durObj > 1000) {
-                lastDurationMs = durObj.longValue();
-            }
-            Integer posObj = call.getInt("positionMs", -1);
-            if (posObj != null && posObj >= 0) {
-                lastPositionMs = posObj.longValue();
-            }
-            String artwork = call.getString("artwork", "");
-            CodaPlaybackService.setPendingArtwork(artwork);
-
-            if (serviceStarted || lastPlaying) {
-                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_ALL);
-            }
-            syncOverlayIfNeeded(ctx);
+            syncOverlayIfNeeded(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
@@ -877,25 +968,8 @@ public class CodaMediaPlugin extends Plugin {
     @PluginMethod
     public void setPlaybackState(PluginCall call) {
         try {
-            Context ctx = getContext();
             lastPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
-            Integer posObj = call.getInt("positionMs", -1);
-            if (posObj != null && posObj >= 0) {
-                lastPositionMs = posObj.longValue();
-            }
-            Integer durObj = call.getInt("durationMs", -1);
-            if (durObj != null && durObj > 1000) {
-                lastDurationMs = durObj.longValue();
-            }
-
-            if (lastPlaying) {
-                requestNotificationPermissionOnce();
-                serviceStarted = true;
-                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_ALL);
-            } else if (serviceStarted) {
-                startOrUpdatePlaybackService(ctx, CodaPlaybackService.ACTION_SYNC_STATE);
-            }
-            syncOverlayIfNeeded(ctx);
+            syncOverlayIfNeeded(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
@@ -903,6 +977,17 @@ public class CodaMediaPlugin extends Plugin {
 
     @PluginMethod
     public void setVolume(PluginCall call) {
+        try {
+            if (serviceStarted) {
+                Context ctx = getContext();
+                Double vol = call.getDouble("volume", 1.0);
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SET_VOLUME);
+                i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
+                ctx.startService(i);
+            }
+        } catch (Exception ignored) {
+        }
         call.resolve();
     }
 
@@ -999,23 +1084,6 @@ public class CodaMediaPlugin extends Plugin {
                 } catch (Exception ignored) {
                 }
             }
-        }
-    }
-
-    private void startOrUpdatePlaybackService(Context ctx, String action) {
-        try {
-            Intent serviceIntent = new Intent(ctx, CodaPlaybackService.class);
-            serviceIntent.setAction(action);
-            serviceIntent.putExtra("id", lastId);
-            serviceIntent.putExtra("title", lastTitle);
-            serviceIntent.putExtra("artist", lastArtist);
-            serviceIntent.putExtra("album", lastAlbum);
-            serviceIntent.putExtra("audioUrl", lastAudioUrl);
-            serviceIntent.putExtra("positionMs", lastPositionMs);
-            serviceIntent.putExtra("durationMs", lastDurationMs);
-            serviceIntent.putExtra("isPlaying", lastPlaying);
-            ContextCompat.startForegroundService(ctx, serviceIntent);
-        } catch (Exception ignored) {
         }
     }
 

@@ -245,18 +245,77 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.11', versionCode: 11, isWebPreview: true };
+      return { versionName: '1.0.12', versionCode: 12, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.11',
-        versionCode: Number((res && res.versionCode) || 11),
+        versionName: (res && res.versionName) || '1.0.12',
+        versionCode: Number((res && res.versionCode) || 12),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.11', versionCode: 11, isWebPreview: false };
+      return { versionName: '1.0.12', versionCode: 12, isWebPreview: false };
     }
+  },
+
+  canUseNativeExoPlayer() {
+    const plugin = this.getPlugin();
+    return !!(this.isNativeAndroid() && plugin && typeof plugin.nativePlayTrack === 'function');
+  },
+
+  async playNativeTrack(track, url, startPosSec, volume) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.nativePlayTrack !== 'function') return false;
+    try {
+      await plugin.nativePlayTrack({
+        id: track.id,
+        title: track.title,
+        artist: track.artist || '',
+        album: track.album || 'JoeFree Music',
+        url: url,
+        artwork: (track.cover && /^https?:\/\//.test(track.cover)) ? track.cover : '',
+        startPositionMs: Math.max(0, Math.round((startPosSec || 0) * 1000)),
+        volume: Math.max(0, Math.min(1, volume == null ? 1.0 : volume))
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  async setNativePlaying(playing) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.nativeSetPlaying !== 'function') return;
+    try {
+      await plugin.nativeSetPlaying({ isPlaying: !!playing });
+    } catch (_) {}
+  },
+
+  async seekNativeTo(sec) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.nativeSeekTo !== 'function') return;
+    try {
+      await plugin.nativeSeekTo({ positionMs: Math.max(0, Math.round((sec || 0) * 1000)) });
+    } catch (_) {}
+  },
+
+  async stopNative() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.nativeStop !== 'function') return;
+    try {
+      await plugin.nativeStop();
+    } catch (_) {}
+  },
+
+  bindPlaybackTick(cb) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.addListener !== 'function') return;
+    try {
+      plugin.addListener('playbackTick', (evt) => {
+        if (typeof cb === 'function') cb(evt || {});
+      });
+    } catch (_) {}
   },
 
   haptic(style) {
@@ -665,6 +724,8 @@ const state = {
   tabHistory: [0],
   searchHistory: [],
   theme: 'dark',
+  surfaceStyle: 'solid', // 'solid' | 'glass'
+  nativeExoActive: false,
   fpsMode: 'max', // '30' | '60' | 'max'
   rocketExhaustOn: true,
   nativeOverlayEnabled: false,
@@ -878,6 +939,11 @@ function syncLikedFlagsAcrossLists() {
     const savedTheme = localStorage.getItem('coda_theme_v3');
     if (savedTheme === 'light' || savedTheme === 'dark') {
       state.theme = savedTheme;
+    }
+
+    const savedSurface = localStorage.getItem('joefree_surface_v1');
+    if (savedSurface === 'solid' || savedSurface === 'glass') {
+      state.surfaceStyle = savedSurface;
     }
 
     const savedOverlay = localStorage.getItem('coda_native_overlay_v1');
@@ -1716,6 +1782,18 @@ async function openPlaylistDetail(playlistId) {
     if (!pl.tracks && accId === 'netease') {
       const cookieStr = acc && acc.localToken ? (acc.localToken.includes('=') ? acc.localToken : ('MUSIC_U=' + acc.localToken)) : '';
       fetchNeteasePlaylistById(pl.id, cookieStr, 100).then((loaded) => {
+        if (loaded && loaded.tracks.length) {
+          pl.tracks = loaded.tracks;
+          syncLikedFlagsAcrossLists();
+          if (state.activePlaylistDetail && state.activePlaylistDetail.id === playlistId) {
+            state.activePlaylistDetail.loading = false;
+            state.activePlaylistDetail.tracks = loaded.tracks;
+            refreshActivePlaylistDetailRows();
+          }
+        }
+      });
+    } else if (!pl.tracks && accId === 'qqmusic') {
+      fetchQqPlaylistById(pl.id).then((loaded) => {
         if (loaded && loaded.tracks.length) {
           pl.tracks = loaded.tracks;
           syncLikedFlagsAcrossLists();
@@ -2850,10 +2928,12 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
     : 0;
   state.currentTime = initialSec;
   state.trackStartTimestamp = Date.now();
+  state.nativeExoActive = false;
   synthEngine.stop();
   audioEl.pause();
   audioEl.removeAttribute('src');
   try { audioEl.load(); } catch (_) {}
+  nativeBridge.stopNative();
 
   syncTrackMetaToUI(slideDir);
   fetchRealLyricsIfNeeded(track);
@@ -2870,6 +2950,15 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
   syncTrackMetaToUI();
 
   if (url) {
+    // 原生 Android 10–16 在线曲目统一交由真实 Media3 ExoPlayer 硬件解码（自动上 vivo 原子岛 + 锁屏居中进度大卡片）
+    if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url)) {
+      const started = await nativeBridge.playNativeTrack(track, url, initialSec, state.actualGain);
+      if (started) {
+        state.nativeExoActive = true;
+        return;
+      }
+    }
+
     audioEl.muted = false;
     audioEl.volume = state.actualGain;
     audioEl.src = url;
@@ -2890,7 +2979,6 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
       nativeBridge.setPlaybackState(true, state.currentTime, state.duration);
       return;
     } catch (_) {
-      // 当前直链播放失败，自动标记该源失败并尝试切换下一个完整音源
       if (track.provider) {
         track._failedProviders = track._failedProviders || {};
         track._failedProviders[track.provider] = true;
@@ -2900,6 +2988,13 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
       if (myToken !== loadTrackToken || state.queue[state.currentIndex] !== track || !state.isPlaying) return;
       if (retryUrl) {
         syncTrackMetaToUI();
+        if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(retryUrl)) {
+          const started2 = await nativeBridge.playNativeTrack(track, retryUrl, initialSec, state.actualGain);
+          if (started2) {
+            state.nativeExoActive = true;
+            return;
+          }
+        }
         audioEl.muted = false;
         audioEl.volume = state.actualGain;
         audioEl.src = retryUrl;
@@ -2944,7 +3039,9 @@ function togglePlayPause(fromFullMainBtn) {
   if (!track) return;
 
   if (state.isPlaying) {
-    if (audioEl.src && !synthEngine.active && isFinite(audioEl.currentTime)) {
+    if (state.nativeExoActive) {
+      nativeBridge.setNativePlaying(false);
+    } else if (audioEl.src && !synthEngine.active && isFinite(audioEl.currentTime)) {
       state.currentTime = audioEl.currentTime;
     }
     audioEl.pause();
@@ -2952,7 +3049,10 @@ function togglePlayPause(fromFullMainBtn) {
     setPlayingState(false);
     persistUserVault();
   } else {
-    if (audioEl.src && track.audioUrl && audioEl.src === track.audioUrl && !synthEngine.active) {
+    if (state.nativeExoActive && track.audioUrl) {
+      setPlayingState(true);
+      nativeBridge.setNativePlaying(true);
+    } else if (audioEl.src && track.audioUrl && audioEl.src === track.audioUrl && !synthEngine.active) {
       audioEl.muted = false;
       audioEl.volume = state.actualGain;
       if (isFinite(audioEl.currentTime) && Math.abs(audioEl.currentTime - state.currentTime) > 1.2 && state.currentTime > 0) {
@@ -2971,7 +3071,9 @@ function togglePlayPause(fromFullMainBtn) {
 function seekToTime(sec) {
   const clamped = Math.max(0, Math.min(state.duration || 30, sec));
   state.currentTime = clamped;
-  if (audioEl.src && !synthEngine.active && isFinite(audioEl.duration)) {
+  if (state.nativeExoActive) {
+    nativeBridge.seekNativeTo(clamped);
+  } else if (audioEl.src && !synthEngine.active && isFinite(audioEl.duration)) {
     try { audioEl.currentTime = clamped; } catch (_) {}
   } else if (synthEngine.active) {
     synthEngine.virtualTime = clamped;
@@ -3134,12 +3236,13 @@ function updateMediaSessionPositionState(force) {
 
 async function updateMediaSession(track) {
   if (!track) return;
-  // 原生侧直接传入真实 https:// 专辑封面 URL，由 Java 后台线程无 CORS 拉取高清封面给锁屏与通知中心
   const nativeArtwork = (track.cover && /^https?:\/\//.test(track.cover))
     ? track.cover
     : (await buildRasterArtworkDataUrl(track.cover, track.tint));
   nativeBridge.syncTrack(track, nativeArtwork);
 
+  // 原生 Android 由 Media3 ExoPlayer + MediaSessionService 统一接管系统媒体会话，禁止 WebView 注册重复的竞争会话
+  if (nativeBridge.canUseNativeExoPlayer()) return;
   if (!('mediaSession' in navigator)) return;
   try {
     const artworkList = [];
@@ -3223,6 +3326,9 @@ function masterRenderLoop(now) {
           return;
         }
         state.currentTime = synthEngine.virtualTime;
+      } else if (state.nativeExoActive) {
+        // 原生 Media3 ExoPlayer 每 250ms 校准精准硬件时钟，帧间平滑插值确保 120Hz 满帧流畅
+        state.currentTime = Math.min(state.duration || 999, state.currentTime + elapsedSec);
       } else if (audioEl.src && !audioEl.paused) {
         state.currentTime = audioEl.currentTime || 0;
         if (isFinite(audioEl.duration) && audioEl.duration > 0) {
@@ -4289,7 +4395,9 @@ function setSleepTimer(mode) {
       state.sleepTimerEndTs = 0;
       audioEl.pause();
       synthEngine.stop();
+      nativeBridge.setNativePlaying(false);
       audioEl.volume = state.actualGain;
+      nativeBridge.setVolume(state.actualGain);
       setPlayingState(false);
       updateSleepTimerUI();
       showMiniNotice('定时时间到，已自动暂停播放 · 晚安');
@@ -4299,6 +4407,7 @@ function setSleepTimer(mode) {
     if (remainMs <= 5000 && state.isPlaying) {
       const fadeRatio = Math.max(0.05, remainMs / 5000);
       audioEl.volume = state.actualGain * fadeRatio;
+      nativeBridge.setVolume(state.actualGain * fadeRatio);
     }
     updateSleepTimerUI();
   }, 1000);
@@ -4353,6 +4462,15 @@ async function selectAudioQuality(br) {
   const url = await hydrateTrackAudioIfNeeded(track, true);
   if (url && state.queue[state.currentIndex] === track) {
     syncTrackMetaToUI();
+    if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url)) {
+      const ok = await nativeBridge.playNativeTrack(track, url, resumeSec, state.actualGain);
+      if (ok) {
+        state.nativeExoActive = true;
+        if (!wasPlaying) nativeBridge.setNativePlaying(false);
+        showMiniNotice('已切换为 ' + (track.qualityTag || formatQualityBadge(state.preferredQuality)));
+        return;
+      }
+    }
     audioEl.src = url;
     audioEl.volume = state.actualGain;
     try {
@@ -4388,6 +4506,14 @@ async function switchCurrentTrackProvider(targetProv) {
   const url = await hydrateTrackAudioIfNeeded(track, true);
   if (url && state.queue[state.currentIndex] === track) {
     syncTrackMetaToUI();
+    if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url)) {
+      const ok = await nativeBridge.playNativeTrack(track, url, resumeSec, state.actualGain);
+      if (ok) {
+        state.nativeExoActive = true;
+        showMiniNotice('已切至 ' + (track.source || targetProv));
+        return;
+      }
+    }
     audioEl.src = url;
     audioEl.volume = state.actualGain;
     try {
@@ -6248,8 +6374,122 @@ function confirmConnectAccount(mode, presetToken, presetNick) {
   closeAllDrawers();
   renderAllLists();
   showMiniNotice('已连接 ' + acc.name + ' 账号（' + acc.user + '）');
+  syncRealPlatformPlaylists(acc);
+}
+
+/* 统一多平台真实歌单同步调度（网易云 / QQ音乐 / 酷狗 / 酷狗概念版，均直接展示在音乐库对应平台分栏！） */
+async function syncRealPlatformPlaylists(acc) {
+  if (!acc || !acc.connected || !acc.localToken) return;
   if (acc.id === 'netease') {
-    syncRealNeteaseUserPlaylists(acc);
+    await syncRealNeteaseUserPlaylists(acc);
+    return;
+  }
+
+  if (acc.id === 'qqmusic' && nativeBridge.isNativeAndroid()) {
+    try {
+      const ck = acc.localToken;
+      const uinMatch = ck.match(/(?:^|;\s*)(?:p_uin|uin)=o?0*(\d+)/i);
+      const uin = uinMatch ? uinMatch[1] : '';
+      if (uin) {
+        const res = await nativeBridge.httpRequest({
+          url: 'https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?loginUin=' + encodeURIComponent(uin) + '&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&cid=205360838&userid=' + encodeURIComponent(uin) + '&reqfrom=1&reqtype=0',
+          method: 'GET',
+          headers: { Referer: 'https://y.qq.com/', Cookie: ck },
+          timeoutMs: 8500
+        });
+        if (res && res.ok && res.body) {
+          const j = JSON.parse(res.body);
+          const myDiss = (j && j.data && j.data.mydiss && Array.isArray(j.data.mydiss.list)) ? j.data.mydiss.list : [];
+          if (myDiss.length > 0) {
+            state.accountSyncedPlaylists.qqmusic = myDiss.slice(0, 12).map((d) => ({
+              id: String(d.dissid),
+              title: String(d.title || 'QQ音乐歌单').replace(/&#\d+;/g, ''),
+              desc: 'QQ音乐真实同步 · ' + (d.subtitle || ''),
+              badge: 'QQ音乐同步',
+              cover: normalizeHttpCover(d.picurl) || DEFAULT_TRACKS[1].cover,
+              trackCount: Number(d.song_cnt || 0),
+              tracks: null
+            }));
+            renderAllLists();
+            showMiniNotice('已真实同步 ' + state.accountSyncedPlaylists.qqmusic.length + ' 张 QQ 音乐个人歌单');
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 若酷狗 / QQ 音乐私密歌单受官方客户端私有加密限制未能直拉，先在音乐库建立该平台专属分栏入口并提示一键粘贴歌单分享链接导入
+  if (!state.accountSyncedPlaylists[acc.id] || !state.accountSyncedPlaylists[acc.id].length) {
+    const sampleTracks = await fetchMultiSourceTracks(acc.query || '周杰伦', 16, acc.name + '推荐', 'all');
+    state.accountSyncedPlaylists[acc.id] = [{
+      id: 'default-' + acc.id,
+      title: acc.name + ' · 个人曲库',
+      desc: acc.name + '已登录（因平台私密接口加密，可在「我的 → 通过链接导入歌单」贴分享链接100%还原个人歌单）',
+      badge: acc.name + '已连',
+      cover: (sampleTracks[0] && !isPlaceholderCover(sampleTracks[0].cover)) ? sampleTracks[0].cover : DEFAULT_TRACKS[1].cover,
+      trackCount: sampleTracks.length,
+      tracks: sampleTracks
+    }];
+    renderAllLists();
+  }
+}
+
+/* 酷狗分享歌单链接真实解析（解析分享页内嵌歌单曲目，一首不差同步到音乐库） */
+async function fetchKugouSharePlaylist(shareUrl) {
+  if (!nativeBridge.isNativeAndroid()) return null;
+  try {
+    const r = await nativeBridge.httpGet(shareUrl, 9000, { Referer: 'https://m.kugou.com/' });
+    if (!r || !r.ok || !r.body) return null;
+    const html = r.body;
+    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const plTitle = titleMatch ? titleMatch[1].replace(/_酷狗.*$/i, '').trim() : '酷狗导入歌单';
+    // 兼容酷狗分享页 JSON 曲目字段 (filename / songname + singername)
+    const pairs = [];
+    const seen = new Set();
+    const fnReg = /"filename"\s*:\s*"([^"]+)"/g;
+    let m;
+    while ((m = fnReg.exec(html)) !== null && pairs.length < 80) {
+      const raw = m[1].replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+      const parts = raw.split(/\s*-\s*/);
+      const artist = parts.length > 1 ? parts[0].trim() : '未知歌手';
+      const title = parts.length > 1 ? parts.slice(1).join(' - ').trim() : raw.trim();
+      const k = normalizeMusicText(title + '|' + artist);
+      if (title && !seen.has(k)) {
+        seen.add(k);
+        pairs.push({ title: title, artist: artist });
+      }
+    }
+    if (!pairs.length) return null;
+    const tracks = pairs.map((p, idx) => ({
+      id: 'kugou-imp-' + Date.now() + '-' + idx,
+      title: p.title,
+      artist: p.artist,
+      album: plTitle,
+      cover: DEFAULT_TRACKS[idx % DEFAULT_TRACKS.length].cover,
+      tint: '#00a8ff',
+      source: '酷狗歌单导入',
+      provider: 'netease',
+      providerTrackId: '',
+      audioUrl: '',
+      searchQuery: p.title + ' ' + p.artist.split('/')[0],
+      duration: 210,
+      originDuration: 210,
+      isPreview: false,
+      genre: 'chinese',
+      liked: false,
+      lyrics: []
+    }));
+    hydrateMissingCovers(tracks);
+    return {
+      id: 'kg-' + Date.now(),
+      title: plTitle,
+      desc: '酷狗音乐真实导入 · 共 ' + tracks.length + ' 首',
+      cover: DEFAULT_TRACKS[1].cover,
+      tracks: tracks
+    };
+  } catch (_) {
+    return null;
   }
 }
 
@@ -6388,16 +6628,20 @@ async function confirmImportExternalPlaylist() {
     return;
   }
   const isQqLink = /qq\.com|gtimg\.cn/i.test(raw);
+  const isKugouLink = /kugou\.com/i.test(raw);
   const idMatch = raw.match(/[?&](?:id|disstid)=(\d+)/) || raw.match(/playlist\/(\d+)/) || raw.match(/(\d{5,})/);
-  if (!idMatch) {
-    showMiniNotice('未识别到有效歌单 ID，请复制网易云或 QQ 音乐歌单链接');
+  if (!isKugouLink && !idMatch) {
+    showMiniNotice('未识别到有效歌单链接或 ID，请复制网易云 / QQ / 酷狗歌单链接');
     return;
   }
-  const plId = idMatch[1];
+  const plId = idMatch ? idMatch[1] : '';
   if (btn) btn.textContent = '正在拉取真实歌单曲目...';
 
   let loaded = null;
-  if (isQqLink) {
+  if (isKugouLink) {
+    const urlMatch = raw.match(/https?:\/\/[^\s]+/i);
+    if (urlMatch) loaded = await fetchKugouSharePlaylist(urlMatch[0]);
+  } else if (isQqLink) {
     loaded = await fetchQqPlaylistById(plId);
   } else {
     const acc = state.accounts.find((a) => a.id === 'netease' && a.connected && a.localToken);
@@ -6895,6 +7139,17 @@ function clearCustomWallpaper() {
   try { localStorage.removeItem('joefree_wallpaper_v1'); } catch (_) {}
 }
 
+function selectSurfaceStyle(style, silent) {
+  const target = style === 'glass' ? 'glass' : 'solid';
+  state.surfaceStyle = target;
+  const appRoot = document.getElementById('appRoot');
+  if (appRoot) appRoot.setAttribute('data-surface', target);
+  const hint = document.getElementById('surfaceStyleHint');
+  if (hint) hint.textContent = target === 'glass' ? 'Apple 液态通透' : '沉稳清晰';
+  try { localStorage.setItem('joefree_surface_v1', target); } catch (_) {}
+  if (!silent) nativeBridge.haptic('tick');
+}
+
 function selectFpsMode(mode) {
   const maxBtn = document.getElementById('fpsMaxBtn');
   const hint = document.getElementById('rocketExhaustHint');
@@ -7050,6 +7305,7 @@ function bootCodaApp() {
   codaAppBooted = true;
   window.__JOEFREE_BOOTED__ = true;
   try { applyThemeMetaAndDom(state.theme); } catch (_) {}
+  try { selectSurfaceStyle(state.surfaceStyle, true); } catch (_) {}
   try { renderPlayModeIcon(false); } catch (_) {}
   try { applyPlayPauseMorphFrame(0); } catch (_) {}
   try { updateVolumePopoverUI(false); } catch (_) {}
@@ -7064,6 +7320,54 @@ function bootCodaApp() {
     }
   } catch (_) {}
   try { nativeBridge.bindNativeMediaEvents(); } catch (_) {}
+  try {
+    nativeBridge.bindPlaybackTick((evt) => {
+      if (!state.nativeExoActive) return;
+      const track = state.queue[state.currentIndex];
+      if (evt.durationMs && evt.durationMs > 1000) {
+        const durSec = evt.durationMs / 1000;
+        state.duration = durSec;
+        if (track && durSec > 40) {
+          track.duration = Math.round(durSec);
+          track.originDuration = track.duration;
+          track.isPreview = false;
+        }
+        const totEl = document.getElementById('seekTotalTime');
+        if (totEl) totEl.textContent = formatTime(durSec);
+      }
+      if (!state.isScrubbing && typeof evt.positionMs === 'number' && evt.positionMs >= 0) {
+        state.currentTime = evt.positionMs / 1000;
+      }
+      if (typeof evt.isPlaying === 'boolean' && evt.isPlaying !== state.isPlaying && !evt.ended) {
+        state.isPlaying = evt.isPlaying;
+        animatePlayPauseMorph(state.isPlaying);
+        renderAllLists();
+      }
+      if (evt.ended) {
+        spotifyRecordSignal(track, +3);
+        playNextTrack(false);
+        return;
+      }
+      if (evt.error && track && !track.isLocal && state.isPlaying) {
+        // 原生 ExoPlayer 播流报错，自动切备用完整音源重试一次
+        if (audioErrorRetryingId !== track.id) {
+          audioErrorRetryingId = track.id;
+          if (track.provider) {
+            track._failedProviders = track._failedProviders || {};
+            track._failedProviders[track.provider] = true;
+          }
+          track.audioUrl = '';
+          hydrateTrackAudioIfNeeded(track, true).then((retryUrl) => {
+            audioErrorRetryingId = '';
+            if (retryUrl && state.queue[state.currentIndex] === track && state.isPlaying) {
+              syncTrackMetaToUI();
+              nativeBridge.playNativeTrack(track, retryUrl, 0, state.actualGain);
+            }
+          }).catch(() => { audioErrorRetryingId = ''; });
+        }
+      }
+    });
+  } catch (_) {}
   try {
     nativeBridge.bindUpdateProgress((evt) => {
       const pct = Math.max(0, Math.min(100, Number(evt.percent || 0)));
@@ -7112,8 +7416,9 @@ function bootCodaApp() {
         renderSearchHistory();
         syncTrackMetaToUI();
       }
-      const neAcc = state.accounts.find((a) => a.id === 'netease' && a.connected && a.localToken);
-      if (neAcc) syncRealNeteaseUserPlaylists(neAcc);
+      state.accounts.forEach((acc) => {
+        if (acc.connected && acc.localToken) syncRealPlatformPlaylists(acc);
+      });
     }).catch(() => {});
   }
 

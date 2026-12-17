@@ -51,12 +51,13 @@
 
         </activity>
 
-        <!-- 标准 MediaBrowserServiceCompat 前台音乐服务：完整适配 vivo 原子岛 / 小米澎湃 / 锁屏实时进度条 / 蓝牙切歌 -->
+        <!-- Media3 MediaSessionService + 真实原生 ExoPlayer：全面适配 Android 10–16、vivo 原子岛、小米/OPPO/三星实况窗与锁屏居中进度卡片 -->
         <service
             android:name=".CodaPlaybackService"
             android:exported="true"
             android:foregroundServiceType="mediaPlayback">
             <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
                 <action android:name="android.media.browse.MediaBrowserService" />
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
