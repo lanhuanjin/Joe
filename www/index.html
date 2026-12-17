@@ -13,7 +13,7 @@
       }
     } catch (_) {}
   </script>
-  <title>Coda 聚合音乐播放器</title>
+  <title>JoeFree</title>
   <link rel="stylesheet" href="./tailwind.css" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -1274,5 +1274,16 @@
   </div>
 
   <script src="./app.js"></script>
+  <script>
+    setTimeout(function () {
+      if (!window.__JOEFREE_BOOTED__) {
+        var el = document.getElementById('miniNotice');
+        if (el) {
+          el.textContent = '内核兼容提示：脚本初始化未完成，请升级系统 WebView';
+          el.classList.add('show');
+        }
+      }
+    }, 1800);
+  </script>
 </body>
 </html>

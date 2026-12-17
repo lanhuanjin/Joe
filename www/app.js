@@ -3561,6 +3561,7 @@ let codaAppBooted = false;
 function bootCodaApp() {
   if (codaAppBooted) return;
   codaAppBooted = true;
+  window.__JOEFREE_BOOTED__ = true;
   try { applyThemeMetaAndDom(state.theme); } catch (_) {}
   try { renderPlayModeIcon(false); } catch (_) {}
   try { applyPlayPauseMorphFrame(0); } catch (_) {}

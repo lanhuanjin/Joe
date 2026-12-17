@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Coda</string>
-    <string name="title_activity_main">Coda</string>
+    <string name="app_name">JoeFree</string>
+    <string name="title_activity_main">JoeFree</string>
     <string name="package_name">com.coda.musicplayer</string>
     <string name="custom_url_scheme">com.coda.musicplayer</string>
 </resources>

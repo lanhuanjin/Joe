@@ -3,10 +3,14 @@
   --cover-secondary: #5c2818;
   --pl-tint: #2563eb;
   --pl-secondary: #1e1b4b;
-  --safe-top: max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px));
-  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px));
-  --safe-left: max(env(safe-area-inset-left, 0px), var(--android-safe-left, 0px));
-  --safe-right: max(env(safe-area-inset-right, 0px), var(--android-safe-right, 0px));
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+  --safe-left: 0px;
+  --safe-right: 0px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   color-scheme: dark light;
 }
 

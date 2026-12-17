@@ -72,10 +72,12 @@ jobs:
       - name: Publish JoeFree.apk to GitHub Releases (Mobile Direct Download)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: JoeFree 最新安卓安装包
+          tag_name: v1.0.${{ github.run_number }}
+          name: JoeFree v1.0.${{ github.run_number }} 安卓安装包
           body: |
-            手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（无需解压压缩包）。
+            - 应用名称：**JoeFree**
+            - 构建编号：`v1.0.${{ github.run_number }}`（提交 `${{ github.sha }}`）
+            - 手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（无需解压）。
           files: dist/JoeFree.apk
           make_latest: true
 

@@ -19,14 +19,16 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CodaMediaPlugin.class);
         super.onCreate(savedInstanceState);
 
-        // 沉浸式边到边显示
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
-        // 确保 WebView 完整开启 JS、DOM 存储与无手势限制音频续播
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView webView = this.bridge.getWebView();
+            webView.setClickable(true);
+            webView.setFocusable(true);
+            webView.setFocusableInTouchMode(true);
+
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
             settings.setDomStorageEnabled(true);
@@ -34,7 +36,6 @@ public class MainActivity extends BridgeActivity {
             settings.setAllowFileAccess(true);
             settings.setAllowContentAccess(true);
 
-            // 将系统真实状态栏与底部导航栏高度注入 CSS 变量，兼容所有国产安卓机型 WebView
             View rootView = getWindow().getDecorView();
             ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
                 Insets bars = insets.getInsets(
@@ -45,11 +46,14 @@ public class MainActivity extends BridgeActivity {
                 int bottomDp = Math.round(bars.bottom / density);
                 int leftDp = Math.round(bars.left / density);
                 int rightDp = Math.round(bars.right / density);
-                String js = "document.documentElement.style.setProperty('--android-safe-top','" + topDp + "px');"
-                        + "document.documentElement.style.setProperty('--android-safe-bottom','" + bottomDp + "px');"
-                        + "document.documentElement.style.setProperty('--android-safe-left','" + leftDp + "px');"
-                        + "document.documentElement.style.setProperty('--android-safe-right','" + rightDp + "px');";
-                webView.post(() -> webView.evaluateJavascript(js, null));
+                StringBuilder js = new StringBuilder();
+                if (topDp > 0) js.append("document.documentElement.style.setProperty('--safe-top','").append(topDp).append("px');");
+                if (bottomDp > 0) js.append("document.documentElement.style.setProperty('--safe-bottom','").append(bottomDp).append("px');");
+                if (leftDp > 0) js.append("document.documentElement.style.setProperty('--safe-left','").append(leftDp).append("px');");
+                if (rightDp > 0) js.append("document.documentElement.style.setProperty('--safe-right','").append(rightDp).append("px');");
+                if (js.length() > 0) {
+                    webView.post(() -> webView.evaluateJavascript(js.toString(), null));
+                }
                 return insets;
             });
             ViewCompat.requestApplyInsets(rootView);
