@@ -43,6 +43,12 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_CMD_TOGGLE = "com.coda.musicplayer.CMD_TOGGLE";
     public static final String ACTION_CMD_NEXT = "com.coda.musicplayer.CMD_NEXT";
 
+    private static volatile String pendingArtworkDataUrl = null;
+
+    public static void setPendingArtwork(@Nullable String dataUrl) {
+        pendingArtworkDataUrl = dataUrl;
+    }
+
     private ExoPlayer exoPlayer;
     private MediaSession mediaSession;
     private AudioManager audioManager;
@@ -173,7 +179,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 currentTitle = safeStr(intent.getStringExtra("title"), currentTitle);
                 currentArtist = safeStr(intent.getStringExtra("artist"), currentArtist);
                 currentAlbum = safeStr(intent.getStringExtra("album"), "Coda Music");
-                String artworkData = intent.getStringExtra("artwork");
+                String artworkData = pendingArtworkDataUrl;
                 String audioUrl = intent.getStringExtra("audioUrl");
                 String trackId = safeStr(intent.getStringExtra("id"), "coda-track");
                 currentArtworkBitmap = decodeDataUrlBitmap(artworkData);

@@ -3,10 +3,10 @@
   --cover-secondary: #5c2818;
   --pl-tint: #2563eb;
   --pl-secondary: #1e1b4b;
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --safe-left: env(safe-area-inset-left, 0px);
-  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-top: max(env(safe-area-inset-top, 0px), var(--android-safe-top, 0px));
+  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--android-safe-bottom, 0px));
+  --safe-left: max(env(safe-area-inset-left, 0px), var(--android-safe-left, 0px));
+  --safe-right: max(env(safe-area-inset-right, 0px), var(--android-safe-right, 0px));
   color-scheme: dark light;
 }
 
@@ -191,7 +191,10 @@ html, body {
 /* 动态封面氛围顶光 + 自定义壁纸层 */
 .ambient-glow {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   pointer-events: none;
   z-index: 0;
   background:
@@ -200,7 +203,10 @@ html, body {
 }
 .custom-wallpaper {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 0;
   background-size: cover;
   background-position: center;
@@ -213,7 +219,11 @@ html, body {
 }
 .custom-wallpaper-veil {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
   background: var(--wallpaper-veil);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -490,7 +500,10 @@ html, body {
 .vinyl-disc-shell::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   border-radius: inherit;
   background: conic-gradient(from 35deg, transparent 0deg, rgba(255,255,255,0.11) 28deg, transparent 60deg, transparent 180deg, rgba(255,255,255,0.09) 210deg, transparent 245deg);
   pointer-events: none;
@@ -545,8 +558,12 @@ html, body {
    ========================================================================= */
 .playlist-detail-page {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 22;
+  background-color: var(--app-bg);
   background:
     radial-gradient(120% 48% at 50% 0%, color-mix(in srgb, var(--pl-tint) 42%, transparent) 0%, transparent 72%),
     radial-gradient(95% 45% at 86% 24%, color-mix(in srgb, var(--pl-secondary) 32%, transparent) 0%, transparent 74%),
@@ -593,8 +610,12 @@ html, body {
    ========================================================================= */
 .sub-reader-page {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 66;
+  background-color: var(--app-bg);
   background:
     radial-gradient(110% 42% at 50% 0%, color-mix(in srgb, var(--cover-tint) 22%, transparent) 0%, transparent 72%),
     var(--app-bg);
@@ -713,7 +734,10 @@ html, body {
    ========================================================================= */
 .full-player-overlay {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 40;
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
@@ -1055,7 +1079,10 @@ html, body {
 /* 丝滑底部抽屉 */
 .drawer-backdrop {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 55;
   background: rgba(0, 0, 0, 0.52);
   opacity: 0;

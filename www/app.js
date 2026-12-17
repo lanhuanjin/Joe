@@ -37,6 +37,34 @@ function makeSvgCover(bg1, bg2, accent, symbol) {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
+function fetchWithTimeout(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (controller) {
+        try { controller.abort(); } catch (_) {}
+      }
+      reject(new Error('Request timeout'));
+    }, timeoutMs || 3800);
+    fetch(url, controller ? { signal: controller.signal } : undefined)
+      .then((res) => { clearTimeout(timer); resolve(res); })
+      .catch((err) => { clearTimeout(timer); reject(err); });
+  });
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const idx = result.indexOf(',');
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 const artworkPngCache = new Map();
 
 function buildRasterArtworkDataUrl(coverUrl, tintColor) {
@@ -48,8 +76,8 @@ function buildRasterArtworkDataUrl(coverUrl, tintColor) {
     }
 
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
+    canvas.width = 256;
+    canvas.height = 256;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       resolve(coverUrl || '');
@@ -57,15 +85,15 @@ function buildRasterArtworkDataUrl(coverUrl, tintColor) {
     }
 
     const drawFallback = () => {
-      const grad = ctx.createRadialGradient(180, 160, 40, 256, 256, 360);
+      const grad = ctx.createRadialGradient(90, 80, 20, 128, 128, 180);
       grad.addColorStop(0, tintColor || '#c8321e');
       grad.addColorStop(1, '#10121a');
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 512, 512);
+      ctx.fillRect(0, 0, 256, 256);
       ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-      ctx.lineWidth = 22;
+      ctx.lineWidth = 12;
       ctx.beginPath();
-      ctx.arc(256, 256, 138, 0, Math.PI * 2);
+      ctx.arc(128, 128, 68, 0, Math.PI * 2);
       ctx.stroke();
       try {
         const png = canvas.toDataURL('image/png');
@@ -85,7 +113,7 @@ function buildRasterArtworkDataUrl(coverUrl, tintColor) {
     img.crossOrigin = 'Anonymous';
     img.onload = () => {
       try {
-        ctx.drawImage(img, 0, 0, 512, 512);
+        ctx.drawImage(img, 0, 0, 256, 256);
         const png = canvas.toDataURL('image/png');
         artworkPngCache.set(cacheKey, png);
         resolve(png);
@@ -187,6 +215,16 @@ const nativeBridge = {
       return true;
     } catch (_) {
       return false;
+    }
+  },
+
+  async saveAudioFile(filename, mimeType, base64Data) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.saveAudioFile !== 'function') return null;
+    try {
+      return await plugin.saveAudioFile({ filename: filename, mimeType: mimeType, base64: base64Data });
+    } catch (_) {
+      return null;
     }
   },
 
@@ -1315,7 +1353,7 @@ async function fetchRealLyricsIfNeeded(track) {
 
   try {
     const q = encodeURIComponent((track.title + ' ' + track.artist.split('/')[0]).trim());
-    const res = await fetch('https://lrclib.net/api/search?q=' + q);
+    const res = await fetchWithTimeout('https://lrclib.net/api/search?q=' + q, 3800);
     if (!res.ok) return;
     const arr = await res.json();
     if (Array.isArray(arr) && arr.length > 0) {
@@ -1349,7 +1387,7 @@ async function hydrateTrackAudioIfNeeded(track) {
   if (!track || track.audioUrl || track.isLocal) return track.audioUrl;
   try {
     const term = encodeURIComponent(track.searchQuery || (track.title + ' ' + track.artist));
-    const res = await fetch('https://itunes.apple.com/search?term=' + term + '&media=music&limit=3');
+    const res = await fetchWithTimeout('https://itunes.apple.com/search?term=' + term + '&media=music&limit=3', 3800);
     if (!res.ok) return '';
     const data = await res.json();
     if (data.results && data.results.length > 0) {
@@ -2527,14 +2565,23 @@ async function downloadCurrentTrack() {
     }
 
     const safeName = (track.title + ' - ' + track.artist).replace(/[\\/:*?"<>|]/g, '_') + ext;
-    const objUrl = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = objUrl;
-    a.download = safeName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    let savedMsg = '已下载至本地：' + safeName;
+    if (nativeBridge.isNativeAndroid()) {
+      const b64 = await blobToBase64(blob);
+      const saved = await nativeBridge.saveAudioFile(safeName, blob.type || 'audio/mpeg', b64);
+      if (saved && saved.savedPath) {
+        savedMsg = '已保存到手机：' + saved.savedPath;
+      }
+    } else {
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = safeName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 4000);
+    }
 
     if (!state.downloadedTracks.some((x) => x.id === track.id)) {
       state.downloadedTracks.unshift(Object.assign({}, track, { source: '已下载本地' }));
@@ -2545,7 +2592,7 @@ async function downloadCurrentTrack() {
       iconEl.classList.remove('animate-pulse');
       iconEl.innerHTML = '<polyline points="20 6 9 17 4 12" stroke="#34d399" stroke-width="2.4"></polyline>';
     }
-    showMiniNotice('已下载至本地：' + safeName);
+    showMiniNotice(savedMsg);
   } finally {
     setTimeout(() => {
       downloadingBusy = false;
@@ -2696,7 +2743,7 @@ async function runSpotifySmartRecommend() {
 async function fetchItunesTracks(query, limit, reasonTag) {
   try {
     const enabled = state.plugins.filter((p) => p.enabled);
-    const res = await fetch('https://itunes.apple.com/search?term=' + encodeURIComponent(query) + '&media=music&limit=' + (limit || 12));
+    const res = await fetchWithTimeout('https://itunes.apple.com/search?term=' + encodeURIComponent(query) + '&media=music&limit=' + (limit || 12), 3800);
     if (!res.ok) return [];
     const data = await res.json();
     if (!Array.isArray(data.results)) return [];
@@ -2765,7 +2812,15 @@ async function quickSearch(keyword) {
     searchBox.innerHTML = '<div class="py-10 text-center text-[12px]" style="color: var(--text-muted);">正在并发检索 ' + state.plugins.filter((p) => p.enabled).length + ' 个音源插件...</div>';
   }
 
-  const results = await fetchItunesTracks(keyword, 15, '');
+  let results = await fetchItunesTracks(keyword, 15, '');
+  if (!results.length) {
+    const kw = keyword.toLowerCase();
+    results = [...state.localTracks, ...DEFAULT_TRACKS].filter((t) =>
+      (t.title || '').toLowerCase().includes(kw) ||
+      (t.artist || '').toLowerCase().includes(kw) ||
+      (t.album || '').toLowerCase().includes(kw)
+    );
+  }
   state.searchResults = results;
   renderAllLists();
 }
@@ -3494,17 +3549,26 @@ function showMiniNotice(text) {
 }
 
 /* =========================================================================
-   15. 应用启动自检与首屏瞬时初始化
+   15. 应用启动自检与首屏瞬时初始化（兼容 Android WebView 任意加载时序）
    ========================================================================= */
-window.addEventListener('DOMContentLoaded', () => {
-  applyThemeMetaAndDom(state.theme);
-  renderPlayModeIcon(false);
-  applyPlayPauseMorphFrame(0);
-  updateVolumePopoverUI(false);
-  updateSpotifySummaryText();
-  updateDynamicIslandVisibility();
-  nativeBridge.bindNativeMediaEvents();
-  syncTrackMetaToUI();
+window.addEventListener('error', (ev) => {
+  try {
+    showMiniNotice('运行提示：' + (ev && ev.message ? ev.message.slice(0, 48) : '发生异常'));
+  } catch (_) {}
+});
+
+let codaAppBooted = false;
+function bootCodaApp() {
+  if (codaAppBooted) return;
+  codaAppBooted = true;
+  try { applyThemeMetaAndDom(state.theme); } catch (_) {}
+  try { renderPlayModeIcon(false); } catch (_) {}
+  try { applyPlayPauseMorphFrame(0); } catch (_) {}
+  try { updateVolumePopoverUI(false); } catch (_) {}
+  try { updateSpotifySummaryText(); } catch (_) {}
+  try { updateDynamicIslandVisibility(); } catch (_) {}
+  try { nativeBridge.bindNativeMediaEvents(); } catch (_) {}
+  try { syncTrackMetaToUI(); } catch (_) {}
   requestAnimationFrame(masterRenderLoop);
 
   const firstTrack = state.queue[0];
@@ -3513,7 +3577,14 @@ window.addEventListener('DOMContentLoaded', () => {
       if (state.queue[state.currentIndex] === firstTrack) {
         syncTrackMetaToUI();
       }
-    });
+    }).catch(() => {});
     fetchRealLyricsIfNeeded(firstTrack);
   }
-});
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootCodaApp);
+} else {
+  bootCodaApp();
+}
+window.addEventListener('load', bootCodaApp);
