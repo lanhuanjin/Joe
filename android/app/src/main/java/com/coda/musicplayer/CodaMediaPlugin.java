@@ -149,14 +149,19 @@ public class CodaMediaPlugin extends Plugin {
     public static void dispatchSpectrumFrame(float[] bands, float rmsDb) {
         CodaMediaPlugin inst = activeInstance;
         if (inst == null || bands == null) return;
-        JSObject payload = new JSObject();
-        JSArray arr = new JSArray();
-        for (float v : bands) {
-            arr.put(Math.round(v * 1000f) / 1000.0);
+        try {
+            JSObject payload = new JSObject();
+            JSArray arr = new JSArray();
+            for (float v : bands) {
+                double d = Math.round(v * 1000f) / 1000.0;
+                arr.put(Double.isFinite(d) ? d : 0.0);
+            }
+            double safeRms = Math.round(rmsDb * 10f) / 10.0;
+            payload.put("bands", arr);
+            payload.put("rmsDb", Double.isFinite(safeRms) ? safeRms : -60.0);
+            inst.notifyListeners("spectrumFrame", payload, false);
+        } catch (Exception ignored) {
         }
-        payload.put("bands", arr);
-        payload.put("rmsDb", Math.round(rmsDb * 10f) / 10.0);
-        inst.notifyListeners("spectrumFrame", payload, false);
     }
 
     /**
