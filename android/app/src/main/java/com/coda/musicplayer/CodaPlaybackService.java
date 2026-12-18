@@ -665,7 +665,6 @@ public class CodaPlaybackService extends MediaSessionService {
             ) {
                 return new DefaultAudioSink.Builder(context)
                         .setEnableFloatOutput(enableFloatOutput)
-                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .setAudioProcessors(new AudioProcessor[]{ proc })
                         .build();
             }
