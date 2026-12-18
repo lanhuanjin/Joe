@@ -171,7 +171,7 @@ public class OriginOsNativeIsland {
                 .daemon(false)
                 .processNameSuffix("origin_shell")
                 .debuggable(false)
-                .version(1);
+                .version(2);
 
         final ServiceConnection conn = new ServiceConnection() {
             @Override
@@ -211,6 +211,74 @@ public class OriginOsNativeIsland {
             }
         };
 
+        MAIN_HANDLER.post(() -> {
+            try {
+                Shizuku.bindUserService(args, conn);
+            } catch (Throwable t) {
+                MAIN_HANDLER.removeCallbacks(timeoutTask);
+                if (!settled[0]) {
+                    settled[0] = true;
+                    cb.onResult(false, "绑定 Shizuku 失败：" + t.getMessage());
+                }
+            }
+        });
+    }
+
+    /**
+     * 「用完自动关」：经 Shizuku shell 身份关闭无线调试（可选同时关闭开发者选项 / USB 调试）。
+     */
+    public static void restoreDeveloperStateViaShizuku(final Context ctx, final boolean disableDev, final ShizukuResultCallback cb) {
+        final Context appCtx = ctx.getApplicationContext();
+        if (!isShizukuAvailable()) {
+            cb.onResult(false, "Shizuku 已停止，无需关闭（若无线调试仍开着，请手动关闭）");
+            return;
+        }
+        if (!hasShizukuPermission()) {
+            cb.onResult(false, "未授予 Shizuku 权限，无法自动关闭调试开关");
+            return;
+        }
+        final boolean[] settled = {false};
+        final Runnable timeoutTask = () -> {
+            if (!settled[0]) {
+                settled[0] = true;
+                cb.onResult(false, "连接 Shizuku 超时，请手动关闭无线调试");
+            }
+        };
+        MAIN_HANDLER.postDelayed(timeoutTask, 10000L);
+        final Shizuku.UserServiceArgs args = new Shizuku.UserServiceArgs(
+                new ComponentName(appCtx.getPackageName(), OriginIslandShizukuService.class.getName())
+        )
+                .tag("joefree_origin_island")
+                .daemon(false)
+                .processNameSuffix("origin_shell")
+                .debuggable(false)
+                .version(2);
+        final ServiceConnection conn = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                SHIZUKU_EXEC.execute(() -> {
+                    boolean ok = false;
+                    try {
+                        IOriginIslandService svc = IOriginIslandService.Stub.asInterface(binder);
+                        if (svc != null) ok = svc.restoreDeveloperState(disableDev);
+                    } catch (Throwable ignored) {
+                    }
+                    final boolean finalOk = ok;
+                    MAIN_HANDLER.post(() -> {
+                        MAIN_HANDLER.removeCallbacks(timeoutTask);
+                        if (settled[0]) return;
+                        settled[0] = true;
+                        cb.onResult(finalOk, finalOk
+                                ? (disableDev ? "已自动关闭无线调试、USB 调试与开发者选项" : "已自动关闭无线调试")
+                                : "系统拒绝修改，请手动关闭无线调试");
+                    });
+                });
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+            }
+        };
         MAIN_HANDLER.post(() -> {
             try {
                 Shizuku.bindUserService(args, conn);

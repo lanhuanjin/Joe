@@ -140,6 +140,35 @@ public class OriginIslandShizukuService extends IOriginIslandService.Stub {
         }
     }
 
+    /**
+     * 以 shell 身份真实关闭调试相关系统开关。
+     * 用一个后台 shell 延迟 0.6 秒执行，确保这次 Binder 调用先把「成功」返回给 App，
+     * 再关闭无线调试（关闭后 adbd 重启、Shizuku 随之退出，这是预期行为）。
+     * 顺序：开发者选项 → 无线调试 → USB 调试，即使中途被终止，最关键的无线调试也已关闭。
+     */
+    @Override
+    public boolean restoreDeveloperState(boolean disableDeveloperOptions) {
+        long identity = Binder.clearCallingIdentity();
+        try {
+            StringBuilder cmd = new StringBuilder("sleep 0.6; ");
+            if (disableDeveloperOptions) {
+                cmd.append("settings put global development_settings_enabled 0; ");
+            }
+            cmd.append("settings put global adb_wifi_enabled 0; ");
+            if (disableDeveloperOptions) {
+                cmd.append("settings put global adb_enabled 0; ");
+            }
+            new ProcessBuilder("sh", "-c", "nohup sh -c '" + cmd.toString() + "' >/dev/null 2>&1 &")
+                    .redirectErrorStream(true)
+                    .start();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            Binder.restoreCallingIdentity(identity);
+        }
+    }
+
     @Override
     public void destroy() {
         System.exit(0);

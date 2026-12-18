@@ -1404,13 +1404,34 @@ html, body {
 .full-player-overlay.lyrics-mode.lyrics-immersive .lyrics-scroll-stage {
   bottom: calc(-1 * var(--full-controls-h, 206px));
   padding-right: 10%;
-  padding-bottom: 24%;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 90%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 90%, transparent 100%);
+  padding-bottom: 132px;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 76%, transparent 94%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 8%, #000 76%, transparent 94%);
 }
 .full-player-overlay.lyrics-mode.lyrics-immersive #fullTopHeader {
   opacity: 0.45;
   transition: opacity 0.32s ease;
+}
+
+/* 歌词全屏沉浸态 · 底部双层真实音频跃动声波频谱（图二高阶升级版，120Hz GPU 合成） */
+.lyrics-spectrum-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--safe-bottom);
+  height: 112px;
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  transform: translate3d(0, 24px, 0);
+  will-change: opacity, transform;
+  transition:
+    opacity 0.46s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.full-player-overlay.lyrics-mode.lyrics-immersive .lyrics-spectrum-wrap {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
 /* Apple Music 风格双语歌词翻译子行 */

@@ -12,6 +12,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -37,6 +38,7 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -64,7 +66,7 @@ import java.util.concurrent.Executors;
  * - 嵌入式官方网页登录捕获 Cookie（openWebAuth）
  * - 锁屏/通知中心真实进度条同步（positionMs / durationMs）
  * - 应用内自动下载 GitHub 最新版 APK 并唤起系统安装器一键覆盖升级（downloadAndInstallApk）
- * - 安卓全局系统悬浮岛权限与开关控制
+ * - vivo OriginOS 6 真·系统原生原子岛（Shizuku 一次注册 + 可通过 shell 身份用完自动关闭调试开关）
  * - 原生 MediaStore 音频下载落盘
  */
 @CapacitorPlugin(name = "CodaMedia")
@@ -73,8 +75,6 @@ public class CodaMediaPlugin extends Plugin {
     private static final ExecutorService HTTP_EXECUTOR = Executors.newFixedThreadPool(4);
 
     private static CodaMediaPlugin activeInstance;
-    private static boolean floatingIslandEnabled = false;
-    private static boolean overlayRunning = false;
     private static boolean serviceStarted = false;
     private static boolean notificationPermAsked = false;
 
@@ -87,7 +87,6 @@ public class CodaMediaPlugin extends Plugin {
     private static long lastPositionMs = 0L;
     private static long lastDurationMs = 204000L;
     private static boolean lastPlaying = false;
-    private static long lastOverlayTickMs = 0L;
     private static int lastSmartTransitionSec = 0;
 
     @Override
@@ -147,6 +146,19 @@ public class CodaMediaPlugin extends Plugin {
         inst.notifyListeners("playbackTick", payload, true);
     }
 
+    public static void dispatchSpectrumFrame(float[] bands, float rmsDb) {
+        CodaMediaPlugin inst = activeInstance;
+        if (inst == null || bands == null) return;
+        JSObject payload = new JSObject();
+        JSArray arr = new JSArray();
+        for (float v : bands) {
+            arr.put(Math.round(v * 1000f) / 1000.0);
+        }
+        payload.put("bands", arr);
+        payload.put("rmsDb", Math.round(rmsDb * 10f) / 10.0);
+        inst.notifyListeners("spectrumFrame", payload, false);
+    }
+
     /**
      * 原生 Media3 ExoPlayer 播放单曲（真正驱动 Android 10–16 系统媒体卡片、锁屏实时进度条与 vivo 原子岛）
      */
@@ -168,6 +180,7 @@ public class CodaMediaPlugin extends Plugin {
             lastPlaying = true;
             String artwork = call.getString("artwork", "");
             String referer = call.getString("referer", "");
+            String userAgent = call.getString("userAgent", "");
             Integer startPos = call.getInt("startPositionMs", 0);
             Integer durMs = call.getInt("durationMs", 210000);
             Double vol = call.getDouble("volume", 1.0);
@@ -183,13 +196,13 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("url", url);
             i.putExtra("artwork", lastArtworkUrl);
             if (referer != null && !referer.isEmpty()) i.putExtra("referer", referer);
+            if (userAgent != null && !userAgent.isEmpty()) i.putExtra("userAgent", userAgent);
             i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
             i.putExtra("durationMs", lastDurationMs);
             i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
             i.putExtra("smartTransitionSec", lastSmartTransitionSec);
             ctx.startService(i);
             serviceStarted = true;
-            syncOverlayIfNeeded(ctx);
             call.resolve();
         } catch (Exception e) {
             call.reject("nativePlayTrack failed: " + e.getMessage());
@@ -217,6 +230,10 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("album", call.getString("album", "JoeFree Music"));
             i.putExtra("url", url);
             i.putExtra("artwork", call.getString("artwork", ""));
+            String preRef = call.getString("referer", "");
+            String preUa = call.getString("userAgent", "");
+            if (preRef != null && !preRef.isEmpty()) i.putExtra("referer", preRef);
+            if (preUa != null && !preUa.isEmpty()) i.putExtra("userAgent", preUa);
             Integer durMs = call.getInt("durationMs", 210000);
             i.putExtra("durationMs", durMs != null ? durMs.longValue() : 210000L);
             ctx.startService(i);
@@ -230,7 +247,7 @@ public class CodaMediaPlugin extends Plugin {
         try {
             Context ctx = getContext();
             Integer sec = call.getInt("durationSec", 0);
-            lastSmartTransitionSec = sec != null ? Math.max(0, Math.min(12, sec)) : 0;
+            lastSmartTransitionSec = sec != null ? Math.max(-1, Math.min(12, sec)) : 0;
             Intent i = new Intent(ctx, CodaPlaybackService.class);
             i.setAction(CodaPlaybackService.ACTION_SET_SMART_TRANSITION);
             i.putExtra("durationSec", lastSmartTransitionSec);
@@ -254,7 +271,6 @@ public class CodaMediaPlugin extends Plugin {
                 i.putExtra("isPlaying", playing);
                 ctx.startService(i);
             }
-            syncOverlayIfNeeded(ctx);
         } catch (Exception ignored) {
         }
         call.resolve();
@@ -286,7 +302,6 @@ public class CodaMediaPlugin extends Plugin {
                 i.setAction(CodaPlaybackService.ACTION_STOP);
                 ctx.startService(i);
             }
-            syncOverlayIfNeeded(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
@@ -1038,7 +1053,6 @@ public class CodaMediaPlugin extends Plugin {
             if (art != null && art.startsWith("http")) lastArtworkUrl = art;
             Integer dur = call.getInt("duration", 210000);
             if (dur != null && dur > 1000) lastDurationMs = dur.longValue();
-            syncOverlayIfNeeded(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
@@ -1078,12 +1092,95 @@ public class CodaMediaPlugin extends Plugin {
     @PluginMethod
     public void getOriginIslandStatus(PluginCall call) {
         Context ctx = getContext();
+        boolean shizukuInstalled = false;
+        try {
+            ctx.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
+            shizukuInstalled = true;
+        } catch (Exception ignored) {
+        }
         JSObject ret = new JSObject();
         ret.put("supported", OriginOsNativeIsland.isSupportedOriginOsDevice());
         ret.put("enabled", OriginOsNativeIsland.isEnabled(ctx));
         ret.put("registered", OriginOsNativeIsland.isRegistered(ctx));
+        ret.put("shizukuInstalled", shizukuInstalled);
         ret.put("shizukuRunning", OriginOsNativeIsland.isShizukuAvailable());
         ret.put("shizukuGranted", OriginOsNativeIsland.hasShizukuPermission());
+        // 只读查询系统开关状态（普通 App 可读不可写），用于向导里的状态灯与「用完是否已关闭」提示
+        int devOn = 0;
+        int adbWifiOn = 0;
+        try {
+            devOn = Settings.Global.getInt(ctx.getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0);
+        } catch (Exception ignored) {
+        }
+        try {
+            adbWifiOn = Settings.Global.getInt(ctx.getContentResolver(), "adb_wifi_enabled", 0);
+        } catch (Exception ignored) {
+        }
+        ret.put("developerOptionsOn", devOn == 1);
+        ret.put("wirelessDebuggingOn", adbWifiOn == 1);
+        call.resolve(ret);
+    }
+
+    /**
+     * 「用完自动关」：借助正在运行的 Shizuku（shell 身份）真实写回系统设置，
+     * 关闭无线调试 / USB 调试 / 开发者选项。普通 App 做不到，但 shell 身份拥有 WRITE_SECURE_SETTINGS。
+     * 注意：关闭无线调试后 Shizuku 自身也会停止，这正是「用完即关」的预期结果。
+     */
+    @PluginMethod
+    public void finishShizukuSession(PluginCall call) {
+        final boolean disableDev = Boolean.TRUE.equals(call.getBoolean("disableDeveloperOptions", true));
+        OriginOsNativeIsland.restoreDeveloperStateViaShizuku(getContext(), disableDev, (ok, reason) -> {
+            JSObject ret = new JSObject();
+            ret.put("ok", ok);
+            ret.put("message", reason != null ? reason : "");
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void openDeveloperSettings(PluginCall call) {
+        // highlight=wireless 时直接高亮定位到「无线调试」一项（系统设置支持的 fragment_args_key 高亮参数），省去你在长列表里翻找
+        String highlight = call.getString("highlight", "");
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if ("wireless".equals(highlight)) {
+                Bundle args = new Bundle();
+                args.putString(":settings:fragment_args_key", "toggle_adb_wireless");
+                intent.putExtra(":settings:fragment_args_key", "toggle_adb_wireless");
+                intent.putExtra(":settings:show_fragment_args", args);
+            }
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_SETTINGS);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(fallback);
+                call.resolve();
+            } catch (Exception ex) {
+                call.reject("无法打开开发者选项：" + ex.getMessage());
+            }
+        }
+    }
+
+    @PluginMethod
+    public void openShizukuApp(PluginCall call) {
+        Context ctx = getContext();
+        try {
+            Intent launch = ctx.getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");
+            if (launch != null) {
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(launch);
+                JSObject ret = new JSObject();
+                ret.put("launched", true);
+                call.resolve(ret);
+                return;
+            }
+        } catch (Exception ignored) {
+        }
+        JSObject ret = new JSObject();
+        ret.put("launched", false);
         call.resolve(ret);
     }
 
@@ -1145,7 +1242,6 @@ public class CodaMediaPlugin extends Plugin {
     public void setPlaybackState(PluginCall call) {
         try {
             lastPlaying = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
-            syncOverlayIfNeeded(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
@@ -1203,47 +1299,6 @@ public class CodaMediaPlugin extends Plugin {
         }
     }
 
-    @PluginMethod
-    public void setFloatingIslandEnabled(PluginCall call) {
-        try {
-            Context ctx = getContext();
-            floatingIslandEnabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
-            syncOverlayIfNeeded(ctx);
-        } catch (Exception ignored) {
-        }
-        call.resolve();
-    }
-
-    @PluginMethod
-    public void checkOverlayPermission(PluginCall call) {
-        boolean granted = false;
-        try {
-            granted = Settings.canDrawOverlays(getContext());
-        } catch (Exception ignored) {
-        }
-        JSObject ret = new JSObject();
-        ret.put("granted", granted);
-        ret.put("enabled", floatingIslandEnabled && granted);
-        call.resolve(ret);
-    }
-
-    @PluginMethod
-    public void requestOverlayPermission(PluginCall call) {
-        try {
-            Context ctx = getContext();
-            if (!Settings.canDrawOverlays(ctx)) {
-                Intent intent = new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + ctx.getPackageName())
-                );
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                ctx.startActivity(intent);
-            }
-        } catch (Exception ignored) {
-        }
-        call.resolve();
-    }
-
     private void requestNotificationPermissionOnce() {
         if (notificationPermAsked) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -1260,54 +1315,6 @@ public class CodaMediaPlugin extends Plugin {
                 } catch (Exception ignored) {
                 }
             }
-        }
-    }
-
-    public static void updateOverlayProgressIfRunning(Context ctx, String title, String artist, String artwork, boolean playing, long posMs, long durMs) {
-        lastPositionMs = posMs;
-        if (durMs > 1000L) lastDurationMs = durMs;
-        lastPlaying = playing;
-        if (!floatingIslandEnabled) return;
-        long now = System.currentTimeMillis();
-        if (now - lastOverlayTickMs < 900L) return;
-        lastOverlayTickMs = now;
-        try {
-            if (!Settings.canDrawOverlays(ctx)) return;
-            overlayRunning = true;
-            FloatingIslandOverlayService.showOrUpdateDirect(
-                    ctx,
-                    title != null ? title : lastTitle,
-                    artist != null ? artist : lastArtist,
-                    artwork != null ? artwork : lastArtworkUrl,
-                    playing,
-                    posMs,
-                    lastDurationMs
-            );
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void syncOverlayIfNeeded(Context ctx) {
-        try {
-            if (!floatingIslandEnabled || !Settings.canDrawOverlays(ctx)) {
-                if (overlayRunning) {
-                    FloatingIslandOverlayService.hideDirect();
-                    overlayRunning = false;
-                }
-                return;
-            }
-            overlayRunning = true;
-            FloatingIslandOverlayService.showOrUpdateDirect(
-                    ctx,
-                    lastTitle,
-                    lastArtist,
-                    lastArtworkUrl,
-                    lastPlaying,
-                    lastPositionMs,
-                    lastDurationMs
-            );
-        } catch (Exception ignored) {
-            overlayRunning = false;
         }
     }
 }

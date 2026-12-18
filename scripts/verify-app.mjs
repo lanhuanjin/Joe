@@ -144,7 +144,8 @@ assert(srcJs.includes('首先感谢coda和MusicFree开发者给的开源项目�
 assert(html.includes('id="subReaderPage"'), 'Missing Plan B full-screen sub-reader page');
 assert(html.includes('id="playlistDetailPage"'), 'Missing playlist detail page');
 assert(!html.includes('id="dynamicIslandCapsule"'), 'In-app floating Dynamic Island capsule must be removed');
-assert(html.includes('id="nativeIslandPermBtn"') && html.includes('安卓全局系统悬浮岛权限'), 'Native Android global floating island permission button must be preserved');
+assert(!html.includes('id="nativeIslandPermBtn"') && !manifest.includes('SYSTEM_ALERT_WINDOW'), 'Useless SYSTEM_ALERT_WINDOW overlay permission and button must be removed');
+assert(!fs.existsSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/FloatingIslandOverlayService.java')), 'FloatingIslandOverlayService.java must be deleted');
 assert(html.includes('我喜欢的音乐') && html.includes('最近播放') && html.includes('本地与已下载') && html.includes('导入本地音频'), 'Missing 2x2 library cards');
 assert(html.includes('关于软件') && html.includes('id="aboutUpdateDrawer"'), 'Missing About & GitHub Auto-Update drawer');
 assert(html.includes('floating-settings-btn') && html.includes('>JoeFree<'), 'Missing fixed top-right settings button or JoeFree brand title');
@@ -206,6 +207,22 @@ assert(html.includes('id="createPlaylistDrawer"') && html.includes('id="addToPla
 assert(fs.existsSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/OriginOsNativeIsland.java')) && fs.existsSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/OriginIslandShizukuService.java')) && fs.existsSync(path.join(root, 'android/app/src/main/aidl/com/coda/musicplayer/IOriginIslandService.aidl')), 'Missing V1.0.16 real OriginOS 6 SuperX + Shizuku native island files');
 assert(srcJs.includes('estimateVocalDurationSec') && srcJs.includes('adjustLyricOffset') && srcJs.includes('fetchAppleMusicLiveChart') && srcJs.includes('fetchDeezerLiveChart') && srcJs.includes('resolveBilibiliDirectAudio') && srcJs.includes('handleOriginOsNativeIslandToggle'), 'Missing V1.0.16 vocal-duration lyric sweep, real-time global charts, Bilibili DASH fallback, or native Origin Island toggle');
 assert(html.includes('id="originIslandNativeBtn"') && html.includes('id="lyricOffsetLabel"') && html.includes('id="lyricSweepModeLabel"'), 'Missing V1.0.16 Origin Island native button or lyric calibration UI');
+
+// V1.0.17 assertions: 1024-pt FFT spectrum, AutoMix loudness matching, per-track HTTP headers, Bilibili direct + plugin persistence, Shizuku guide & auto-close
+const specProcPath = path.join(root, 'android/app/src/main/java/com/coda/musicplayer/SpectrumAudioProcessor.java');
+assert(fs.existsSync(specProcPath), 'Missing V1.0.17 SpectrumAudioProcessor.java');
+const specProc = fs.readFileSync(specProcPath, 'utf8');
+const aidlSrc = fs.readFileSync(path.join(root, 'android/app/src/main/aidl/com/coda/musicplayer/IOriginIslandService.aidl'), 'utf8');
+const shizukuSvc = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/OriginIslandShizukuService.java'), 'utf8');
+const originJava = fs.readFileSync(path.join(root, 'android/app/src/main/java/com/coda/musicplayer/OriginOsNativeIsland.java'), 'utf8');
+
+assert(specProc.includes('FFT_SIZE = 1024') && specProc.includes('getIntegratedRmsDb'), 'SpectrumAudioProcessor must use 1024-pt FFT ring buffer and gated integrated RMS');
+assert(playbackSvc.includes('buildHeaderedMediaSource') && playbackSvc.includes('computeLoudnessMatchGain') && playbackSvc.includes('refDb - 12f'), 'CodaPlaybackService missing per-track headers or AutoMix loudness-matched relative outro');
+assert(mediaPlugin.includes('dispatchSpectrumFrame') && mediaPlugin.includes('finishShizukuSession') && !mediaPlugin.includes('syncOverlayIfNeeded'), 'CodaMediaPlugin missing spectrum/Shizuku session or has leftover overlay stub');
+assert(aidlSrc.includes('restoreDeveloperState') && shizukuSvc.includes('restoreDeveloperState') && originJava.includes('restoreDeveloperStateViaShizuku'), 'Missing Shizuku restoreDeveloperState auto-close bridge');
+assert(html.includes('id="originIslandGuideDrawer"') && html.includes('id="oiCheckDevStatus"') && html.includes('id="oiFinishCloseBtn"') && html.includes('id="lyricsSpectrumCanvas"') && html.includes('data-st-sec="-1"'), 'Missing V1.0.17 Origin Island guide drawer, spectrum canvas, or AutoMix button');
+assert(srcJs.includes('async function resolveBilibiliAudioByBvid') && srcJs.includes('async function getBilibiliHeaders') && srcJs.includes('bindSpectrumFrame(onNativeSpectrumFrame)') && srcJs.includes('savedSt >= -1') && srcJs.includes('smartTransitionSec !== 0') && srcJs.includes('OFFICIAL_CONSENSUS_PROVIDERS') && srcJs.includes('restoreCustomPluginsFromLocal()') && srcJs.includes('persistCustomPluginsToLocal()') && srcJs.includes('function openOriginIslandGuideDrawer') && srcJs.includes('function finishShizukuFromGuide'), 'Missing V1.0.17 JS wiring for Bilibili, spectrum, AutoMix, consensus ranking, plugin persistence, or Shizuku guide');
+assert(srcJs.includes('searchBilibiliDirect(q, 10, reasonTag)'), 'fetchMultiSourceTracks must invoke searchBilibiliDirect for B站音乐 chip');
 
 if (errors.length > 0) {
   console.error('Verification FAILED with', errors.length, 'error(s):');

@@ -10,8 +10,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 线性马达清脆触觉反馈权限 -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 可选：自绘全局悬浮灵动岛权限 -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- 可选：Shizuku 免 Root 一次注册 vivo OriginOS 6 系统原生原子岛 -->
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <!-- 应用内自动更新与本地 APK 覆盖安装权限 -->
@@ -66,11 +64,6 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON" />
             </intent-filter>
         </service>
-
-        <!-- 可选：自绘全局悬浮胶囊窗口服务 -->
-        <service
-            android:name=".FloatingIslandOverlayService"
-            android:exported="false" />
 
         <!-- Shizuku 特权服务入口：用于一次注册 vivo OriginOS 6 系统原生原子岛 SuperX 白名单 -->
         <service
