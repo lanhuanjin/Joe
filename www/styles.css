@@ -153,8 +153,24 @@ html, body {
 }
 
 /* 30fps 省电模式自动降低高斯模糊功耗 */
+.android-frame[data-fps="max"] {
+  --spring-dur: 0.34s;
+  --spring-ease: cubic-bezier(0.22, 1.24, 0.36, 1);
+  --ui-fast-dur: 0.22s;
+  --press-scale: 0.93;
+}
+.android-frame[data-fps="60"] {
+  --spring-dur: 0.28s;
+  --spring-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-fast-dur: 0.19s;
+  --press-scale: 0.95;
+}
 .android-frame[data-fps="30"] {
   --glass-blur: 10px;
+  --spring-dur: 0.16s;
+  --spring-ease: cubic-bezier(0.25, 0.8, 0.5, 1);
+  --ui-fast-dur: 0.12s;
+  --press-scale: 0.97;
 }
 
 /* =========================================================================
@@ -1285,9 +1301,178 @@ html, body {
   color: var(--text-main);
   transition: transform 0.16s ease, background 0.16s ease;
 }
-.am-stat-tile:active {
-  transform: scale(0.95);
-  background: var(--card-hover);
+/* 极简听歌足迹一行入口（我的页面） */
+.am-footprint-entry {
+  border-radius: 20px;
+  background:
+    radial-gradient(110% 140% at 96% 18%, rgba(250, 35, 59, 0.14) 0%, transparent 60%),
+    var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  transition: transform var(--ui-fast-dur, 0.18s) var(--spring-ease, ease), background 0.2s ease;
+}
+.android-frame[data-theme="light"] .am-footprint-entry {
+  background:
+    radial-gradient(110% 140% at 96% 18%, rgba(250, 35, 59, 0.08) 0%, transparent 62%),
+    var(--card-bg);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06);
+}
+
+/* 网易云「听歌足迹」周/月/年 丝滑弹簧分段滑轨 + 渐变圆头胶囊柱状图 */
+.fp-seg-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  border-radius: 9999px;
+  background: var(--input-bg);
+  border: 0.5px solid var(--card-border);
+}
+.fp-seg-glider {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  bottom: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 9999px;
+  background: var(--contrast-btn-bg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+  will-change: transform;
+  transition: transform var(--spring-dur, 0.34s) var(--spring-ease, cubic-bezier(0.22, 1.24, 0.36, 1));
+  pointer-events: none;
+}
+.fp-seg-btn {
+  position: relative;
+  z-index: 1;
+  padding: 7px 0;
+  border-radius: 9999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  transition: color var(--ui-fast-dur, 0.2s) ease;
+}
+.fp-seg-btn.active {
+  color: var(--contrast-btn-fg);
+}
+.fp-hero-card {
+  position: relative;
+  border-radius: 26px;
+  padding: 18px 16px 18px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
+  overflow: visible;
+}
+.android-frame[data-theme="light"] .fp-hero-card {
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.07);
+}
+.fp-chart-stage {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 186px;
+  padding-top: 34px;
+}
+.fp-y-axis {
+  width: 36px;
+  height: 134px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 10px;
+  color: var(--text-muted);
+  text-align: right;
+  padding-right: 4px;
+  flex-shrink: 0;
+  margin-bottom: 24px;
+}
+.fp-bars-area {
+  position: relative;
+  flex: 1;
+  height: 158px;
+  display: grid;
+  align-items: end;
+  gap: 8px;
+}
+.fp-grid-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0.5px;
+  background: var(--divider);
+  pointer-events: none;
+}
+.fp-bar-col {
+  position: relative;
+  z-index: 2;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  cursor: pointer;
+}
+.fp-bar-track {
+  width: 100%;
+  height: 134px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.fp-bar-pill {
+  width: 76%;
+  max-width: 28px;
+  min-height: 14px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, #ff1738 0%, #ff4d5a 58%, #ff7a7a 100%);
+  box-shadow: 0 4px 12px rgba(250, 35, 59, 0.28);
+  transition: height var(--spring-dur, 0.34s) var(--spring-ease, cubic-bezier(0.22, 1.24, 0.36, 1)), opacity 0.2s ease, transform 0.2s ease;
+}
+.fp-bar-pill.empty {
+  background: rgba(250, 35, 59, 0.16);
+  box-shadow: none;
+}
+.fp-bar-col.selected .fp-bar-pill {
+  transform: scaleX(1.08);
+  box-shadow: 0 6px 18px rgba(250, 35, 59, 0.48);
+}
+.fp-day-label {
+  font-size: 11px;
+  height: 20px;
+  min-width: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+.fp-day-label.today {
+  background: #fa233b;
+  color: #ffffff;
+  font-weight: 700;
+}
+.fp-bar-tooltip {
+  position: absolute;
+  top: 2px;
+  z-index: 6;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--drawer-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: left var(--spring-dur, 0.28s) var(--spring-ease, ease), opacity 0.18s ease;
+}
+.android-frame[data-theme="light"] .fp-bar-tooltip {
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
 }
 
 /* 搜索框弹出软键盘时优雅收起迷你黑胶胶囊，防止把搜索列表夹扁 */
@@ -2021,23 +2206,98 @@ html, body {
   color: #ffffff;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
-.sleep-opt-btn {
-  border-radius: 12px;
-  padding: 8px 4px;
-  font-size: 12px;
+/* 图四：应用内音量丝滑弹簧三段滑轨（同步绑定设置 FPS 物理阻尼） */
+.vol-seg-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--input-bg);
+  border: 0.5px solid var(--card-border);
+}
+.vol-seg-glider {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  bottom: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 11px;
+  background: var(--contrast-btn-bg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+  will-change: transform;
+  transition: transform var(--spring-dur, 0.32s) var(--spring-ease, cubic-bezier(0.22, 1.24, 0.36, 1));
+  pointer-events: none;
+}
+.vol-seg-btn {
+  position: relative;
+  z-index: 1;
+  padding: 6px 2px;
+  border-radius: 11px;
+  font-size: 11px;
   font-weight: 600;
-  background: rgba(120, 120, 128, 0.18);
   color: var(--text-sub);
-  border: 0.5px solid transparent;
-  transition: background-color 0.24s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease, transform 0.16s ease, box-shadow 0.24s ease;
+  transition: color var(--ui-fast-dur, 0.2s) ease, transform var(--ui-fast-dur, 0.2s) ease;
 }
-.sleep-opt-btn:active {
-  transform: scale(0.94);
+.vol-seg-btn.active {
+  color: var(--contrast-btn-fg);
 }
-.sleep-opt-btn.active {
-  background: #fa233b !important;
-  color: #ffffff !important;
-  box-shadow: 0 4px 14px rgba(250, 35, 59, 0.38);
+.vol-seg-btn:active {
+  transform: scale(var(--press-scale, 0.94));
+}
+
+/* 图二：网易云极简圆形分钟快选（10/20/30/45/60/90）与播完本曲红勾 */
+.sleep-circle-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: rgba(120, 120, 128, 0.2);
+  color: var(--text-sub);
+  border: 1px solid transparent;
+  transition:
+    transform var(--spring-dur, 0.28s) var(--spring-ease, cubic-bezier(0.22, 1.24, 0.36, 1)),
+    background-color var(--ui-fast-dur, 0.2s) ease,
+    color var(--ui-fast-dur, 0.2s) ease,
+    box-shadow var(--ui-fast-dur, 0.2s) ease;
+}
+.sleep-circle-btn:active {
+  transform: scale(var(--press-scale, 0.9));
+}
+.sleep-circle-btn.active {
+  background: #fa233b;
+  color: #ffffff;
+  box-shadow: 0 5px 16px rgba(250, 35, 59, 0.42);
+  transform: scale(1.06);
+}
+.sleep-finish-dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid var(--text-muted);
+  background: transparent;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform var(--ui-fast-dur, 0.2s) ease;
+}
+.sleep-finish-dot svg {
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 0.18s ease, transform 0.2s ease;
+}
+.sleep-finish-dot.checked {
+  background: #fa233b;
+  border-color: #fa233b;
+}
+.sleep-finish-dot.checked svg {
+  opacity: 1;
+  transform: scale(1);
 }
 
 /* 歌词全屏沉浸态 · 6 层录音室级空间声学频谱仪表（66px 充沛动态余量，可随时开关） */

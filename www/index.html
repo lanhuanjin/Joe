@@ -334,21 +334,23 @@
             </div>
           </div>
 
-          <!-- 心理学/归属感设计：个人听歌资产 3 列概览卡（一点直达，减少冰冷设置感） -->
-          <div class="grid grid-cols-3 gap-2.5">
-            <button type="button" onclick="openPlaylistDetail('liked')" class="am-stat-tile">
-              <span id="mineLikedStat" class="text-[20px] font-bold tabular-nums leading-tight">0</span>
-              <span class="text-[11px] mt-1" style="color: var(--text-muted);">红心喜欢</span>
-            </button>
-            <button type="button" onclick="openPlaylistDetail('recent')" class="am-stat-tile">
-              <span id="mineRecentStat" class="text-[20px] font-bold tabular-nums leading-tight">0</span>
-              <span class="text-[11px] mt-1" style="color: var(--text-muted);">最近听过</span>
-            </button>
-            <button type="button" onclick="openImportPlaylistDrawer()" class="am-stat-tile">
-              <span id="minePlaylistStat" class="text-[20px] font-bold tabular-nums leading-tight">0</span>
-              <span class="text-[11px] mt-1" style="color: var(--text-muted);">导入歌单</span>
-            </button>
-          </div>
+          <!-- 极简「听歌足迹」总时长入口（参考图五：轻盈一行不杂乱，从 2026.12.19 起按秒实时累计，点击进入周/月/年足迹页） -->
+          <button
+            type="button"
+            onclick="openListeningInsightPage('week')"
+            class="w-full am-footprint-entry px-4 py-3.5 flex items-center justify-between text-left active:scale-[0.985] transition-transform"
+          >
+            <div class="min-w-0">
+              <div id="mineTotalDurationNum" class="text-[24px] font-bold tracking-tight tabular-nums leading-none">0 小时 0 分</div>
+              <div id="mineTotalDurationSub" class="text-[11.5px] truncate mt-1.5" style="color: var(--text-muted);">
+                今日已听 0 分钟 · 2026.12.19 起实时更新
+              </div>
+            </div>
+            <div class="flex items-center gap-1 px-3 py-1.5 rounded-full shrink-0 text-[12px] font-semibold" style="background: rgba(250, 35, 59, 0.14); color: #fa233b;">
+              <span>听歌足迹</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </div>
+          </button>
 
           <!-- 格式塔统一分组：六大平台账号 & 链接导入歌单（从 6 块碎砖升级为 1 张浑然天成的 iOS Inset Grouped 列表） -->
           <div class="space-y-2">
@@ -405,7 +407,7 @@
                       class="text-[12px] font-semibold active:opacity-70"
                       style="color: #38bdf8;"
                     >
-                      + 安装 MusicFree 插件源
+                      + 安装第三方音源插件
                     </button>
                   </div>
                   <div id="pluginListContainer"></div>
@@ -977,10 +979,11 @@
                 oninput="handleVolumeSliderInput(this.value)"
                 class="am-volume-slider w-full"
               />
-              <div class="grid grid-cols-3 gap-1.5">
-                <button type="button" onclick="setAppVolumeTier(100)" id="volTierBtn-100" class="py-1.5 rounded-xl text-[11px] font-semibold transition-colors">标准 100%</button>
-                <button type="button" onclick="setAppVolumeTier(50)" id="volTierBtn-50" class="py-1.5 rounded-xl text-[11px] font-semibold transition-colors">柔和 50%</button>
-                <button type="button" onclick="setAppVolumeTier(20)" id="volTierBtn-20" class="py-1.5 rounded-xl text-[11px] font-semibold transition-colors">助眠 20%</button>
+              <div class="vol-seg-track">
+                <div id="volTierGlider" class="vol-seg-glider"></div>
+                <button type="button" onclick="setAppVolumeTier(100)" id="volTierBtn-100" class="vol-seg-btn">标准 100%</button>
+                <button type="button" onclick="setAppVolumeTier(50)" id="volTierBtn-50" class="vol-seg-btn">柔和 50%</button>
+                <button type="button" onclick="setAppVolumeTier(20)" id="volTierBtn-20" class="vol-seg-btn">助眠 20%</button>
               </div>
             </div>
 
@@ -1078,39 +1081,96 @@
         <div id="queueListContainer" class="flex-1 overflow-y-auto no-scrollbar px-3 py-1.5"></div>
       </div>
 
-      <!-- 底部抽屉 2：MusicFree 从网络安装插件抽屉 -->
-      <div id="pluginInstallDrawer" class="bottom-sheet-drawer p-5 space-y-3.5">
+      <!-- 底部抽屉 2：通用第三方音源插件中心（兼容 MusicFree / 洛雪 LX Music / 自定义 JSON API / 本地文件与脚本粘贴） -->
+      <div id="pluginInstallDrawer" class="bottom-sheet-drawer p-5 space-y-3.5 max-h-[84%] overflow-y-auto no-scrollbar">
         <div class="flex items-center justify-between">
           <div class="flex items-center gap-2">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-            <h3 class="text-[15px] font-bold">从网络安装音源插件</h3>
+            <h3 class="text-[15px] font-bold">安装第三方音源插件</h3>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭安装窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
-        <p class="text-[12px]" style="color: var(--text-sub);">输入真实可用的 MusicFree 协议 <code>.js</code> 插件链接或 <code>plugins.json</code> 订阅源（已内置 B站直连高品音频引擎，无需再单独导入失效插件）：</p>
-        <input
-          id="pluginUrlInput"
-          type="text"
-          placeholder="https://example.com/plugins.json"
-          class="w-full h-10 px-3.5 rounded-xl text-[12.5px] coda-input focus:outline-none"
-        />
-        <div class="space-y-1.5">
-          <span class="text-[11px]" style="color: var(--text-muted);">快捷填入社区订阅或说明：</span>
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" onclick="fillSamplePlugin('https://fastly.jsdelivr.net/gh/musicfree-hub/plugins@main/plugins.json', '全网聚合订阅合集')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background: rgba(14, 165, 233, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25);">填入社区 plugins.json</button>
-            <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background: rgba(236, 72, 153, 0.12); color: #f472b6;">B站直连已内置（搜索页点「B站音乐」）</span>
-          </div>
+
+        <p class="text-[11.5px] leading-relaxed" style="color: var(--text-sub);">
+          自由搭配不同生态插件：支持 <strong>MusicFree</strong>（<code>.js</code> / <code>plugins.json</code>）、<strong>洛雪 LX Music</strong> 自定义音源脚本，以及通用 <strong>JSON 接口</strong> 音源；可在线拉取、导入本地文件或直接粘贴脚本。
+        </p>
+
+        <!-- 安装方式三段切换 -->
+        <div class="grid grid-cols-3 gap-1.5 p-1 rounded-xl" style="background: var(--input-bg);">
+          <button type="button" id="plugTabBtn-url" onclick="switchPluginInstallTab('url')" class="py-1.5 rounded-lg text-[11.5px] font-semibold transition-all" style="background: var(--contrast-btn-bg); color: var(--contrast-btn-fg);">网络链接</button>
+          <button type="button" id="plugTabBtn-file" onclick="switchPluginInstallTab('file')" class="py-1.5 rounded-lg text-[11.5px] font-semibold transition-all" style="color: var(--text-sub);">本地文件</button>
+          <button type="button" id="plugTabBtn-paste" onclick="switchPluginInstallTab('paste')" class="py-1.5 rounded-lg text-[11.5px] font-semibold transition-all" style="color: var(--text-sub);">粘贴脚本</button>
         </div>
-        <button
-          type="button"
-          onclick="confirmInstallPluginFromUrl()"
-          class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
-          style="background: linear-gradient(135deg, #0284c7, #2563eb);"
-        >
-          立即拉取并安装插件
-        </button>
+
+        <!-- 模式 1：网络链接 / 订阅合集 -->
+        <div id="plugTabPanel-url" class="space-y-3">
+          <input
+            id="pluginUrlInput"
+            type="text"
+            placeholder="https://example.com/plugins.json 或单个 .js 插件地址"
+            class="w-full h-10 px-3.5 rounded-xl text-[12.5px] coda-input focus:outline-none"
+          />
+          <div class="space-y-1.5">
+            <span class="text-[11px]" style="color: var(--text-muted);">快捷订阅或内置直连：</span>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="fillSamplePlugin('https://fastly.jsdelivr.net/gh/musicfree-hub/plugins@main/plugins.json', '全网聚合订阅合集')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium active:scale-95 transition-transform" style="background: rgba(14, 165, 233, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25);">填入社区 plugins.json</button>
+              <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium" style="background: rgba(236, 72, 153, 0.12); color: #f472b6;">B站全量直连（搜索页点「B站音乐」即出 24 首）</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onclick="confirmInstallPluginFromUrl()"
+            class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
+            style="background: linear-gradient(135deg, #0284c7, #2563eb);"
+          >
+            立即拉取并安装插件
+          </button>
+        </div>
+
+        <!-- 模式 2：本地 .js / .json 文件导入 -->
+        <div id="plugTabPanel-file" class="hidden space-y-3">
+          <input id="localPluginFileInput" type="file" accept=".js,.json,.txt,text/javascript,application/json" multiple class="hidden" onchange="handleLocalPluginFiles(event)" />
+          <button
+            type="button"
+            onclick="triggerLocalPluginFileImport()"
+            class="w-full py-6 px-4 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+            style="border-color: rgba(56, 189, 248, 0.45); background: rgba(14, 165, 233, 0.08);"
+          >
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="17 8 12 3 7 8"></polyline>
+              <line x1="12" y1="3" x2="12" y2="15"></line>
+            </svg>
+            <span class="text-[13px] font-semibold" style="color: #38bdf8;">选择本机 .js / .json 插件文件</span>
+            <span class="text-[11px]" style="color: var(--text-muted);">支持一次多选 MusicFree、LX Music 或自定义 JSON 音源</span>
+          </button>
+        </div>
+
+        <!-- 模式 3：直接粘贴脚本 / 自定义 JSON 接口 -->
+        <div id="plugTabPanel-paste" class="hidden space-y-2.5">
+          <input
+            id="pluginPasteNameInput"
+            type="text"
+            placeholder="插件名称（选填，留空自动从脚本识别）"
+            class="w-full h-9 px-3 rounded-xl text-[12px] coda-input focus:outline-none"
+          />
+          <textarea
+            id="pluginPasteCodeInput"
+            rows="5"
+            placeholder="粘贴 MusicFree .js / 洛雪 LX 音源 .js 脚本，或自定义 JSON 接口配置..."
+            class="w-full p-3 rounded-xl text-[11.5px] font-mono coda-input focus:outline-none resize-none"
+          ></textarea>
+          <button
+            type="button"
+            onclick="confirmInstallPluginFromPaste()"
+            class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
+            style="background: linear-gradient(135deg, #0284c7, #2563eb);"
+          >
+            编译并挂载此音源插件
+          </button>
+        </div>
       </div>
 
       <!-- 底部抽屉 3：六大平台授权登录抽屉（扫码登录 / Cookie 本地凭证直连 双切换 + 退出账号） -->
@@ -1467,7 +1527,7 @@
             <button type="button" onclick="openAboutUpdateDrawer()" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
               <span class="text-[13px] font-medium">关于软件 · 更新</span>
               <div class="flex items-center gap-1">
-                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.19</span>
+                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.20</span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </div>
             </button>
@@ -1487,74 +1547,22 @@
           </button>
         </div>
 
-        <!-- 睡眠定时关闭（含 5 档预设 + 播完当前曲 + 自定义分钟数 + 到点淡出音量） -->
-        <div class="p-3.5 rounded-2xl coda-card space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fa233b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="9"></circle>
-                <polyline points="12 7 12 12 15.5 14"></polyline>
-              </svg>
-              <span class="text-[13.5px] font-semibold">定时关闭</span>
-            </div>
-            <span id="sleepTimerStatusLabel" class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">未开启</span>
-          </div>
-
-          <div class="grid grid-cols-3 gap-2">
-            <button type="button" onclick="setSleepTimer(0)" data-sleep="0" class="sleep-opt-btn">关闭</button>
-            <button type="button" onclick="setSleepTimer(15)" data-sleep="15" class="sleep-opt-btn">15 分钟</button>
-            <button type="button" onclick="setSleepTimer(30)" data-sleep="30" class="sleep-opt-btn">30 分钟</button>
-            <button type="button" onclick="setSleepTimer(45)" data-sleep="45" class="sleep-opt-btn">45 分钟</button>
-            <button type="button" onclick="setSleepTimer(60)" data-sleep="60" class="sleep-opt-btn">60 分钟</button>
-            <button type="button" onclick="setSleepTimer('track')" data-sleep="track" class="sleep-opt-btn">播完本曲</button>
-          </div>
-
-          <div class="flex items-center gap-2 pt-0.5">
-            <input
-              id="customSleepMinInput"
-              type="number"
-              min="1"
-              max="360"
-              placeholder="自定义分钟数（如 25）"
-              class="flex-1 h-9 px-3 rounded-xl text-[12px] coda-input focus:outline-none"
-            />
-            <button
-              type="button"
-              onclick="applyCustomSleepTimer()"
-              class="h-9 px-3.5 rounded-xl text-[12px] font-semibold text-white shrink-0 active:scale-95 transition-transform"
-              style="background: #fa233b;"
-            >
-              设定
-            </button>
-          </div>
-        </div>
-
-        <!-- Apple Music 风格「智能过渡 · AutoMix」滑动分段选择器 -->
-        <div class="p-3.5 rounded-2xl coda-card space-y-2.5">
-          <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 2.5-4 4 0"></path>
-              </svg>
-              <span class="text-[13.5px] font-semibold">智能过渡</span>
-            </div>
-            <span id="smartTransitionStatusLabel" class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">已关闭</span>
-          </div>
-          <p class="text-[11px] leading-snug" style="color: var(--text-muted);">
-            尾奏响度自适应衔接 · 关闭后后台仍自动预加载续播
-          </p>
-          <div class="ios-seg-control">
-            <div id="smartTransitionThumb" class="ios-seg-thumb"></div>
-            <button type="button" onclick="setSmartTransition(0)" data-st-sec="0" class="ios-seg-btn st-opt-btn active">关闭</button>
-            <button type="button" onclick="setSmartTransition(-1)" data-st-sec="-1" class="ios-seg-btn st-opt-btn">AutoMix</button>
-            <button type="button" onclick="setSmartTransition(6)" data-st-sec="6" class="ios-seg-btn st-opt-btn">6s</button>
-            <button type="button" onclick="setSmartTransition(8)" data-st-sec="8" class="ios-seg-btn st-opt-btn">8s</button>
-            <button type="button" onclick="setSmartTransition(10)" data-st-sec="10" class="ios-seg-btn st-opt-btn">10s</button>
-          </div>
-        </div>
-
-        <!-- 快捷功能组 -->
+        <!-- 快捷功能组（彻底告别堆砌：定时关闭收进简洁单行入口，点击滑出专属简洁定时面板） -->
         <div class="am-grouped-card">
+          <button type="button" onclick="openSleepTimerDrawer()" class="am-grouped-row w-full text-left active:opacity-75">
+            <div class="flex items-center gap-3 min-w-0">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-main);">
+                <line x1="10" y1="2" x2="14" y2="2"></line>
+                <circle cx="12" cy="13" r="8"></circle>
+                <polyline points="12 9 12 13 15 14.5"></polyline>
+              </svg>
+              <span class="text-[14px] font-medium">定时关闭</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span id="sleepTimerStatusLabel" class="text-[12px] font-medium tabular-nums" style="color: var(--text-muted);">未开启</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </div>
+          </button>
           <button type="button" onclick="toggleLyricsSpectrum()" class="am-grouped-row w-full text-left active:opacity-80">
             <div class="flex items-center gap-3 min-w-0">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"><line x1="4" y1="15" x2="4" y2="9"></line><line x1="9" y1="19" x2="9" y2="5"></line><line x1="14" y1="16" x2="14" y2="8"></line><line x1="19" y1="20" x2="19" y2="4"></line></svg>
@@ -1587,6 +1595,111 @@
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
         </div>
+
+        <!-- Apple Music 风格「智能过渡 · AutoMix」滑动分段选择器 -->
+        <div class="p-3.5 rounded-2xl coda-card space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 2.5-4 4 0"></path>
+              </svg>
+              <span class="text-[13.5px] font-semibold">智能过渡</span>
+            </div>
+            <span id="smartTransitionStatusLabel" class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">已关闭</span>
+          </div>
+          <p class="text-[11px] leading-snug" style="color: var(--text-muted);">
+            尾奏响度自适应衔接 · 关闭后后台仍自动预加载续播
+          </p>
+          <div class="ios-seg-control">
+            <div id="smartTransitionThumb" class="ios-seg-thumb"></div>
+            <button type="button" onclick="setSmartTransition(0)" data-st-sec="0" class="ios-seg-btn st-opt-btn active">关闭</button>
+            <button type="button" onclick="setSmartTransition(-1)" data-st-sec="-1" class="ios-seg-btn st-opt-btn">AutoMix</button>
+            <button type="button" onclick="setSmartTransition(6)" data-st-sec="6" class="ios-seg-btn st-opt-btn">6s</button>
+            <button type="button" onclick="setSmartTransition(8)" data-st-sec="8" class="ios-seg-btn st-opt-btn">8s</button>
+            <button type="button" onclick="setSmartTransition(10)" data-st-sec="10" class="ios-seg-btn st-opt-btn">10s</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部抽屉 6.5：网易云风格极简「定时关闭」独立面板（图二同款：上次定时开关 + 6 圆形分钟按钮 + 自定义折叠 + 智能关闭 + 播完整首勾选） -->
+      <div id="sleepTimerDrawer" class="bottom-sheet-drawer px-4 pt-3.5 pb-6 space-y-3">
+        <div class="flex items-center justify-between px-1">
+          <span class="text-[13px] font-medium" style="color: var(--text-muted);">定时关闭</span>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭定时面板" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <!-- 主定时卡：上次定时 + 开关 + 6 圆形快选 + 居中自定义 -->
+        <div class="rounded-[20px] coda-card overflow-hidden">
+          <div class="p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span id="sleepDrawerPrimaryTitle" class="text-[15px] font-semibold">上次定时</span>
+                <span class="inline-flex items-center gap-1 text-[14px] font-semibold tabular-nums" style="color: var(--text-sub);">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 13.5"></polyline></svg>
+                  <span id="sleepTimerLastLabel">20:00</span>
+                </span>
+              </div>
+              <button type="button" id="sleepMasterSwitch" onclick="toggleSleepTimerMaster()" aria-label="开启或关闭定时" class="ios-switch">
+                <span class="ios-switch-thumb"></span>
+              </button>
+            </div>
+
+            <!-- 6 个圆形分钟快选（10 / 20 / 30 / 45 / 60 / 90） -->
+            <div class="grid grid-cols-6 gap-2 place-items-center">
+              <button type="button" onclick="setSleepTimer(10)" data-sleep="10" class="sleep-circle-btn">10</button>
+              <button type="button" onclick="setSleepTimer(20)" data-sleep="20" class="sleep-circle-btn">20</button>
+              <button type="button" onclick="setSleepTimer(30)" data-sleep="30" class="sleep-circle-btn">30</button>
+              <button type="button" onclick="setSleepTimer(45)" data-sleep="45" class="sleep-circle-btn">45</button>
+              <button type="button" onclick="setSleepTimer(60)" data-sleep="60" class="sleep-circle-btn">60</button>
+              <button type="button" onclick="setSleepTimer(90)" data-sleep="90" class="sleep-circle-btn">90</button>
+            </div>
+          </div>
+
+          <div style="border-top: 0.5px solid var(--divider);">
+            <button type="button" onclick="toggleCustomSleepBox()" class="w-full py-3 text-center text-[13.5px] font-medium active:opacity-70 transition-opacity" style="color: var(--text-sub);">
+              自定义
+            </button>
+            <div id="customSleepBox" class="hidden px-4 pb-3.5 flex items-center gap-2">
+              <input
+                id="customSleepMinInput"
+                type="number"
+                min="1"
+                max="360"
+                placeholder="输入分钟数（1~360）"
+                class="flex-1 h-9 px-3 rounded-xl text-[12.5px] coda-input focus:outline-none"
+              />
+              <button
+                type="button"
+                onclick="applyCustomSleepTimer()"
+                class="h-9 px-4 rounded-xl text-[12.5px] font-semibold text-white shrink-0 active:scale-95 transition-transform"
+                style="background: #fa233b;"
+              >
+                设定
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 智能关闭卡 -->
+        <div class="rounded-[20px] coda-card px-4 py-3.5 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-[14.5px] font-semibold">智能关闭</div>
+            <div class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">根据夜间静默与助眠状态动态调整定时</div>
+          </div>
+          <button type="button" id="sleepSmartSwitch" onclick="toggleSmartSleepMode()" aria-label="切换智能关闭" class="ios-switch shrink-0">
+            <span class="ios-switch-thumb"></span>
+          </button>
+        </div>
+
+        <!-- 底部勾选：播完整首歌再停止播放 -->
+        <button type="button" onclick="toggleSleepFinishTrack()" class="w-full py-1.5 flex items-center justify-center gap-2 active:opacity-75 transition-opacity">
+          <span id="sleepFinishTrackCheck" class="sleep-finish-dot checked">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
+          </span>
+          <span class="text-[12.5px] font-medium" style="color: var(--text-sub);">播完整首歌再停止播放</span>
+        </button>
       </div>
 
       <!-- 底部抽屉 7：音质选择与音源通道实时切换面板（无缝保留进度切换） -->
@@ -1706,7 +1819,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.19</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.20</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
@@ -1828,8 +1941,11 @@
             </svg>
             <span>返回</span>
           </button>
-          <h2 id="subReaderTitle" class="text-[15px] font-bold">开发者的话</h2>
-          <div class="w-14 shrink-0"></div>
+          <div class="text-center min-w-0 flex-1 px-2">
+            <h2 id="subReaderTitle" class="text-[15px] font-bold truncate">开发者的话</h2>
+            <div id="subReaderSubtitle" class="hidden text-[11px] font-medium tabular-nums mt-0.5 truncate" style="color: var(--text-muted);"></div>
+          </div>
+          <div id="subReaderRightSlot" class="w-14 shrink-0 flex justify-end"></div>
         </header>
 
         <div id="subReaderContent" class="sub-reader-scroll flex-1 overflow-y-auto no-scrollbar space-y-4"></div>

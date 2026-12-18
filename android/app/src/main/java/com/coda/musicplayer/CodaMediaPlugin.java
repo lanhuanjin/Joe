@@ -428,6 +428,21 @@ public class CodaMediaPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setDisplayFpsMode(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            String mode = call.getString("mode", "max");
+            int appliedHz = MainActivity.applyDisplayRefreshRate(getActivity(), mode);
+            ret.put("appliedHz", appliedHz);
+            ret.put("maxHz", MainActivity.getCachedMaxRefreshHz());
+        } catch (Exception ignored) {
+            ret.put("appliedHz", 60);
+            ret.put("maxHz", 60);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void nativeSeekTo(PluginCall call) {
         try {
             if (serviceStarted) {

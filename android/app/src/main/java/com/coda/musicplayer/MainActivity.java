@@ -31,6 +31,8 @@ public class MainActivity extends BridgeActivity {
     private static volatile int cachedLeftDp = 0;
     private static volatile int cachedRightDp = 0;
     private static volatile boolean lastLightSystemBars = false;
+    private static volatile String lastFpsMode = "max";
+    private static volatile int cachedMaxRefreshHz = 60;
 
     private ListenableFuture<MediaController> controllerFuture;
 
@@ -38,6 +40,66 @@ public class MainActivity extends BridgeActivity {
     public static int getCachedBottomDp() { return cachedBottomDp; }
     public static int getCachedLeftDp() { return cachedLeftDp; }
     public static int getCachedRightDp() { return cachedRightDp; }
+    public static int getCachedMaxRefreshHz() { return cachedMaxRefreshHz; }
+
+    /**
+     * 真正绑定 Android 物理屏幕刷新率（支持 90Hz / 120Hz / 144Hz 满帧解锁，不再被系统默认锁死 60Hz！）
+     */
+    public static int applyDisplayRefreshRate(android.app.Activity activity, String fpsMode) {
+        String safeMode = ("30".equals(fpsMode) || "60".equals(fpsMode)) ? fpsMode : "max";
+        lastFpsMode = safeMode;
+        if (activity == null) return "30".equals(safeMode) ? 30 : 60;
+        int appliedHz = "30".equals(safeMode) ? 30 : 60;
+        try {
+            android.view.Display display = null;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                display = activity.getDisplay();
+            }
+            if (display == null) {
+                WindowManager wm = (WindowManager) activity.getSystemService(android.content.Context.WINDOW_SERVICE);
+                if (wm != null) display = wm.getDefaultDisplay();
+            }
+            if (display != null) {
+                android.view.Display.Mode cur = display.getMode();
+                android.view.Display.Mode[] modes = display.getSupportedModes();
+                android.view.Display.Mode chosen = cur;
+                float maxHz = cur != null ? cur.getRefreshRate() : 60f;
+                if (modes != null && modes.length > 0 && cur != null) {
+                    for (android.view.Display.Mode m : modes) {
+                        if (m.getPhysicalWidth() == cur.getPhysicalWidth()
+                                && m.getPhysicalHeight() == cur.getPhysicalHeight()) {
+                            if (m.getRefreshRate() > maxHz) maxHz = m.getRefreshRate();
+                            if ("max".equals(safeMode)) {
+                                if (m.getRefreshRate() >= chosen.getRefreshRate()) chosen = m;
+                            } else if ("60".equals(safeMode)) {
+                                if (Math.abs(m.getRefreshRate() - 60f) < Math.abs(chosen.getRefreshRate() - 60f)) chosen = m;
+                            } else if ("30".equals(safeMode)) {
+                                if (Math.abs(m.getRefreshRate() - 30f) < Math.abs(chosen.getRefreshRate() - 30f)) chosen = m;
+                            }
+                        }
+                    }
+                }
+                cachedMaxRefreshHz = Math.max(60, Math.round(maxHz));
+                final int modeId = chosen != null ? chosen.getModeId() : 0;
+                final float targetHz = "30".equals(safeMode) ? 30f : ("60".equals(safeMode) ? 60f : maxHz);
+                appliedHz = Math.max(30, Math.round(targetHz));
+                activity.runOnUiThread(() -> {
+                    try {
+                        Window w = activity.getWindow();
+                        if (w != null) {
+                            WindowManager.LayoutParams lp = w.getAttributes();
+                            if (modeId > 0) lp.preferredDisplayModeId = modeId;
+                            lp.preferredRefreshRate = targetHz;
+                            w.setAttributes(lp);
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
+        } catch (Throwable ignored) {
+        }
+        return appliedHz;
+    }
 
     public static void applySystemBarAppearance(android.app.Activity activity, boolean isLight) {
         lastLightSystemBars = isLight;
@@ -79,6 +141,7 @@ public class MainActivity extends BridgeActivity {
             window.setAttributes(lp);
         }
         applySystemBarAppearance(this, lastLightSystemBars);
+        applyDisplayRefreshRate(this, lastFpsMode);
 
         // 先读取系统状态栏高度作为冷启动同步初值，杜绝首帧/切网重载期间 safe-top=0 撞刘海！
         int fallbackStatusDp = readSystemStatusBarHeightDp();
@@ -161,6 +224,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         applySystemBarAppearance(this, lastLightSystemBars);
+        applyDisplayRefreshRate(this, lastFpsMode);
         refreshInsetsFromWindow();
         if (this.bridge != null && this.bridge.getWebView() != null) {
             WebView wv = this.bridge.getWebView();
