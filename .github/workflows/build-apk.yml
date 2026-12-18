@@ -61,7 +61,17 @@ jobs:
 
       - name: Build Android Debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon || ./gradlew assembleDebug --no-daemon
+        env:
+          JAVA_TOOL_OPTIONS: "-Djava.net.preferIPv4Stack=true"
+        run: |
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-build.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            ERR_SUMMARY=$(grep -E 'FAILURE:|What went wrong:|Caused by:|error:|Could not|Connection refused' /tmp/gradle-build.log | head -n 10 | tr '\n' ' ' | cut -c1-480)
+            echo "::error::Gradle failed (rc=$RC): ${ERR_SUMMARY}"
+            exit "$RC"
+          fi
 
       - name: Package JoeFree.apk & Static OTA version.json
         run: |
