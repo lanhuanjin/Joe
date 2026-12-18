@@ -19,6 +19,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.widget.RemoteViews;
 
 import androidx.annotation.NonNull;
@@ -83,8 +84,12 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_NOTIF_PREV = "com.coda.musicplayer.ACTION_NOTIF_PREV";
     public static final String ACTION_NOTIF_TOGGLE = "com.coda.musicplayer.ACTION_NOTIF_TOGGLE";
     public static final String ACTION_NOTIF_NEXT = "com.coda.musicplayer.ACTION_NOTIF_NEXT";
+    public static final String ACTION_NOTIF_LIKE = "com.coda.musicplayer.ACTION_NOTIF_LIKE";
     public static final String ACTION_REFRESH_NOTIF = "com.coda.musicplayer.ACTION_REFRESH_NOTIF";
     public static final String ACTION_UPDATE_LYRIC = "com.coda.musicplayer.ACTION_UPDATE_LYRIC";
+    public static final String ACTION_SET_PLAY_MODE = "com.coda.musicplayer.ACTION_SET_PLAY_MODE";
+    public static final String ACTION_CLEAR_PRELOAD = "com.coda.musicplayer.ACTION_CLEAR_PRELOAD";
+    public static final String ACTION_SET_LIKED = "com.coda.musicplayer.ACTION_SET_LIKED";
 
     private static final ExecutorService ART_EXECUTOR = Executors.newSingleThreadExecutor();
 
@@ -97,19 +102,28 @@ public class CodaPlaybackService extends MediaSessionService {
     private OriginOsNativeIsland originOsNativeIsland;
     private SpectrumAudioProcessor mainSpectrumProcessor;
     private SpectrumAudioProcessor nextSpectrumProcessor;
+    private PowerManager.WakeLock playbackWakeLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private String currentTrackId = "";
     private String currentTitle = "JoeFree";
     private String currentArtist = "";
+    private String currentAlbum = "JoeFree Music";
+    private String currentAudioUrl = "";
+    private String currentReferer = "";
+    private String currentUserAgent = "";
     private String currentArtworkUrl = "";
     private String currentLiveLyric = "";
     private long expectedDurationMs = 210000L;
+    private long lastKnownPosMs = 0L;
     private float targetUserVolume = 1.0f;
+    private boolean repeatOneMode = false;
+    private boolean currentTrackLiked = false;
 
-    // 超越 Apple Music 的智能过渡：0=关闭，-1=AutoMix(实时PCM尾奏响度自适应)，4/6/8/10=固定秒数
+    // 超越 Apple Music 的智能过渡：0=关闭（仍保持后台零间歇预加载续播），-1=AutoMix(实时PCM尾奏响度自适应)，4/6/8/10=固定秒数
     private int smartTransitionSec = 0;
     private long quietOutroSinceMs = 0L;
+    private long silenceTailSinceMs = 0L;
     private boolean crossfading = false;
     private long crossfadeStartMs = 0L;
     private long crossfadeDurationMs = 0L;
@@ -117,6 +131,9 @@ public class CodaPlaybackService extends MediaSessionService {
     private String preloadedTitle = "";
     private String preloadedArtist = "";
     private String preloadedAlbum = "";
+    private String preloadedAudioUrl = "";
+    private String preloadedReferer = "";
+    private String preloadedUserAgent = "";
     private String preloadedArtworkUrl = "";
     private long preloadedDurationMs = 210000L;
     private boolean preloadedReady = false;
@@ -189,20 +206,72 @@ public class CodaPlaybackService extends MediaSessionService {
 
     private float crossfadeMatchGain = 1f;
 
+    private void acquireWakeLockSafely() {
+        try {
+            if (playbackWakeLock == null) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    playbackWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JoeFree:PlaybackWakeLock");
+                    playbackWakeLock.setReferenceCounted(false);
+                }
+            }
+            if (playbackWakeLock != null && !playbackWakeLock.isHeld()) {
+                playbackWakeLock.acquire(45 * 60 * 1000L);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void releaseWakeLockSafely() {
+        try {
+            if (playbackWakeLock != null && playbackWakeLock.isHeld()) {
+                playbackWakeLock.release();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void rebuildAndPlayCurrentTrack(long seekMs) {
+        if (exoPlayer == null || currentAudioUrl == null || !currentAudioUrl.startsWith("http")) return;
+        try {
+            MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                    .setTitle(currentTitle)
+                    .setArtist(currentArtist)
+                    .setAlbumTitle(currentAlbum)
+                    .setDisplayTitle(currentTitle);
+            if (currentArtworkUrl != null && currentArtworkUrl.startsWith("http")) {
+                metaBuilder.setArtworkUri(Uri.parse(currentArtworkUrl));
+            }
+            MediaItem item = new MediaItem.Builder()
+                    .setMediaId(currentTrackId)
+                    .setUri(Uri.parse(currentAudioUrl))
+                    .setMediaMetadata(metaBuilder.build())
+                    .build();
+            exoPlayer.setVolume(targetUserVolume);
+            exoPlayer.setMediaSource(buildHeaderedMediaSource(item, currentReferer, currentUserAgent), Math.max(0L, seekMs));
+            exoPlayer.prepare();
+            exoPlayer.setPlayWhenReady(true);
+            acquireWakeLockSafely();
+            ensureTickRunning();
+        } catch (Exception e) {
+            pushTickToFrontend(false, e.getMessage() != null ? e.getMessage() : "Resume failed");
+        }
+    }
+
     private final Runnable crossfadeStepRunnable = new Runnable() {
         @Override
         public void run() {
             if (!crossfading || exoPlayer == null || nextDeckPlayer == null) return;
             long elapsed = System.currentTimeMillis() - crossfadeStartMs;
             float progress = Math.max(0f, Math.min(1f, (float) elapsed / Math.max(400L, crossfadeDurationMs)));
+            // S 型 Smoothstep 映射 + 等功率余弦/正弦交叉曲线，过渡起落更顺滑、中段响度恒定
+            float smooth = progress * progress * (3f - 2f * progress);
             if (elapsed > 350L) {
-                // 新歌开始出声后持续估算其响度，指数平滑避免增益抖动
                 crossfadeMatchGain = crossfadeMatchGain * 0.85f + computeLoudnessMatchGain() * 0.15f;
             }
-            // 等功率余弦/正弦交叉淡化曲线：过渡中段总响度恒定，绝不出现声音突然变小塌陷
-            float matchNow = crossfadeMatchGain + (1f - crossfadeMatchGain) * progress * progress;
-            float volOut = targetUserVolume * (float) Math.cos(progress * Math.PI * 0.5);
-            float volIn = targetUserVolume * (float) Math.sin(progress * Math.PI * 0.5) * matchNow;
+            float matchNow = crossfadeMatchGain + (1f - crossfadeMatchGain) * smooth;
+            float volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
+            float volIn = targetUserVolume * (float) Math.sin(smooth * Math.PI * 0.5) * matchNow;
             try {
                 exoPlayer.setVolume(Math.max(0f, Math.min(1f, volOut)));
                 nextDeckPlayer.setVolume(Math.max(0f, Math.min(1f, volIn)));
@@ -246,6 +315,10 @@ public class CodaPlaybackService extends MediaSessionService {
     private void releaseNextDeck() {
         preloadedReady = false;
         preloadedTrackId = "";
+        preloadedAudioUrl = "";
+        preloadedReferer = "";
+        preloadedUserAgent = "";
+        nextSpectrumProcessor = null;
         if (nextDeckPlayer != null) {
             try {
                 nextDeckPlayer.stop();
@@ -262,6 +335,7 @@ public class CodaPlaybackService extends MediaSessionService {
         crossfadeMatchGain = 1f;
         softFadeInActive = false;
         quietOutroSinceMs = 0L;
+        silenceTailSinceMs = 0L;
         mainHandler.removeCallbacks(softFadeInRunnable);
         crossfadeStartMs = System.currentTimeMillis();
         long rem = Math.max(1200L, getEffectiveDurationMs() - Math.max(0L, exoPlayer.getCurrentPosition()));
@@ -283,6 +357,7 @@ public class CodaPlaybackService extends MediaSessionService {
         }
         crossfading = false;
         quietOutroSinceMs = 0L;
+        silenceTailSinceMs = 0L;
         mainHandler.removeCallbacks(crossfadeStepRunnable);
 
         ExoPlayer oldDeck = exoPlayer;
@@ -309,15 +384,26 @@ public class CodaPlaybackService extends MediaSessionService {
         exoPlayer = promotedDeck;
         attachMainPlayerListener(exoPlayer);
         exoPlayer.setVolume(targetUserVolume);
+        exoPlayer.setPlayWhenReady(true);
+        acquireWakeLockSafely();
 
         String swappedId = preloadedTrackId;
         currentTrackId = swappedId;
         currentTitle = preloadedTitle;
         currentArtist = preloadedArtist;
+        currentAlbum = preloadedAlbum;
+        currentAudioUrl = preloadedAudioUrl;
+        currentReferer = preloadedReferer;
+        currentUserAgent = preloadedUserAgent;
         currentArtworkUrl = preloadedArtworkUrl;
+        currentTrackLiked = false;
         expectedDurationMs = preloadedDurationMs > 1000L ? preloadedDurationMs : 210000L;
+        lastKnownPosMs = 0L;
         preloadedReady = false;
         preloadedTrackId = "";
+        preloadedAudioUrl = "";
+        preloadedReferer = "";
+        preloadedUserAgent = "";
 
         loadArtworkAsync(currentArtworkUrl);
         rebuildSessionForActivePlayer();
@@ -356,20 +442,28 @@ public class CodaPlaybackService extends MediaSessionService {
                 long rem = dur - pos;
                 if (dur > 25000L && rem > 1200L) {
                     if (smartTransitionSec == -1) {
-                        // 相对阈值尾奏检测（借鉴电台自动化的 segue 检测）：以「这首歌自己的长期响度」为基准，
-                        // 短时响度低于基准 12dB 才算收尾。旧版用固定 -28dB，安静的民谣/钢琴曲副歌中途就会被切走。
+                        // 相对阈值尾奏检测 + 真实静音尾快切（消灭长尾静音冷场，同时绝不误切安静民谣副歌）
                         float rmsDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -12f;
                         float refDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getIntegratedRmsDb() : -20f;
+                        boolean deadSilence = rmsDb < -44f;
                         boolean quietOutro = rmsDb < (refDb - 12f) || rmsDb < -48f;
-                        if (rem <= 14000L && quietOutro) {
+                        if (rem <= 16000L && deadSilence) {
+                            quietOutroSinceMs = 0L;
+                            if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
+                            if ((System.currentTimeMillis() - silenceTailSinceMs) >= 260L) {
+                                startCrossfadeToPreloaded(2200L);
+                            }
+                        } else if (rem <= 14000L && quietOutro) {
+                            silenceTailSinceMs = 0L;
                             if (quietOutroSinceMs == 0L) quietOutroSinceMs = System.currentTimeMillis();
                             if ((System.currentTimeMillis() - quietOutroSinceMs) >= 380L) {
                                 startCrossfadeToPreloaded(4200L);
                             }
                         } else {
                             quietOutroSinceMs = 0L;
+                            silenceTailSinceMs = 0L;
                             if (rem <= 5500L) {
-                                startCrossfadeToPreloaded(5200L);
+                                startCrossfadeToPreloaded(5000L);
                             }
                         }
                     } else if (rem <= (smartTransitionSec * 1000L)) {
@@ -379,7 +473,8 @@ public class CodaPlaybackService extends MediaSessionService {
             }
 
             long now = System.currentTimeMillis();
-            if (shouldUseCenteredCustomNotification() && mediaSession != null && (now - lastNotifProgressMs >= 1000L)) {
+            if ((shouldUseCenteredCustomNotification() || OriginOsNativeIsland.isEnabled(CodaPlaybackService.this))
+                    && mediaSession != null && (now - lastNotifProgressMs >= 1000L)) {
                 lastNotifProgressMs = now;
                 try {
                     onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer));
@@ -451,16 +546,14 @@ public class CodaPlaybackService extends MediaSessionService {
     }
 
     private void syncOriginOsNativeIsland() {
-        if (originOsNativeIsland == null || mediaSession == null || exoPlayer == null) return;
-        originOsNativeIsland.update(
-                currentTrackId,
-                currentTitle,
-                currentArtist,
-                currentLiveLyric,
-                isPlayerEffectivelyPlaying(exoPlayer),
-                cachedRoundedArt,
-                mediaSession.getSessionActivity()
-        );
+        // 统一在 NOTIF_ID=1001 媒体通知上原地注入 SuperX，确保主动清除任何旧版重复通知 0x4A4F4549
+        if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
+        if (mediaSession != null && exoPlayer != null) {
+            try {
+                onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer));
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void ensureNotificationChannel() {
@@ -575,7 +668,9 @@ public class CodaPlaybackService extends MediaSessionService {
         PendingIntent prevPi = buildServiceActionIntent(ACTION_NOTIF_PREV, 201);
         PendingIntent togglePi = buildServiceActionIntent(ACTION_NOTIF_TOGGLE, 202);
         PendingIntent nextPi = buildServiceActionIntent(ACTION_NOTIF_NEXT, 203);
+        PendingIntent likePi = buildServiceActionIntent(ACTION_NOTIF_LIKE, 204);
         int playIcon = isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play;
+        int heartIcon = currentTrackLiked ? R.drawable.ic_media_heart_filled : R.drawable.ic_media_heart;
 
         RemoteViews compactRv = new RemoteViews(getPackageName(), R.layout.notification_player_compact);
         compactRv.setTextViewText(R.id.notif_title, currentTitle);
@@ -594,6 +689,13 @@ public class CodaPlaybackService extends MediaSessionService {
         expandedRv.setTextViewText(R.id.notif_big_time, timeLabel);
         expandedRv.setProgressBar(R.id.notif_progress, 1000, progress, false);
         expandedRv.setImageViewResource(R.id.notif_big_play, playIcon);
+        expandedRv.setImageViewResource(R.id.notif_big_like, heartIcon);
+        if (currentTrackLiked) {
+            expandedRv.setInt(R.id.notif_big_like, "setColorFilter", 0xFFFA233B);
+        } else {
+            expandedRv.setInt(R.id.notif_big_like, "setColorFilter", 0xFF5B6170);
+        }
+        expandedRv.setOnClickPendingIntent(R.id.notif_big_like, likePi);
         expandedRv.setOnClickPendingIntent(R.id.notif_big_prev, prevPi);
         expandedRv.setOnClickPendingIntent(R.id.notif_big_play, togglePi);
         expandedRv.setOnClickPendingIntent(R.id.notif_big_next, nextPi);
@@ -616,9 +718,24 @@ public class CodaPlaybackService extends MediaSessionService {
                 .setOngoing(isPlaying)
                 .setPriority(NotificationCompat.PRIORITY_LOW);
 
-        if (OriginOsNativeIsland.isSupportedOriginOsDevice()) {
-            // 与 SuperX 系统原子岛通知共享组名：SystemUI 自动折叠多余摘要，只保留这一张媒体卡片 + 系统原子岛
-            builder.setGroup(OriginOsNativeIsland.NOTIFICATION_GROUP);
+        // 单一数据源注入：直接把 vivo OriginOS 6 SuperX 原子岛数据挂在这一张媒体通知上，杜绝双卡片与白字浅底！
+        if (originOsNativeIsland != null) {
+            Bundle superX = originOsNativeIsland.buildSuperXExtras(
+                    currentTrackId,
+                    currentTitle,
+                    currentArtist,
+                    currentLiveLyric,
+                    isPlaying,
+                    posMs,
+                    durMs,
+                    currentTrackLiked,
+                    cachedRoundedArt,
+                    session.getSessionActivity(),
+                    expandedRv
+            );
+            if (superX != null) {
+                builder.addExtras(superX);
+            }
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -683,7 +800,11 @@ public class CodaPlaybackService extends MediaSessionService {
             public void onIsPlayingChanged(boolean isPlaying) {
                 if (targetPlayer != exoPlayer) return;
                 if (isPlaying) {
+                    acquireWakeLockSafely();
                     ensureTickRunning();
+                } else {
+                    long p = Math.max(0L, exoPlayer.getCurrentPosition());
+                    if (p > 0L) lastKnownPosMs = p;
                 }
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
@@ -701,17 +822,31 @@ public class CodaPlaybackService extends MediaSessionService {
                     }
                     pushTickToFrontend(false, "");
                     if (isPlayerEffectivelyPlaying(exoPlayer)) {
+                        acquireWakeLockSafely();
                         ensureTickRunning();
                     }
                     if (mediaSession != null) {
                         try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
                     }
                 } else if (playbackState == Player.STATE_ENDED) {
-                    if (crossfading && nextDeckPlayer != null) {
+                    if (repeatOneMode) {
+                        try {
+                            exoPlayer.seekTo(0L);
+                            exoPlayer.setPlayWhenReady(true);
+                            acquireWakeLockSafely();
+                            ensureTickRunning();
+                        } catch (Exception ignored) {
+                        }
+                        return;
+                    }
+                    // 关键后台续播修复：即便关闭了 AutoMix 或 WebView JS 已被系统冻结（看小说/息屏），
+                    // 原生 Service 依然直接零等待切到已预加载的下一首！
+                    if (nextDeckPlayer != null && preloadedReady) {
                         completeCrossfadeSwap();
                         return;
                     }
                     tickRunning = false;
+                    releaseWakeLockSafely();
                     pushTickToFrontend(true, "");
                 }
             }
@@ -849,7 +984,27 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (shouldUseCenteredCustomNotification()) {
                     return new MediaNotification(NOTIF_ID, buildCenteredCustomNotification(session));
                 }
-                return systemMediaProvider.createNotification(session, customLayout, actionFactory, onNotificationChangedCallback);
+                MediaNotification sysNotif = systemMediaProvider.createNotification(session, customLayout, actionFactory, onNotificationChangedCallback);
+                if (originOsNativeIsland != null && sysNotif.notification != null) {
+                    long posMs = exoPlayer != null ? Math.max(0L, exoPlayer.getCurrentPosition()) : 0L;
+                    Bundle superX = originOsNativeIsland.buildSuperXExtras(
+                            currentTrackId,
+                            currentTitle,
+                            currentArtist,
+                            currentLiveLyric,
+                            isPlayerEffectivelyPlaying(exoPlayer),
+                            posMs,
+                            getEffectiveDurationMs(),
+                            currentTrackLiked,
+                            cachedRoundedArt,
+                            session.getSessionActivity(),
+                            null
+                    );
+                    if (superX != null && sysNotif.notification.extras != null) {
+                        sysNotif.notification.extras.putAll(superX);
+                    }
+                }
+                return sysNotif;
             }
 
             @Override
@@ -888,14 +1043,17 @@ public class CodaPlaybackService extends MediaSessionService {
                     currentTrackId = safeStr(intent.getStringExtra("id"), "joefree-track");
                     currentTitle = safeStr(intent.getStringExtra("title"), "JoeFree");
                     currentArtist = safeStr(intent.getStringExtra("artist"), "");
-                    String album = safeStr(intent.getStringExtra("album"), "JoeFree Music");
+                    currentAlbum = safeStr(intent.getStringExtra("album"), "JoeFree Music");
+                    currentAudioUrl = url;
                     String artworkUrl = intent.getStringExtra("artwork");
                     currentArtworkUrl = artworkUrl != null ? artworkUrl : "";
+                    currentTrackLiked = intent.getBooleanExtra("liked", false);
                     currentLiveLyric = "";
-                    String referer = intent.getStringExtra("referer");
-                    String userAgent = intent.getStringExtra("userAgent");
+                    currentReferer = safeStr(intent.getStringExtra("referer"), "");
+                    currentUserAgent = safeStr(intent.getStringExtra("userAgent"), "");
 
                     long startPosMs = intent.getLongExtra("startPositionMs", 0L);
+                    lastKnownPosMs = Math.max(0L, startPosMs);
                     long passedDurMs = intent.getLongExtra("durationMs", 210000L);
                     expectedDurationMs = passedDurMs > 1000L ? passedDurMs : 210000L;
                     targetUserVolume = Math.max(0f, Math.min(1f, intent.getFloatExtra("volume", 1.0f)));
@@ -903,6 +1061,7 @@ public class CodaPlaybackService extends MediaSessionService {
                         smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("smartTransitionSec", 0)));
                     }
                     quietOutroSinceMs = 0L;
+                    silenceTailSinceMs = 0L;
                     if (mainSpectrumProcessor != null) mainSpectrumProcessor.resetEnergy();
 
                     loadArtworkAsync(currentArtworkUrl);
@@ -910,7 +1069,7 @@ public class CodaPlaybackService extends MediaSessionService {
                     MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
                             .setTitle(currentTitle)
                             .setArtist(currentArtist)
-                            .setAlbumTitle(album)
+                            .setAlbumTitle(currentAlbum)
                             .setDisplayTitle(currentTitle);
                     if (artworkUrl != null && artworkUrl.startsWith("http")) {
                         metaBuilder.setArtworkUri(Uri.parse(artworkUrl));
@@ -932,9 +1091,10 @@ public class CodaPlaybackService extends MediaSessionService {
                         softFadeInActive = false;
                         exoPlayer.setVolume(targetUserVolume);
                     }
-                    exoPlayer.setMediaSource(buildHeaderedMediaSource(item, referer, userAgent), Math.max(0L, startPosMs));
+                    exoPlayer.setMediaSource(buildHeaderedMediaSource(item, currentReferer, currentUserAgent), Math.max(0L, startPosMs));
                     exoPlayer.prepare();
                     exoPlayer.setPlayWhenReady(true);
+                    acquireWakeLockSafely();
                     lastNotifProgressMs = 0L;
                     ensureTickRunning();
                     syncOriginOsNativeIsland();
@@ -946,23 +1106,30 @@ public class CodaPlaybackService extends MediaSessionService {
                 String lrc = intent.getStringExtra("lyric");
                 currentLiveLyric = lrc != null ? lrc : "";
                 syncOriginOsNativeIsland();
+            } else if (ACTION_SET_PLAY_MODE.equals(action)) {
+                String mode = safeStr(intent.getStringExtra("mode"), "loop");
+                repeatOneMode = "one".equals(mode);
+            } else if (ACTION_CLEAR_PRELOAD.equals(action)) {
+                cancelCrossfade(true);
             } else if (ACTION_PRELOAD_NEXT.equals(action)) {
                 String nextUrl = intent.getStringExtra("url");
                 String nextId = safeStr(intent.getStringExtra("id"), "");
-                if (smartTransitionSec != 0 && nextUrl != null && nextUrl.startsWith("http") && !nextId.isEmpty() && !nextId.equals(preloadedTrackId)) {
+                // 无论是否开启 AutoMix，后台始终允许预加载下一首到副 Deck，确保息屏/切到小说 App 时也能原生自动连播！
+                if (nextUrl != null && nextUrl.startsWith("http") && !nextId.isEmpty() && !nextId.equals(preloadedTrackId)) {
                     releaseNextDeck();
                     preloadedTrackId = nextId;
                     preloadedTitle = safeStr(intent.getStringExtra("title"), "JoeFree");
                     preloadedArtist = safeStr(intent.getStringExtra("artist"), "");
                     preloadedAlbum = safeStr(intent.getStringExtra("album"), "JoeFree Music");
+                    preloadedAudioUrl = nextUrl;
+                    preloadedReferer = safeStr(intent.getStringExtra("referer"), "");
+                    preloadedUserAgent = safeStr(intent.getStringExtra("userAgent"), "");
                     preloadedArtworkUrl = safeStr(intent.getStringExtra("artwork"), "");
-                    String nextReferer = intent.getStringExtra("referer");
-                    String nextUserAgent = intent.getStringExtra("userAgent");
                     long durMs = intent.getLongExtra("durationMs", 210000L);
                     preloadedDurationMs = durMs > 1000L ? durMs : 210000L;
 
                     try {
-                        // 副 Deck 挂载独立频谱处理器且不抢占主 Deck 音频焦点，静默缓冲就绪等待交叉淡化
+                        // 副 Deck 挂载独立频谱处理器且不抢占主 Deck 音频焦点，静默缓冲就绪等待交叉淡化或零等待自动衔接
                         nextSpectrumProcessor = new SpectrumAudioProcessor();
                         nextDeckPlayer = createExoDeck(false, nextSpectrumProcessor);
                         nextDeckPlayer.setVolume(0f);
@@ -987,7 +1154,7 @@ public class CodaPlaybackService extends MediaSessionService {
                                 }
                             }
                         });
-                        nextDeckPlayer.setMediaSource(buildHeaderedMediaSource(nextItem, nextReferer, nextUserAgent));
+                        nextDeckPlayer.setMediaSource(buildHeaderedMediaSource(nextItem, preloadedReferer, preloadedUserAgent));
                         nextDeckPlayer.prepare();
                         nextDeckPlayer.setPlayWhenReady(false);
                     } catch (Exception ignored) {
@@ -997,13 +1164,34 @@ public class CodaPlaybackService extends MediaSessionService {
             } else if (ACTION_SET_SMART_TRANSITION.equals(action)) {
                 smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("durationSec", 0)));
                 quietOutroSinceMs = 0L;
+                silenceTailSinceMs = 0L;
                 if (smartTransitionSec == 0) {
-                    cancelCrossfade(true);
+                    // 关掉交叉淡化时只终止正在进行的淡化，保留已预缓冲的下一首用于后台无缝连播
+                    cancelCrossfade(false);
                 }
             } else if (ACTION_SET_PLAYING.equals(action)) {
                 boolean playing = intent.getBooleanExtra("isPlaying", false);
-                exoPlayer.setPlayWhenReady(playing);
-                if (playing) ensureTickRunning();
+                if (playing) {
+                    int st = exoPlayer.getPlaybackState();
+                    if (exoPlayer.getPlayerError() != null || st == Player.STATE_IDLE) {
+                        rebuildAndPlayCurrentTrack(lastKnownPosMs);
+                    } else if (st == Player.STATE_ENDED) {
+                        exoPlayer.seekTo(0L);
+                        exoPlayer.prepare();
+                        exoPlayer.setPlayWhenReady(true);
+                        acquireWakeLockSafely();
+                        ensureTickRunning();
+                    } else {
+                        exoPlayer.setPlayWhenReady(true);
+                        acquireWakeLockSafely();
+                        ensureTickRunning();
+                    }
+                } else {
+                    long curPos = Math.max(0L, exoPlayer.getCurrentPosition());
+                    if (curPos > 0L) lastKnownPosMs = curPos;
+                    exoPlayer.setPlayWhenReady(false);
+                    releaseWakeLockSafely();
+                }
                 syncOriginOsNativeIsland();
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, playing); } catch (Exception ignored) {}
@@ -1011,8 +1199,27 @@ public class CodaPlaybackService extends MediaSessionService {
                 pushTickToFrontend(false, "");
             } else if (ACTION_NOTIF_TOGGLE.equals(action)) {
                 boolean nextPlaying = !isPlayerEffectivelyPlaying(exoPlayer);
-                exoPlayer.setPlayWhenReady(nextPlaying);
-                if (nextPlaying) ensureTickRunning();
+                if (nextPlaying) {
+                    int st = exoPlayer.getPlaybackState();
+                    if (exoPlayer.getPlayerError() != null || st == Player.STATE_IDLE) {
+                        rebuildAndPlayCurrentTrack(lastKnownPosMs);
+                    } else if (st == Player.STATE_ENDED) {
+                        exoPlayer.seekTo(0L);
+                        exoPlayer.prepare();
+                        exoPlayer.setPlayWhenReady(true);
+                        acquireWakeLockSafely();
+                        ensureTickRunning();
+                    } else {
+                        exoPlayer.setPlayWhenReady(true);
+                        acquireWakeLockSafely();
+                        ensureTickRunning();
+                    }
+                } else {
+                    long curPos = Math.max(0L, exoPlayer.getCurrentPosition());
+                    if (curPos > 0L) lastKnownPosMs = curPos;
+                    exoPlayer.setPlayWhenReady(false);
+                    releaseWakeLockSafely();
+                }
                 syncOriginOsNativeIsland();
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, nextPlaying); } catch (Exception ignored) {}
@@ -1022,6 +1229,13 @@ public class CodaPlaybackService extends MediaSessionService {
                 CodaMediaPlugin.dispatchMediaAction("prev", -1);
             } else if (ACTION_NOTIF_NEXT.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("next", -1);
+            } else if (ACTION_NOTIF_LIKE.equals(action)) {
+                currentTrackLiked = !currentTrackLiked;
+                CodaMediaPlugin.dispatchMediaAction("toggleLike", -1);
+                syncOriginOsNativeIsland();
+            } else if (ACTION_SET_LIKED.equals(action)) {
+                currentTrackLiked = intent.getBooleanExtra("liked", false);
+                syncOriginOsNativeIsland();
             } else if (ACTION_REFRESH_NOTIF.equals(action)) {
                 syncOriginOsNativeIsland();
                 if (mediaSession != null) {
@@ -1045,6 +1259,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 mainHandler.removeCallbacks(softFadeInRunnable);
                 tickRunning = false;
                 currentTrackId = "";
+                releaseWakeLockSafely();
                 if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
                 exoPlayer.pause();
                 exoPlayer.stop();
@@ -1074,6 +1289,7 @@ public class CodaPlaybackService extends MediaSessionService {
     public void onDestroy() {
         tickRunning = false;
         cancelCrossfade(true);
+        releaseWakeLockSafely();
         if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
         mainHandler.removeCallbacks(tickRunnable);
         mainHandler.removeCallbacks(softFadeInRunnable);

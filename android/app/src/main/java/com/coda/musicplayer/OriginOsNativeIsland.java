@@ -315,39 +315,13 @@ public class OriginOsNativeIsland {
             @Nullable Bitmap coverBitmap,
             PendingIntent openAppIntent
     ) {
-        if (notifManager == null || !isSupportedOriginOsDevice() || !isEnabled(appContext)) {
-            withdraw();
-            return;
-        }
-        if (trackId == null || trackId.isEmpty()) {
-            withdraw();
-            return;
-        }
-        try {
-            ensureChannel();
-            boolean shouldBumpNode = !hasPosted || !trackId.equals(lastTrackId) || (!lastPlaying && isPlaying);
-            int nextNode = shouldBumpNode ? Math.max(1, node + 1) : Math.max(1, node);
-
-            Notification notif = buildSuperXNotification(
-                    title != null && !title.isEmpty() ? title : "JoeFree",
-                    artist != null ? artist : "",
-                    liveLyric,
-                    isPlaying,
-                    coverBitmap,
-                    openAppIntent,
-                    nextNode
-            );
-            notifManager.notify(NOTIFICATION_ID, notif);
-            node = nextNode;
-            lastTrackId = trackId;
-            lastPlaying = isPlaying;
-            hasPosted = true;
-        } catch (Throwable ignored) {
-        }
+        // 统一收归 CodaPlaybackService 单一媒体通知 (NOTIF_ID = 1001) 注入 SuperX extras，
+        // 彻底消除通知中心与锁屏出现「双卡片 + 白字浅底看不清」的问题！
+        withdraw();
     }
 
     public void withdraw() {
-        if (!hasPosted || notifManager == null) return;
+        if (notifManager == null) return;
         try {
             notifManager.cancel(NOTIFICATION_ID);
             notifManager.cancel(SYSTEM_TAG, NOTIFICATION_ID);
@@ -356,15 +330,33 @@ public class OriginOsNativeIsland {
         hasPosted = false;
     }
 
-    private Notification buildSuperXNotification(
+    @Nullable
+    public Bundle buildSuperXExtras(
+            String trackId,
             String title,
             String artist,
             @Nullable String liveLyric,
             boolean isPlaying,
+            long posMs,
+            long durMs,
+            boolean isLiked,
             @Nullable Bitmap coverBitmap,
             PendingIntent openAppIntent,
-            int newNode
+            @Nullable RemoteViews adaptiveNotifCard
     ) {
+        if (!isSupportedOriginOsDevice() || !isEnabled(appContext) || trackId == null || trackId.isEmpty()) {
+            return null;
+        }
+        boolean shouldBumpNode = !hasPosted || !trackId.equals(lastTrackId) || (!lastPlaying && isPlaying);
+        int nextNode = shouldBumpNode ? Math.max(1, node + 1) : Math.max(1, node);
+        int operation = hasPosted ? 1 : 0; // 0 创建 / 1 原地静默更新进度（防每秒重弹闪烁）
+        node = nextNode;
+        lastTrackId = trackId;
+        lastPlaying = isPlaying;
+        hasPosted = true;
+
+        String safeTitle = (title != null && !title.isEmpty()) ? title : "JoeFree";
+        String safeArtist = artist != null ? artist : "";
         Icon coverIcon = (coverBitmap != null && !coverBitmap.isRecycled())
                 ? Icon.createWithBitmap(coverBitmap)
                 : Icon.createWithResource(appContext, R.drawable.ic_stat_joefree);
@@ -386,13 +378,14 @@ public class OriginOsNativeIsland {
                     .put("mPkgName", appContext.getPackageName())
                     .toString();
             eventJson = new JSONObject()
-                    .put("island_content", (liveLyric != null && !liveLyric.isEmpty()) ? liveLyric : title)
-                    .put("island_status", artist)
+                    .put("island_content", (liveLyric != null && !liveLyric.isEmpty()) ? liveLyric : safeTitle)
+                    .put("island_status", safeArtist)
                     .toString();
         } catch (Exception ignored) {
         }
 
-        RemoteViews darkIslandCard = buildCard(title, artist, liveLyric, isPlaying, coverIcon, openAppIntent);
+        // 黑色原子岛展开专用卡片：对齐网易云（封面 + 实时歌词/标题 + 进度条与时间 + 品牌标 + 上/播/下 + 红心）
+        RemoteViews darkIslandCard = buildCard(safeTitle, safeArtist, liveLyric, isPlaying, posMs, durMs, isLiked, coverIcon, openAppIntent);
 
         Bundle islandBundle = new Bundle();
         islandBundle.putInt("island.superx.leftTemplate", 1);
@@ -406,55 +399,49 @@ public class OriginOsNativeIsland {
         islandBundle.putParcelable("island.superx.clickResp", openAppIntent);
 
         Bundle baseInfos = new Bundle();
-        baseInfos.putCharSequence("notification.superx.baseInfos.title", title);
-        baseInfos.putCharSequence("notification.superx.baseInfos.content", artist);
+        baseInfos.putCharSequence("notification.superx.baseInfos.title", safeTitle);
+        baseInfos.putCharSequence("notification.superx.baseInfos.content", safeArtist);
         baseInfos.putParcelable("notification.superx.baseInfos.icon", coverIcon);
 
         Bundle shortInfos = new Bundle();
-        shortInfos.putString("notification.superx.shortInfos.describeShort", title);
-        shortInfos.putString("notification.superx.shortInfos.coreInfoShort", artist);
+        shortInfos.putString("notification.superx.shortInfos.describeShort", safeTitle);
+        shortInfos.putString("notification.superx.shortInfos.coreInfoShort", safeArtist);
         shortInfos.putParcelable("notification.superx.shortInfos.image", coverIcon);
 
         Bundle capsule = new Bundle();
         capsule.putInt("notification.superx.capsule.state", 1);
-        capsule.putCharSequence("notification.superx.capsule.content", (liveLyric != null && !liveLyric.isEmpty()) ? liveLyric : title);
+        capsule.putCharSequence("notification.superx.capsule.content", (liveLyric != null && !liveLyric.isEmpty()) ? liveLyric : safeTitle);
         capsule.putParcelable("notification.superx.capsule.icon", coverIcon);
 
         Bundle extras = new Bundle();
-        extras.putInt("notification.superx.operation", 0);
-        extras.putInt("notification.superx.newNode", newNode);
+        extras.putInt("notification.superx.operation", operation);
+        extras.putInt("notification.superx.newNode", nextNode);
         extras.putInt("notification.superx.displays", 511);
         extras.putBoolean("notification.superx.sound", false);
         extras.putBoolean("notification.superx.dismissWhenKill", true);
-        extras.putBoolean("notification.superx.showNotify", false);
+        extras.putBoolean("notification.superx.showNotify", true);
         extras.putInt("notification.superx.template", 7);
-        extras.putBoolean("notification.superx.disableInvertColor", true);
+        // 关键对比度修复：通知中心与锁屏必须使用日夜自适应色板，不再强制禁用反色白字渲染在浅色毛玻璃上！
+        extras.putBoolean("notification.superx.disableInvertColor", false);
         extras.putString("notification.superx.scene", scene);
         extras.putInt("notification.superx.changedRecord", 0);
         extras.putParcelable("notification.superx.clickResp", openAppIntent);
         extras.putBundle("notification.superx.baseInfos", baseInfos);
-        extras.putParcelable("notification.superx.customTemplate", darkIslandCard);
+        if (adaptiveNotifCard != null) {
+            extras.putParcelable("notification.superx.customTemplate", adaptiveNotifCard);
+        }
         extras.putBundle("notification.superx.shortInfos", shortInfos);
         extras.putBundle("notification.superx.island", islandBundle);
         extras.putString("notification.superx.eventInfo", eventJson);
         extras.putBundle("notification.superx.capsule", capsule);
+        return extras;
+    }
 
-        Notification.Builder builder = new Notification.Builder(appContext, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_joefree)
-                .setContentTitle(title)
-                .setContentText(artist)
-                .setContentIntent(openAppIntent)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setShowWhen(false)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setGroup(NOTIFICATION_GROUP)
-                .setGroupSummary(true)
-                .addExtras(extras);
-        if (coverBitmap != null && !coverBitmap.isRecycled()) {
-            builder.setLargeIcon(coverBitmap);
-        }
-        return builder.build();
+    private static String formatIslandMs(long ms) {
+        long sec = Math.max(0L, ms / 1000L);
+        long m = sec / 60L;
+        long s = sec % 60L;
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", m, s);
     }
 
     private RemoteViews buildCard(
@@ -462,6 +449,9 @@ public class OriginOsNativeIsland {
             String artist,
             @Nullable String liveLyric,
             boolean isPlaying,
+            long posMs,
+            long durMs,
+            boolean isLiked,
             Icon coverIcon,
             PendingIntent openAppIntent
     ) {
@@ -471,15 +461,28 @@ public class OriginOsNativeIsland {
         rv.setTextViewText(R.id.island_artist, hasLyric ? (title + (artist.isEmpty() ? "" : (" - " + artist))) : (artist.isEmpty() ? "JoeFree 无损音乐" : artist));
         rv.setImageViewIcon(R.id.island_cover, coverIcon);
         rv.setOnClickPendingIntent(R.id.island_header, openAppIntent);
+        rv.setOnClickPendingIntent(R.id.island_brand_logo, openAppIntent);
 
-        int tint = 0xFFE4E8F0;
+        long safeDur = Math.max(1000L, durMs);
+        long safePos = Math.max(0L, Math.min(safeDur, posMs));
+        int progress = (int) Math.max(0L, Math.min(1000L, (safePos * 1000L) / safeDur));
+        rv.setTextViewText(R.id.island_time_cur, formatIslandMs(safePos));
+        rv.setTextViewText(R.id.island_time_total, formatIslandMs(safeDur));
+        rv.setProgressBar(R.id.island_progress, 1000, progress, false);
+
+        int tint = 0xFFFFFFFF;
         rv.setImageViewIcon(R.id.island_previous, renderIcon(R.drawable.ic_media_prev, tint));
         rv.setImageViewIcon(R.id.island_play_pause, renderIcon(isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play, tint));
         rv.setImageViewIcon(R.id.island_next, renderIcon(R.drawable.ic_media_next, tint));
+        rv.setImageViewIcon(R.id.island_like, renderIcon(
+                isLiked ? R.drawable.ic_media_heart_filled : R.drawable.ic_media_heart,
+                isLiked ? 0xFFFA233B : 0xFFE6EAF2
+        ));
 
         rv.setOnClickPendingIntent(R.id.island_previous, serviceAction(CodaPlaybackService.ACTION_NOTIF_PREV, 301));
         rv.setOnClickPendingIntent(R.id.island_play_pause, serviceAction(CodaPlaybackService.ACTION_NOTIF_TOGGLE, 302));
         rv.setOnClickPendingIntent(R.id.island_next, serviceAction(CodaPlaybackService.ACTION_NOTIF_NEXT, 303));
+        rv.setOnClickPendingIntent(R.id.island_like, serviceAction(CodaPlaybackService.ACTION_NOTIF_LIKE, 304));
         return rv;
     }
 

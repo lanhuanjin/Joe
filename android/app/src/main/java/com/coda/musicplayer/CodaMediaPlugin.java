@@ -205,6 +205,7 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
             i.putExtra("durationMs", lastDurationMs);
             i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
+            i.putExtra("liked", Boolean.TRUE.equals(call.getBoolean("liked", false)));
             i.putExtra("smartTransitionSec", lastSmartTransitionSec);
             ctx.startService(i);
             serviceStarted = true;
@@ -242,6 +243,50 @@ public class CodaMediaPlugin extends Plugin {
             Integer durMs = call.getInt("durationMs", 210000);
             i.putExtra("durationMs", durMs != null ? durMs.longValue() : 210000L);
             ctx.startService(i);
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeSetLiked(PluginCall call) {
+        try {
+            if (serviceStarted) {
+                Context ctx = getContext();
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SET_LIKED);
+                i.putExtra("liked", Boolean.TRUE.equals(call.getBoolean("liked", false)));
+                ctx.startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeSetPlayMode(PluginCall call) {
+        try {
+            if (serviceStarted) {
+                Context ctx = getContext();
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SET_PLAY_MODE);
+                i.putExtra("mode", call.getString("mode", "loop"));
+                ctx.startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeClearPreload(PluginCall call) {
+        try {
+            if (serviceStarted) {
+                Context ctx = getContext();
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_CLEAR_PRELOAD);
+                ctx.startService(i);
+            }
         } catch (Exception ignored) {
         }
         call.resolve();
