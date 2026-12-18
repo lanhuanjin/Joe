@@ -16,6 +16,10 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -153,6 +157,85 @@ public class CodaPlaybackService extends MediaSessionService {
     private boolean tickRunning = false;
     private long lastNotifProgressMs = 0L;
 
+    // 线程安全的状态机快照 + Lamport 单调世代时钟 + 断网/卡死自愈监测（全机型一致可靠）
+    private static volatile boolean sServiceRunning = false;
+    private static volatile boolean sHasTrack = false;
+    private static volatile String sTrackId = "";
+    private static volatile boolean sIsPlaying = false;
+    private static volatile boolean sIsBuffering = false;
+    private static volatile boolean sHasError = false;
+    private static volatile boolean sEnded = false;
+    private static volatile boolean sStalled = false;
+    private static volatile long sPositionMs = 0L;
+    private static volatile long sDurationMs = 210000L;
+    private static volatile long sNativeSeq = 0L;
+    private static volatile long sAckClientSeq = 0L;
+
+    private volatile long nativeSeq = 0L;
+    private volatile long ackClientSeq = 0L;
+    private volatile boolean currentUrlErrored = false;
+    private volatile boolean currentUrlRetriedOnce = false;
+    private volatile boolean playbackStalled = false;
+    private long lastNotifToggleWallMs = 0L;
+    private long lastAdvancingPosMs = -1L;
+    private long lastAdvanceWallMs = 0L;
+    private boolean stallRehydrateSent = false;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private long lastNetworkRestoreWallMs = 0L;
+
+    public static boolean isServiceAlive() {
+        return sServiceRunning;
+    }
+
+    public static Bundle getLiveSnapshot() {
+        Bundle b = new Bundle();
+        b.putBoolean("serviceAlive", sServiceRunning);
+        b.putBoolean("hasTrack", sHasTrack);
+        b.putString("trackId", sTrackId != null ? sTrackId : "");
+        b.putBoolean("isPlaying", sIsPlaying);
+        b.putBoolean("isBuffering", sIsBuffering);
+        b.putBoolean("hasError", sHasError);
+        b.putBoolean("ended", sEnded);
+        b.putBoolean("stalled", sStalled);
+        b.putLong("positionMs", sPositionMs);
+        b.putLong("durationMs", sDurationMs);
+        b.putLong("nativeSeq", sNativeSeq);
+        b.putLong("ackClientSeq", sAckClientSeq);
+        return b;
+    }
+
+    private void updateSnapshotState() {
+        long pos = 0L;
+        boolean playing = false;
+        boolean buffering = false;
+        boolean ended = false;
+        boolean hasErr = currentUrlErrored;
+        if (exoPlayer != null) {
+            try {
+                pos = Math.max(0L, exoPlayer.getCurrentPosition());
+                if (pos > 0L) lastKnownPosMs = pos;
+                int st = exoPlayer.getPlaybackState();
+                buffering = st == Player.STATE_BUFFERING;
+                ended = st == Player.STATE_ENDED;
+                if (exoPlayer.getPlayerError() != null) hasErr = true;
+                playing = isPlayerEffectivelyPlaying(exoPlayer);
+            } catch (Throwable ignored) {
+            }
+        }
+        sHasTrack = currentTrackId != null && !currentTrackId.isEmpty();
+        sTrackId = currentTrackId != null ? currentTrackId : "";
+        sIsPlaying = playing;
+        sIsBuffering = buffering;
+        sHasError = hasErr;
+        sEnded = ended;
+        sStalled = playbackStalled;
+        sPositionMs = pos > 0L ? pos : lastKnownPosMs;
+        sDurationMs = getEffectiveDurationMs();
+        sNativeSeq = nativeSeq;
+        sAckClientSeq = ackClientSeq;
+    }
+
     public static boolean isVivoOrIqooDevice() {
         String combined = ((Build.MANUFACTURER != null ? Build.MANUFACTURER : "") + " " +
                 (Build.BRAND != null ? Build.BRAND : "") + " " +
@@ -189,9 +272,76 @@ public class CodaPlaybackService extends MediaSessionService {
 
     private boolean isPlayerEffectivelyPlaying(@Nullable ExoPlayer p) {
         if (p == null) return false;
+        if (p.getPlayerError() != null || currentUrlErrored) return false;
+        if (p.getPlaybackSuppressionReason() != Player.PLAYBACK_SUPPRESSION_REASON_NONE) return false;
         int st = p.getPlaybackState();
         if (p.isPlaying()) return true;
         return p.getPlayWhenReady() && (st == Player.STATE_BUFFERING || st == Player.STATE_READY);
+    }
+
+    /**
+     * 统一播放/暂停状态机收口（服务于 App 内底栏/播放页、vivo 原子岛/通知、全品牌系统锁屏卡片与蓝牙耳机）。
+     * 避免多入口状态错乱；遇到断网/关 VPN/直链失效时主动触发前端 rehydrate 重新解析直链！
+     */
+    private void handlePlayPauseCommand(boolean wantPlay, long clientSeq, String source) {
+        if (exoPlayer == null) return;
+        if (clientSeq > ackClientSeq) {
+            ackClientSeq = clientSeq;
+        }
+        nativeSeq++;
+
+        if (wantPlay) {
+            long nowWall = System.currentTimeMillis();
+            long curPos = Math.max(0L, exoPlayer.getCurrentPosition());
+            if (curPos > 0L) lastKnownPosMs = curPos;
+            lastAdvancingPosMs = lastKnownPosMs;
+            lastAdvanceWallMs = nowWall;
+            stallRehydrateSent = false;
+
+            int st = exoPlayer.getPlaybackState();
+            boolean hasValidUrl = currentAudioUrl != null && currentAudioUrl.startsWith("http");
+            boolean alreadyDeadUrl = !hasValidUrl || (currentUrlErrored && currentUrlRetriedOnce);
+
+            if (alreadyDeadUrl) {
+                playbackStalled = false;
+                currentUrlErrored = true;
+                updateSnapshotState();
+                syncOriginOsNativeIsland();
+                CodaMediaPlugin.dispatchMediaAction("rehydrate", lastKnownPosMs);
+                pushTickToFrontend(false, "Stream requires refresh", true, false);
+                return;
+            }
+
+            if (exoPlayer.getPlayerError() != null || currentUrlErrored || st == Player.STATE_IDLE || playbackStalled) {
+                currentUrlRetriedOnce = true;
+                currentUrlErrored = false;
+                playbackStalled = false;
+                rebuildAndPlayCurrentTrack(lastKnownPosMs);
+            } else if (st == Player.STATE_ENDED) {
+                currentUrlErrored = false;
+                playbackStalled = false;
+                exoPlayer.seekTo(0L);
+                exoPlayer.prepare();
+                exoPlayer.setPlayWhenReady(true);
+                acquireWakeLockSafely();
+                ensureTickRunning();
+            } else {
+                playbackStalled = false;
+                exoPlayer.setPlayWhenReady(true);
+                acquireWakeLockSafely();
+                ensureTickRunning();
+            }
+        } else {
+            long curPos = Math.max(0L, exoPlayer.getCurrentPosition());
+            if (curPos > 0L) lastKnownPosMs = curPos;
+            playbackStalled = false;
+            stallRehydrateSent = false;
+            exoPlayer.setPlayWhenReady(false);
+            releaseWakeLockSafely();
+        }
+        updateSnapshotState();
+        syncOriginOsNativeIsland();
+        pushTickToFrontend(false, "", false, playbackStalled);
     }
 
     /**
@@ -259,7 +409,10 @@ public class CodaPlaybackService extends MediaSessionService {
             acquireWakeLockSafely();
             ensureTickRunning();
         } catch (Exception e) {
-            pushTickToFrontend(false, e.getMessage() != null ? e.getMessage() : "Resume failed");
+            currentUrlErrored = true;
+            updateSnapshotState();
+            syncOriginOsNativeIsland();
+            pushTickToFrontend(false, e.getMessage() != null ? e.getMessage() : "Resume failed", true, false);
         }
     }
 
@@ -411,7 +564,15 @@ public class CodaPlaybackService extends MediaSessionService {
         preloadedUserAgent = "";
 
         loadArtworkAsync(currentArtworkUrl);
+        currentUrlErrored = false;
+        currentUrlRetriedOnce = false;
+        playbackStalled = false;
+        stallRehydrateSent = false;
+        lastAdvancingPosMs = 0L;
+        lastAdvanceWallMs = System.currentTimeMillis();
+        nativeSeq++;
         rebuildSessionForActivePlayer();
+        updateSnapshotState();
         CodaMediaPlugin.dispatchPlaybackTick(
                 currentTrackId,
                 true,
@@ -423,12 +584,13 @@ public class CodaPlaybackService extends MediaSessionService {
                 0,
                 0,
                 "",
-                swappedId
+                swappedId,
+                ackClientSeq,
+                nativeSeq,
+                false,
+                false
         );
         syncOriginOsNativeIsland();
-        if (mediaSession != null) {
-            try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
-        }
         ensureTickRunning();
     }
 
@@ -436,7 +598,23 @@ public class CodaPlaybackService extends MediaSessionService {
         @Override
         public void run() {
             if (!tickRunning || exoPlayer == null) return;
-            pushTickToFrontend(false, "");
+            long curPosCheck = Math.max(0L, exoPlayer.getCurrentPosition());
+            long nowWallCheck = System.currentTimeMillis();
+            if (curPosCheck > lastAdvancingPosMs + 150L || lastAdvancingPosMs < 0L) {
+                lastAdvancingPosMs = curPosCheck;
+                lastAdvanceWallMs = nowWallCheck;
+                playbackStalled = false;
+                stallRehydrateSent = false;
+            } else if (exoPlayer.getPlayWhenReady()
+                    && exoPlayer.getPlaybackState() == Player.STATE_BUFFERING
+                    && (nowWallCheck - lastAdvanceWallMs) >= 5500L) {
+                playbackStalled = true;
+                if (!stallRehydrateSent) {
+                    stallRehydrateSent = true;
+                    CodaMediaPlugin.dispatchMediaAction("rehydrate", Math.max(lastKnownPosMs, curPosCheck));
+                }
+            }
+            pushTickToFrontend(false, "", false, playbackStalled);
 
             // 智能过渡触发检测：
             // 1) AutoMix 模式 (smartTransitionSec == -1)：曲尾 14s 内实时侦测 PCM 弱尾奏 (RMS < -28dB 持续 380ms) 自动提前无缝衔接，消灭尾部空白；强能量收尾则在 5.5s 等功率平滑衔接
@@ -514,12 +692,18 @@ public class CodaPlaybackService extends MediaSessionService {
     }
 
     private void pushTickToFrontend(boolean ended, String errorMsg) {
+        pushTickToFrontend(ended, errorMsg, false, playbackStalled);
+    }
+
+    private void pushTickToFrontend(boolean ended, String errorMsg, boolean needsRehydrate, boolean stalled) {
         if (exoPlayer == null) return;
         long pos = Math.max(0L, exoPlayer.getCurrentPosition());
+        if (pos > 0L) lastKnownPosMs = pos;
         long rawDur = exoPlayer.getDuration();
         long dur = (rawDur != C.TIME_UNSET && rawDur > 0L) ? rawDur : expectedDurationMs;
         boolean buffering = exoPlayer.getPlaybackState() == Player.STATE_BUFFERING;
-        boolean playing = !ended && isPlayerEffectivelyPlaying(exoPlayer);
+        boolean playing = !ended && !stalled && isPlayerEffectivelyPlaying(exoPlayer);
+        updateSnapshotState();
 
         int audioBitrate = 0;
         int sampleRate = 0;
@@ -546,7 +730,11 @@ public class CodaPlaybackService extends MediaSessionService {
                 audioBitrate,
                 sampleRate,
                 audioMime,
-                ""
+                "",
+                ackClientSeq,
+                nativeSeq,
+                needsRehydrate,
+                stalled
         );
     }
 
@@ -832,13 +1020,45 @@ public class CodaPlaybackService extends MediaSessionService {
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 if (targetPlayer != exoPlayer) return;
+                nativeSeq++;
                 if (isPlaying) {
+                    currentUrlErrored = false;
+                    playbackStalled = false;
+                    lastAdvanceWallMs = System.currentTimeMillis();
                     acquireWakeLockSafely();
                     ensureTickRunning();
                 } else {
                     long p = Math.max(0L, exoPlayer.getCurrentPosition());
                     if (p > 0L) lastKnownPosMs = p;
                 }
+                updateSnapshotState();
+                if (mediaSession != null) {
+                    try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
+                }
+                pushTickToFrontend(false, "");
+            }
+
+            @Override
+            public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (targetPlayer != exoPlayer) return;
+                nativeSeq++;
+                if (!playWhenReady) {
+                    long p = Math.max(0L, exoPlayer.getCurrentPosition());
+                    if (p > 0L) lastKnownPosMs = p;
+                    releaseWakeLockSafely();
+                }
+                updateSnapshotState();
+                if (mediaSession != null) {
+                    try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
+                }
+                pushTickToFrontend(false, "");
+            }
+
+            @Override
+            public void onPlaybackSuppressionReasonChanged(int playbackSuppressionReason) {
+                if (targetPlayer != exoPlayer) return;
+                nativeSeq++;
+                updateSnapshotState();
                 if (mediaSession != null) {
                     try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
                 }
@@ -898,14 +1118,34 @@ public class CodaPlaybackService extends MediaSessionService {
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
                 if (targetPlayer != exoPlayer) return;
+                currentUrlErrored = true;
+                playbackStalled = false;
                 tickRunning = false;
-                pushTickToFrontend(false, error.getMessage() != null ? error.getMessage() : "Playback error");
+                releaseWakeLockSafely();
+                nativeSeq++;
+                updateSnapshotState();
+                syncOriginOsNativeIsland();
+                pushTickToFrontend(false, error.getMessage() != null ? error.getMessage() : "Playback error", true, false);
             }
         });
     }
 
     private ForwardingPlayer wrapForSession(ExoPlayer basePlayer) {
         return new ForwardingPlayer(basePlayer) {
+            @Override
+            public void play() {
+                handlePlayPauseCommand(true, 0L, "mediaSession");
+            }
+
+            @Override
+            public void pause() {
+                handlePlayPauseCommand(false, 0L, "mediaSession");
+            }
+
+            @Override
+            public void setPlayWhenReady(boolean playWhenReady) {
+                handlePlayPauseCommand(playWhenReady, 0L, "mediaSession");
+            }
             @Override
             public Player.Commands getAvailableCommands() {
                 return super.getAvailableCommands().buildUpon()
@@ -1063,6 +1303,34 @@ public class CodaPlaybackService extends MediaSessionService {
         rebuildSessionForActivePlayer();
         originOsNativeIsland = new OriginOsNativeIsland(this);
         originOsNativeIsland.cancelLegacyNotification();
+        sServiceRunning = true;
+        updateSnapshotState();
+        registerNetworkRecoveryCallback();
+    }
+
+    private void registerNetworkRecoveryCallback() {
+        try {
+            connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (connectivityManager == null) return;
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastNetworkRestoreWallMs < 1500L) return;
+                    lastNetworkRestoreWallMs = now;
+                    mainHandler.post(() -> {
+                        if ((currentUrlErrored || playbackStalled) && currentTrackId != null && !currentTrackId.isEmpty()) {
+                            CodaMediaPlugin.dispatchMediaAction("networkRestored", lastKnownPosMs);
+                        }
+                    });
+                }
+            };
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .build();
+            connectivityManager.registerNetworkCallback(req, networkCallback);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -1078,6 +1346,13 @@ public class CodaPlaybackService extends MediaSessionService {
                     currentArtist = safeStr(intent.getStringExtra("artist"), "");
                     currentAlbum = safeStr(intent.getStringExtra("album"), "JoeFree Music");
                     currentAudioUrl = url;
+                    currentUrlErrored = false;
+                    currentUrlRetriedOnce = false;
+                    playbackStalled = false;
+                    stallRehydrateSent = false;
+                    long playClientSeq = intent.getLongExtra("clientSeq", 0L);
+                    if (playClientSeq > ackClientSeq) ackClientSeq = playClientSeq;
+                    nativeSeq++;
                     String artworkUrl = intent.getStringExtra("artwork");
                     currentArtworkUrl = artworkUrl != null ? artworkUrl : "";
                     currentTrackLiked = intent.getBooleanExtra("liked", false);
@@ -1087,6 +1362,8 @@ public class CodaPlaybackService extends MediaSessionService {
 
                     long startPosMs = intent.getLongExtra("startPositionMs", 0L);
                     lastKnownPosMs = Math.max(0L, startPosMs);
+                    lastAdvancingPosMs = lastKnownPosMs;
+                    lastAdvanceWallMs = System.currentTimeMillis();
                     long passedDurMs = intent.getLongExtra("durationMs", 210000L);
                     expectedDurationMs = passedDurMs > 1000L ? passedDurMs : 210000L;
                     targetUserVolume = Math.max(0f, Math.min(1f, intent.getFloatExtra("volume", 1.0f)));
@@ -1130,6 +1407,7 @@ public class CodaPlaybackService extends MediaSessionService {
                     acquireWakeLockSafely();
                     lastNotifProgressMs = 0L;
                     ensureTickRunning();
+                    updateSnapshotState();
                     syncOriginOsNativeIsland();
                 }
             } else if (ACTION_UPDATE_LYRIC.equals(action)) {
@@ -1201,54 +1479,16 @@ public class CodaPlaybackService extends MediaSessionService {
                 }
             } else if (ACTION_SET_PLAYING.equals(action)) {
                 boolean playing = intent.getBooleanExtra("isPlaying", false);
-                if (playing) {
-                    int st = exoPlayer.getPlaybackState();
-                    if (exoPlayer.getPlayerError() != null || st == Player.STATE_IDLE) {
-                        rebuildAndPlayCurrentTrack(lastKnownPosMs);
-                    } else if (st == Player.STATE_ENDED) {
-                        exoPlayer.seekTo(0L);
-                        exoPlayer.prepare();
-                        exoPlayer.setPlayWhenReady(true);
-                        acquireWakeLockSafely();
-                        ensureTickRunning();
-                    } else {
-                        exoPlayer.setPlayWhenReady(true);
-                        acquireWakeLockSafely();
-                        ensureTickRunning();
-                    }
-                } else {
-                    long curPos = Math.max(0L, exoPlayer.getCurrentPosition());
-                    if (curPos > 0L) lastKnownPosMs = curPos;
-                    exoPlayer.setPlayWhenReady(false);
-                    releaseWakeLockSafely();
-                }
-                syncOriginOsNativeIsland();
-                pushTickToFrontend(false, "");
+                long clientSeq = intent.getLongExtra("clientSeq", 0L);
+                handlePlayPauseCommand(playing, clientSeq, "js");
             } else if (ACTION_NOTIF_TOGGLE.equals(action)) {
-                boolean nextPlaying = !isPlayerEffectivelyPlaying(exoPlayer);
-                if (nextPlaying) {
-                    int st = exoPlayer.getPlaybackState();
-                    if (exoPlayer.getPlayerError() != null || st == Player.STATE_IDLE) {
-                        rebuildAndPlayCurrentTrack(lastKnownPosMs);
-                    } else if (st == Player.STATE_ENDED) {
-                        exoPlayer.seekTo(0L);
-                        exoPlayer.prepare();
-                        exoPlayer.setPlayWhenReady(true);
-                        acquireWakeLockSafely();
-                        ensureTickRunning();
-                    } else {
-                        exoPlayer.setPlayWhenReady(true);
-                        acquireWakeLockSafely();
-                        ensureTickRunning();
-                    }
-                } else {
-                    long curPos = Math.max(0L, exoPlayer.getCurrentPosition());
-                    if (curPos > 0L) lastKnownPosMs = curPos;
-                    exoPlayer.setPlayWhenReady(false);
-                    releaseWakeLockSafely();
+                long nowWall = System.currentTimeMillis();
+                if (nowWall - lastNotifToggleWallMs < 180L) {
+                    return super.onStartCommand(intent, flags, startId);
                 }
-                syncOriginOsNativeIsland();
-                pushTickToFrontend(false, "");
+                lastNotifToggleWallMs = nowWall;
+                boolean nextPlaying = !isPlayerEffectivelyPlaying(exoPlayer);
+                handlePlayPauseCommand(nextPlaying, 0L, "notif");
             } else if (ACTION_NOTIF_PREV.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("prev", -1);
             } else if (ACTION_NOTIF_NEXT.equals(action)) {
@@ -1281,10 +1521,17 @@ public class CodaPlaybackService extends MediaSessionService {
                 mainHandler.removeCallbacks(softFadeInRunnable);
                 tickRunning = false;
                 currentTrackId = "";
+                currentAudioUrl = "";
+                currentUrlErrored = false;
+                currentUrlRetriedOnce = false;
+                playbackStalled = false;
+                stallRehydrateSent = false;
+                nativeSeq++;
                 releaseWakeLockSafely();
                 if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
                 exoPlayer.pause();
                 exoPlayer.stop();
+                updateSnapshotState();
             }
         }
         return super.onStartCommand(intent, flags, startId);
@@ -1309,7 +1556,16 @@ public class CodaPlaybackService extends MediaSessionService {
 
     @Override
     public void onDestroy() {
+        sServiceRunning = false;
+        sIsPlaying = false;
         tickRunning = false;
+        if (connectivityManager != null && networkCallback != null) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback);
+            } catch (Throwable ignored) {
+            }
+            networkCallback = null;
+        }
         cancelCrossfade(true);
         releaseWakeLockSafely();
         if (originOsNativeIsland != null) originOsNativeIsland.withdraw();

@@ -114,6 +114,21 @@ public class CodaMediaPlugin extends Plugin {
         inst.notifyListeners("mediaAction", payload, true);
     }
 
+    private static void safeStartService(Context ctx, Intent intent, boolean preferForeground) {
+        try {
+            if (preferForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(ctx, intent);
+            } else {
+                ctx.startService(intent);
+            }
+        } catch (Throwable t) {
+            try {
+                ctx.startService(intent);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
     public static void dispatchPlaybackTick(
             String trackId,
             boolean isPlaying,
@@ -125,7 +140,11 @@ public class CodaMediaPlugin extends Plugin {
             int audioBitrate,
             int sampleRate,
             String audioMime,
-            String crossfadedToId
+            String crossfadedToId,
+            long ackClientSeq,
+            long nativeSeq,
+            boolean needsRehydrate,
+            boolean stalled
     ) {
         CodaMediaPlugin inst = activeInstance;
         if (inst == null) return;
@@ -136,6 +155,10 @@ public class CodaMediaPlugin extends Plugin {
         payload.put("positionMs", positionMs);
         payload.put("durationMs", durationMs);
         payload.put("ended", ended);
+        payload.put("ackClientSeq", ackClientSeq);
+        payload.put("nativeSeq", nativeSeq);
+        if (needsRehydrate) payload.put("needsRehydrate", true);
+        if (stalled) payload.put("stalled", true);
         if (audioBitrate > 0) payload.put("audioBitrate", audioBitrate);
         if (sampleRate > 0) payload.put("sampleRate", sampleRate);
         if (audioMime != null && !audioMime.isEmpty()) payload.put("audioMime", audioMime);
@@ -205,9 +228,11 @@ public class CodaMediaPlugin extends Plugin {
             i.putExtra("startPositionMs", startPos != null ? startPos.longValue() : 0L);
             i.putExtra("durationMs", lastDurationMs);
             i.putExtra("volume", vol != null ? vol.floatValue() : 1.0f);
+            long clientSeq = call.getData() != null ? call.getData().optLong("clientSeq", 0L) : 0L;
             i.putExtra("liked", Boolean.TRUE.equals(call.getBoolean("liked", false)));
             i.putExtra("smartTransitionSec", lastSmartTransitionSec);
-            ctx.startService(i);
+            i.putExtra("clientSeq", clientSeq);
+            safeStartService(ctx, i, true);
             serviceStarted = true;
             call.resolve();
         } catch (Exception e) {
@@ -311,16 +336,92 @@ public class CodaMediaPlugin extends Plugin {
 
     @PluginMethod
     public void nativeSetPlaying(PluginCall call) {
+        JSObject ret = new JSObject();
         try {
             Context ctx = getContext();
             boolean playing = Boolean.TRUE.equals(call.getBoolean("isPlaying", false));
+            long clientSeq = call.getData() != null ? call.getData().optLong("clientSeq", 0L) : 0L;
             lastPlaying = playing;
-            if (serviceStarted) {
+            boolean alive = CodaPlaybackService.isServiceAlive();
+            if (alive) {
                 Intent i = new Intent(ctx, CodaPlaybackService.class);
                 i.setAction(CodaPlaybackService.ACTION_SET_PLAYING);
                 i.putExtra("isPlaying", playing);
-                ctx.startService(i);
+                i.putExtra("clientSeq", clientSeq);
+                safeStartService(ctx, i, playing);
+                serviceStarted = true;
+                ret.put("serviceAlive", true);
+                ret.put("accepted", true);
+            } else {
+                serviceStarted = false;
+                ret.put("serviceAlive", false);
+                ret.put("accepted", false);
             }
+        } catch (Exception e) {
+            ret.put("serviceAlive", false);
+            ret.put("accepted", false);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getPlaybackSnapshot(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Bundle snap = CodaPlaybackService.getLiveSnapshot();
+            ret.put("serviceAlive", snap.getBoolean("serviceAlive", false));
+            ret.put("hasTrack", snap.getBoolean("hasTrack", false));
+            ret.put("trackId", snap.getString("trackId", ""));
+            ret.put("isPlaying", snap.getBoolean("isPlaying", false));
+            ret.put("isBuffering", snap.getBoolean("isBuffering", false));
+            ret.put("hasError", snap.getBoolean("hasError", false));
+            ret.put("ended", snap.getBoolean("ended", false));
+            ret.put("stalled", snap.getBoolean("stalled", false));
+            ret.put("positionMs", snap.getLong("positionMs", 0L));
+            ret.put("durationMs", snap.getLong("durationMs", 0L));
+            ret.put("nativeSeq", snap.getLong("nativeSeq", 0L));
+            ret.put("ackClientSeq", snap.getLong("ackClientSeq", 0L));
+        } catch (Exception ignored) {
+            ret.put("serviceAlive", false);
+            ret.put("hasTrack", false);
+            ret.put("isPlaying", false);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getSafeAreaInsets(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            int top = MainActivity.getCachedTopDp();
+            if (top <= 0) {
+                Context ctx = getContext();
+                int resId = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");
+                if (resId > 0) {
+                    int px = ctx.getResources().getDimensionPixelSize(resId);
+                    float density = ctx.getResources().getDisplayMetrics().density;
+                    if (density <= 0f) density = 1f;
+                    top = Math.max(0, Math.round(px / density));
+                }
+            }
+            ret.put("top", Math.max(0, top));
+            ret.put("bottom", Math.max(0, MainActivity.getCachedBottomDp()));
+            ret.put("left", Math.max(0, MainActivity.getCachedLeftDp()));
+            ret.put("right", Math.max(0, MainActivity.getCachedRightDp()));
+        } catch (Exception ignored) {
+            ret.put("top", 0);
+            ret.put("bottom", 0);
+            ret.put("left", 0);
+            ret.put("right", 0);
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setSystemBarTheme(PluginCall call) {
+        try {
+            boolean isLight = Boolean.TRUE.equals(call.getBoolean("isLight", false));
+            MainActivity.applySystemBarAppearance(getActivity(), isLight);
         } catch (Exception ignored) {
         }
         call.resolve();

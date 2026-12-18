@@ -237,17 +237,17 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.18', versionCode: 18, isWebPreview: true };
+      return { versionName: '1.0.19', versionCode: 19, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
-        versionName: (res && res.versionName) || '1.0.18',
-        versionCode: Number((res && res.versionCode) || 17),
+        versionName: (res && res.versionName) || '1.0.19',
+        versionCode: Number((res && res.versionCode) || 19),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.18', versionCode: 18, isWebPreview: false };
+      return { versionName: '1.0.19', versionCode: 19, isWebPreview: false };
     }
   },
 
@@ -403,7 +403,7 @@ const nativeBridge = {
     return !!(this.isNativeAndroid() && plugin && typeof plugin.nativePlayTrack === 'function');
   },
 
-  async playNativeTrack(track, url, startPosSec, volume) {
+  async playNativeTrack(track, url, startPosSec, volume, clientSeq) {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.nativePlayTrack !== 'function') return false;
     try {
@@ -420,7 +420,8 @@ const nativeBridge = {
         startPositionMs: Math.max(0, Math.round((startPosSec || 0) * 1000)),
         durationMs: Math.max(10000, Math.round(durSec * 1000)),
         volume: Math.max(0, Math.min(1, volume == null ? 1.0 : volume)),
-        liked: !!track.liked
+        liked: !!track.liked,
+        clientSeq: Number(clientSeq || 0)
       });
       return true;
     } catch (_) {
@@ -428,11 +429,45 @@ const nativeBridge = {
     }
   },
 
-  async setNativePlaying(playing) {
+  async setNativePlaying(playing, clientSeq) {
     const plugin = this.getPlugin();
-    if (!plugin || typeof plugin.nativeSetPlaying !== 'function') return;
+    if (!plugin || typeof plugin.nativeSetPlaying !== 'function') return { serviceAlive: false, accepted: false };
     try {
-      await plugin.nativeSetPlaying({ isPlaying: !!playing });
+      const res = await plugin.nativeSetPlaying({
+        isPlaying: !!playing,
+        clientSeq: Number(clientSeq || 0)
+      });
+      return res || { serviceAlive: true, accepted: true };
+    } catch (_) {
+      return { serviceAlive: false, accepted: false };
+    }
+  },
+
+  async getPlaybackSnapshot() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.getPlaybackSnapshot !== 'function') return null;
+    try {
+      return await plugin.getPlaybackSnapshot();
+    } catch (_) {
+      return null;
+    }
+  },
+
+  async getSafeAreaInsets() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.getSafeAreaInsets !== 'function') return null;
+    try {
+      return await plugin.getSafeAreaInsets();
+    } catch (_) {
+      return null;
+    }
+  },
+
+  async setSystemBarTheme(isLight) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.setSystemBarTheme !== 'function') return;
+    try {
+      await plugin.setSystemBarTheme({ isLight: !!isLight });
     } catch (_) {}
   },
 
@@ -567,7 +602,19 @@ const nativeBridge = {
         else if (action === 'next') playNextTrack(true);
         else if (action === 'prev') playPrevTrack();
         else if (action === 'toggleLike') toggleCurrentLike();
-        else if (action === 'seek' && typeof evt.positionMs === 'number') {
+        else if (action === 'rehydrate') {
+          const posSec = (typeof evt.positionMs === 'number' && evt.positionMs >= 0) ? (evt.positionMs / 1000) : (state.currentTime || 0);
+          rehydrateCurrentTrackPlayback(posSec, 'native-rehydrate');
+        } else if (action === 'networkRestored') {
+          const curTrack = state.queue[state.currentIndex];
+          if (curTrack) curTrack._failedProviders = {};
+          if (state.nativeExoErrored || state.nativeExoStalled) {
+            const posSec = (typeof evt.positionMs === 'number' && evt.positionMs >= 0) ? (evt.positionMs / 1000) : (state.currentTime || 0);
+            if (state.isPlaying) {
+              rehydrateCurrentTrackPlayback(posSec, 'network-restored');
+            }
+          }
+        } else if (action === 'seek' && typeof evt.positionMs === 'number') {
           seekToTime(evt.positionMs / 1000);
         }
       });
@@ -841,6 +888,7 @@ const state = {
   nativeExoBuffering: false,
   nativeExoErrored: false,
   nativeExoEnded: false,
+  nativeExoStalled: false,
   fpsMode: 'max', // '30' | '60' | 'max'
   rocketExhaustOn: true,
   originIslandNativeEnabled: false,
@@ -4781,12 +4829,17 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
   if (url) {
     // 原生 Android 10–16 在线曲目统一交由真实 Media3 ExoPlayer 硬件解码（自动上 vivo 原子岛 + 锁屏居中进度大卡片）
     if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url)) {
-      const started = await nativeBridge.playNativeTrack(track, url, initialSec, state.actualGain);
+      const cmdSeq = ++playbackCommandSeq;
+      lastCommandWallMs = Date.now();
+      const started = await nativeBridge.playNativeTrack(track, url, initialSec, state.actualGain, cmdSeq);
       if (started) {
         state.nativeExoActive = true;
         state.nativeExoErrored = false;
         state.nativeExoEnded = false;
+        state.nativeExoStalled = false;
         lastNativeConfirmPlayingTs = Date.now();
+        lastRealProgressPosMs = -1;
+        lastRealProgressWallMs = 0;
         crossfadePreloadedForTrackId = '';
         nativeBridge.setPlayMode(state.playMode);
         // 即使关闭 AutoMix，也在起播 2.2s 后提前把下一首预加载进原生副 Deck，彻底解决后台/息屏播完一首就停！
@@ -4848,9 +4901,16 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
       if (retryUrl) {
         syncTrackMetaToUI();
         if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(retryUrl)) {
-          const started2 = await nativeBridge.playNativeTrack(track, retryUrl, initialSec, state.actualGain);
+          const retrySeq = ++playbackCommandSeq;
+          lastCommandWallMs = Date.now();
+          const started2 = await nativeBridge.playNativeTrack(track, retryUrl, initialSec, state.actualGain, retrySeq);
           if (started2) {
             state.nativeExoActive = true;
+            state.nativeExoErrored = false;
+            state.nativeExoEnded = false;
+            state.nativeExoStalled = false;
+            lastRealProgressPosMs = -1;
+            lastRealProgressWallMs = 0;
             return;
           }
         }
@@ -4876,6 +4936,8 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
 function setPlayingState(playing) {
   state.isPlaying = playing;
   animatePlayPauseMorph(playing);
+  const locateFab = document.getElementById('locatePlayingFab');
+  if (locateFab) locateFab.classList.toggle('is-playing', !!playing);
   renderAllLists();
   if ('mediaSession' in navigator) {
     try {
@@ -4888,6 +4950,40 @@ function setPlayingState(playing) {
 
 let lastNativeConfirmPlayingTs = 0;
 let playResumeWatchdog = null;
+let playbackCommandSeq = 0;
+let lastCommandWallMs = 0;
+let lastNativeSeqSeen = 0;
+let lastRealProgressPosMs = -1;
+let lastRealProgressWallMs = 0;
+let rehydrateInFlightTrackId = '';
+let lastRehydrateWallMs = 0;
+
+function rehydrateCurrentTrackPlayback(resumeSec, reason) {
+  const track = state.queue[state.currentIndex];
+  if (!track) return;
+  const now = Date.now();
+  if (rehydrateInFlightTrackId === track.id && (now - lastRehydrateWallMs) < 2600) {
+    return;
+  }
+  rehydrateInFlightTrackId = track.id;
+  lastRehydrateWallMs = now;
+  if (playResumeWatchdog) {
+    clearTimeout(playResumeWatchdog);
+    playResumeWatchdog = null;
+  }
+  state.nativeExoErrored = false;
+  state.nativeExoEnded = false;
+  state.nativeExoStalled = false;
+  // 清空旧的失败音源黑名单与过期直链，防止断网/关闭 VPN 后被永久锁死！
+  if (!track.isLocal) {
+    track._failedProviders = {};
+    track.audioUrl = '';
+  }
+  const safeResume = (typeof resumeSec === 'number' && isFinite(resumeSec) && resumeSec > 0) ? resumeSec : 0;
+  loadAndPlayCurrent(true, '', safeResume).finally(() => {
+    if (rehydrateInFlightTrackId === track.id) rehydrateInFlightTrackId = '';
+  });
+}
 
 function togglePlayPause(fromFullMainBtn) {
   nativeBridge.haptic('click');
@@ -4906,9 +5002,12 @@ function togglePlayPause(fromFullMainBtn) {
     playResumeWatchdog = null;
   }
 
+  const cmdSeq = ++playbackCommandSeq;
+  lastCommandWallMs = Date.now();
+
   if (state.isPlaying) {
     if (state.nativeExoActive) {
-      nativeBridge.setNativePlaying(false);
+      nativeBridge.setNativePlaying(false, cmdSeq);
     } else if (audioEl.src && !synthEngine.active && isFinite(audioEl.currentTime)) {
       state.currentTime = audioEl.currentTime;
     }
@@ -4917,26 +5016,34 @@ function togglePlayPause(fromFullMainBtn) {
     setPlayingState(false);
     persistUserVault();
   } else {
-    if (state.nativeExoActive && track.audioUrl && !state.nativeExoErrored && !state.nativeExoEnded) {
-      const clickTs = Date.now();
+    // 人工点击播放时重置临时断网/切 VPN 导致的音源失败标记，绝不让按钮变成死键
+    if (!track.isLocal && (state.nativeExoErrored || state.nativeExoStalled || !track.audioUrl)) {
+      track._failedProviders = {};
+    }
+
+    if (state.nativeExoActive && track.audioUrl && !state.nativeExoErrored && !state.nativeExoEnded && !state.nativeExoStalled) {
+      const clickWall = Date.now();
       const resumeAt = state.currentTime || 0;
+      const startPosMsSnapshot = lastRealProgressPosMs;
       setPlayingState(true);
-      nativeBridge.setNativePlaying(true);
-      // 1.6s 自愈看门狗：若因后台被杀/直链过期导致原生没真正恢复出声，自动刷新直链并从原进度起播！
+      nativeBridge.setNativePlaying(true, cmdSeq).then((res) => {
+        if (res && res.serviceAlive === false && state.isPlaying && state.queue[state.currentIndex] === track && playbackCommandSeq === cmdSeq) {
+          state.nativeExoActive = false;
+          rehydrateCurrentTrackPlayback(resumeAt, 'service-dead');
+        }
+      });
+      // 真实进度推进看门狗（2.8s）：不再轻信 STATE_BUFFERING 假在线，必须检测到真实播放进度推进，否则自动刷新直链原位续播！
       playResumeWatchdog = setTimeout(() => {
         playResumeWatchdog = null;
-        if (state.isPlaying && state.nativeExoActive && !state.nativeExoBuffering && lastNativeConfirmPlayingTs < clickTs && state.queue[state.currentIndex] === track) {
-          track.audioUrl = '';
-          loadAndPlayCurrent(true, '', resumeAt);
+        const actuallyAdvanced = lastRealProgressWallMs > clickWall && lastRealProgressPosMs !== startPosMsSnapshot;
+        if (state.isPlaying && state.nativeExoActive && !actuallyAdvanced && state.queue[state.currentIndex] === track && playbackCommandSeq === cmdSeq) {
+          rehydrateCurrentTrackPlayback(resumeAt, 'progress-watchdog');
         }
-      }, 1600);
-    } else if (state.nativeExoActive && (state.nativeExoErrored || state.nativeExoEnded || !track.audioUrl)) {
+      }, 2800);
+    } else if (state.nativeExoActive && (state.nativeExoErrored || state.nativeExoEnded || state.nativeExoStalled || !track.audioUrl)) {
       const restartPos = state.nativeExoEnded ? 0 : (state.currentTime || 0);
-      state.nativeExoErrored = false;
-      state.nativeExoEnded = false;
-      track.audioUrl = '';
-      loadAndPlayCurrent(true, '', restartPos);
-    } else if (audioEl.src && track.audioUrl && audioEl.src === track.audioUrl && !synthEngine.active) {
+      rehydrateCurrentTrackPlayback(restartPos, 'recover-click');
+    } else if (audioEl.src && track.audioUrl && audioEl.src === track.audioUrl && !synthEngine.active && !audioEl.error && audioEl.networkState !== 3) {
       audioEl.muted = false;
       audioEl.volume = state.actualGain;
       if (isFinite(audioEl.currentTime) && Math.abs(audioEl.currentTime - state.currentTime) > 1.2 && state.currentTime > 0) {
@@ -4945,10 +5052,10 @@ function togglePlayPause(fromFullMainBtn) {
       setPlayingState(true);
       resumeWebAudioIfSuspended();
       audioEl.play().catch(() => {
-        loadAndPlayCurrent(true, '', state.currentTime);
+        rehydrateCurrentTrackPlayback(state.currentTime || 0, 'web-audio-recover');
       });
     } else {
-      loadAndPlayCurrent(true, '', state.currentTime);
+      rehydrateCurrentTrackPlayback(state.currentTime || 0, 'fresh-load');
     }
   }
 }
@@ -9480,7 +9587,7 @@ function openSubReaderPage(type) {
           '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">您的红心收藏、自创歌单（含自定义封面、2/3/4 列排版与拖拽排序）、导入歌单、最后播放记录与设置参数均采用本地双写容灾保护，覆盖升级不丢失；卸载应用或清除应用数据即可 100% 彻底抹除全部记录，零云端留痕。使用「云端更新」或「本地安装包更新」时均交由安卓系统原生安装器校验安装，绝不静默安装。</p>' +
         '</div>' +
         '<div class="space-y-1.5">' +
-          '<h3 class="text-[14px] font-bold">6. 开源技术整合与版权免责声明（V1.0.18 更新）</h3>' +
+          '<h3 class="text-[14px] font-bold">6. 开源技术整合与版权免责声明（V1.0.19 更新）</h3>' +
           '<p class="text-[13px] leading-relaxed" style="color: var(--text-sub);">JoeFree 为非商业开源学习整合客户端，公开致谢并借鉴了以下开源项目与公开协议：<strong>Coda</strong>（黑胶极简交互理念）、<strong>MusicFree</strong>（插件化音源沙箱架构）、<strong>Shizuku</strong>（系统原子岛注册桥接）、<strong>LX Music / KuGouMusicApi</strong>（公开歌单解析参考）、<strong>Capacitor</strong>（跨端安卓原生桥接）、<strong>AndroidX Media3 ExoPlayer / MediaSessionService</strong>（原生硬件解码、双甲板 AutoMix 与频谱管线）及 <strong>GD音乐台 / Vkeys / Audius / Deezer / LRCLIB</strong> 公开接口。本软件不自建曲库、不存储或分发受版权保护的音频内容，如有问题请通过「设置 → 问题反馈」前往 GitHub 留言。</p>' +
         '</div>' +
       '</div>';
@@ -11345,6 +11452,32 @@ function getActiveScrollContainerAndRow() {
   return { container, row };
 }
 
+let locateAlignSettleTimer = null;
+function syncLocateFabColumnAlignment() {
+  const fab = document.getElementById('locatePlayingFab');
+  const queueBtn = document.getElementById('miniQueueBtn');
+  const appRoot = document.getElementById('appRoot');
+  if (!fab || !queueBtn || !appRoot) return;
+  const appRect = appRoot.getBoundingClientRect();
+  const qRect = queueBtn.getBoundingClientRect();
+  if (appRect.width < 120 || qRect.width < 10) return;
+  const borderX = Math.max(0, (appRect.width - appRoot.clientWidth) / 2);
+  const innerRight = appRect.right - borderX;
+  const fabW = fab.offsetWidth || 36;
+  const qCenterX = qRect.left + qRect.width / 2;
+  const targetRight = Math.max(10, Math.round((innerRight - qCenterX - fabW / 2) * 10) / 10);
+  fab.style.right = targetRight + 'px';
+}
+
+function scheduleLocateFabAlignSettle() {
+  syncLocateFabColumnAlignment();
+  if (locateAlignSettleTimer) clearTimeout(locateAlignSettleTimer);
+  locateAlignSettleTimer = setTimeout(() => {
+    locateAlignSettleTimer = null;
+    syncLocateFabColumnAlignment();
+  }, 360);
+}
+
 function updateLocatePlayingFab() {
   const fab = document.getElementById('locatePlayingFab');
   if (!fab) return;
@@ -11365,7 +11498,9 @@ function updateLocatePlayingFab() {
   if (inView) {
     fab.classList.remove('visible');
   } else {
+    scheduleLocateFabAlignSettle();
     fab.classList.toggle('dir-down', rRect.top >= topBound);
+    fab.classList.toggle('is-playing', !!state.isPlaying);
     fab.classList.add('visible');
   }
 }
@@ -11622,6 +11757,9 @@ function applyThemeMetaAndDom(targetTheme) {
   if (schemeMeta) schemeMeta.content = targetTheme;
   const themeColorMeta = document.querySelector('meta[name="theme-color"]');
   if (themeColorMeta) themeColorMeta.content = targetTheme === 'light' ? '#f3f5fa' : '#0d0e13';
+  try {
+    nativeBridge.setSystemBarTheme(targetTheme === 'light');
+  } catch (_) {}
   try {
     localStorage.setItem('coda_theme_v3', targetTheme);
   } catch (_) {}
@@ -12122,6 +12260,15 @@ function bootCodaApp() {
       // 严防上一首 stopNative 延迟到达的旧事件把新起播曲目的播放按钮误翻回 ▶
       if (evt.trackId && track && evt.trackId !== track.id) return;
 
+      // Lamport 单调世代时钟：丢弃本地下发播放/暂停指令前在 IPC 管道里排队的旧 tick，杜绝连点时按钮闪回反转！
+      const evtAckSeq = Number(evt.ackClientSeq || 0);
+      const evtNativeSeq = Number(evt.nativeSeq || 0);
+      const withinCmdLease = (Date.now() - lastCommandWallMs) < 1600;
+      if (withinCmdLease && evtAckSeq < playbackCommandSeq && !evt.ended && !evt.needsRehydrate) {
+        return;
+      }
+      if (evtNativeSeq > 0) lastNativeSeqSeen = Math.max(lastNativeSeqSeen, evtNativeSeq);
+
       if (evt.durationMs && evt.durationMs > 1000) {
         const durSec = evt.durationMs / 1000;
         state.duration = durSec;
@@ -12147,10 +12294,20 @@ function bootCodaApp() {
         }
       }
 
-      if (!state.isScrubbing && typeof evt.positionMs === 'number' && evt.positionMs >= 0) {
-        state.currentTime = evt.positionMs / 1000;
+      const posMsNow = (typeof evt.positionMs === 'number' && evt.positionMs >= 0) ? evt.positionMs : -1;
+      if (!state.isScrubbing && posMsNow >= 0) {
+        state.currentTime = posMsNow / 1000;
       }
       state.nativeExoBuffering = !!evt.isBuffering;
+      state.nativeExoStalled = !!evt.stalled;
+
+      // 真实进度推进心跳：只有实际播放位置在走动且非卡顿缓冲时才算「真正在播放」
+      if (evt.isPlaying && !evt.isBuffering && !evt.stalled && posMsNow >= 0) {
+        if (lastRealProgressPosMs < 0 || Math.abs(posMsNow - lastRealProgressPosMs) >= 180) {
+          lastRealProgressPosMs = posMsNow;
+          lastRealProgressWallMs = Date.now();
+        }
+      }
 
       // 无论是否开启 AutoMix，后台均提前预加载下一首（保证看小说/息屏时也能零间歇自动连播！）
       if (!state.sleepTimerStopAfterTrack && state.playMode !== 'one' && state.isPlaying && state.duration > 20) {
@@ -12161,7 +12318,7 @@ function bootCodaApp() {
         }
       }
 
-      if (evt.isPlaying) {
+      if (evt.isPlaying && !evt.stalled) {
         lastNativeConfirmPlayingTs = Date.now();
         state.nativeExoEnded = false;
         state.nativeExoErrored = false;
@@ -12169,6 +12326,8 @@ function bootCodaApp() {
       if (typeof evt.isPlaying === 'boolean' && evt.isPlaying !== state.isPlaying && !evt.ended) {
         state.isPlaying = evt.isPlaying;
         animatePlayPauseMorph(state.isPlaying);
+        const locateFab = document.getElementById('locatePlayingFab');
+        if (locateFab) locateFab.classList.toggle('is-playing', !!state.isPlaying);
         renderAllLists();
       }
       if (evt.ended) {
@@ -12177,28 +12336,47 @@ function bootCodaApp() {
         playNextTrack(false);
         return;
       }
-      if (evt.error && track && !track.isLocal) {
+      if ((evt.error || evt.needsRehydrate) && track && !track.isLocal) {
         state.nativeExoErrored = true;
-        if (state.isPlaying && audioErrorRetryingId !== track.id) {
-          // 原生 ExoPlayer 播流报错，自动切备用完整音源重试一次
+        if (audioErrorRetryingId !== track.id && (state.isPlaying || evt.needsRehydrate)) {
+          const nowMs = Date.now();
+          if (rehydrateInFlightTrackId === track.id && (nowMs - lastRehydrateWallMs) < 2600) {
+            return;
+          }
+          // 原生 ExoPlayer 播流报错/断网/直链失效：统一走单飞自愈并保留进度续播
           audioErrorRetryingId = track.id;
-          if (track.provider) {
+          rehydrateInFlightTrackId = track.id;
+          lastRehydrateWallMs = nowMs;
+          const retryPosSec = state.currentTime || 0;
+          if (track.provider && !evt.needsRehydrate) {
             track._failedProviders = track._failedProviders || {};
             track._failedProviders[track.provider] = true;
+          } else {
+            track._failedProviders = {};
           }
           track.audioUrl = '';
           hydrateTrackAudioIfNeeded(track, true).then((retryUrl) => {
             audioErrorRetryingId = '';
-            if (retryUrl && state.queue[state.currentIndex] === track && state.isPlaying) {
+            if (rehydrateInFlightTrackId === track.id) rehydrateInFlightTrackId = '';
+            if (retryUrl && state.queue[state.currentIndex] === track) {
               state.nativeExoErrored = false;
+              state.nativeExoStalled = false;
               syncTrackMetaToUI();
-              nativeBridge.playNativeTrack(track, retryUrl, 0, state.actualGain);
+              const retrySeq = ++playbackCommandSeq;
+              lastCommandWallMs = Date.now();
+              setPlayingState(true);
+              nativeBridge.playNativeTrack(track, retryUrl, retryPosSec, state.actualGain, retrySeq);
             } else if (state.queue[state.currentIndex] === track) {
               setPlayingState(false);
+              showMiniNotice('当前网络波动，联网后点击播放即可续播');
             }
           }).catch(() => {
             audioErrorRetryingId = '';
-            if (state.queue[state.currentIndex] === track) setPlayingState(false);
+            if (rehydrateInFlightTrackId === track.id) rehydrateInFlightTrackId = '';
+            if (state.queue[state.currentIndex] === track) {
+              setPlayingState(false);
+              showMiniNotice('当前网络波动，联网后点击播放即可续播');
+            }
           });
         }
       }
@@ -12236,10 +12414,95 @@ function bootCodaApp() {
   try { syncTrackMetaToUI(); } catch (_) {}
   requestAnimationFrame(masterRenderLoop);
 
-  // 切后台或关闭前静默落盘当前播放歌曲与进度，保证下次重进胶囊停在最后一首
+  // 切后台静默落盘；回到前台立即做「安全区 Pull 注水 + 原生播放状态强和解」，彻底杜绝全机型刘海重叠与按钮错乱！
+  async function syncNativeSafeAreaInsets() {
+    if (!nativeBridge.isNativeAndroid()) return;
+    document.documentElement.classList.add('is-native-android');
+    const ins = await nativeBridge.getSafeAreaInsets();
+    if (!ins) return;
+    const rootStyle = document.documentElement.style;
+    if (typeof ins.top === 'number' && ins.top > 0) rootStyle.setProperty('--safe-top', ins.top + 'px');
+    if (typeof ins.bottom === 'number' && ins.bottom >= 0) rootStyle.setProperty('--safe-bottom', ins.bottom + 'px');
+    if (typeof ins.left === 'number' && ins.left >= 0) rootStyle.setProperty('--safe-left', ins.left + 'px');
+    if (typeof ins.right === 'number' && ins.right >= 0) rootStyle.setProperty('--safe-right', ins.right + 'px');
+  }
+
+  async function reconcileNativePlaybackState() {
+    if (!nativeBridge.isNativeAndroid()) return;
+    const snap = await nativeBridge.getPlaybackSnapshot();
+    if (!snap) return;
+    const track = state.queue[state.currentIndex];
+    if (!snap.serviceAlive || !snap.hasTrack) {
+      state.nativeExoActive = false;
+      state.nativeExoBuffering = false;
+      state.nativeExoStalled = false;
+      if (state.isPlaying) {
+        setPlayingState(false);
+      }
+      return;
+    }
+    if (track && snap.trackId && snap.trackId === track.id) {
+      state.nativeExoActive = true;
+      state.nativeExoBuffering = !!snap.isBuffering;
+      state.nativeExoErrored = !!snap.hasError;
+      state.nativeExoEnded = !!snap.ended;
+      state.nativeExoStalled = !!snap.stalled;
+      if (!state.isScrubbing && typeof snap.positionMs === 'number' && snap.positionMs >= 0) {
+        state.currentTime = snap.positionMs / 1000;
+      }
+      if (typeof snap.durationMs === 'number' && snap.durationMs > 1000) {
+        state.duration = snap.durationMs / 1000;
+      }
+      const realPlaying = !!snap.isPlaying && !snap.hasError && !snap.stalled && !snap.ended;
+      if (realPlaying !== state.isPlaying) {
+        state.isPlaying = realPlaying;
+        animatePlayPauseMorph(realPlaying);
+        const locateFab = document.getElementById('locatePlayingFab');
+        if (locateFab) locateFab.classList.toggle('is-playing', realPlaying);
+        renderAllLists();
+      }
+    }
+  }
+
+  if (nativeBridge.isNativeAndroid()) {
+    document.documentElement.classList.add('is-native-android');
+    syncNativeSafeAreaInsets();
+    setTimeout(syncNativeSafeAreaInsets, 260);
+    setTimeout(syncNativeSafeAreaInsets, 900);
+    try { nativeBridge.setSystemBarTheme(state.theme === 'light'); } catch (_) {}
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       persistUserVault();
+    } else if (document.visibilityState === 'visible') {
+      syncNativeSafeAreaInsets();
+      reconcileNativePlaybackState();
+    }
+  });
+  window.addEventListener('focus', () => {
+    syncNativeSafeAreaInsets();
+    reconcileNativePlaybackState();
+  });
+  window.addEventListener('pageshow', () => {
+    syncNativeSafeAreaInsets();
+    reconcileNativePlaybackState();
+  });
+  window.addEventListener('resize', () => {
+    syncNativeSafeAreaInsets();
+    scheduleLocateFabAlignSettle();
+  });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(syncNativeSafeAreaInsets, 140);
+  });
+  window.addEventListener('online', () => {
+    syncNativeSafeAreaInsets();
+    const curTrack = state.queue[state.currentIndex];
+    if (curTrack && !curTrack.isLocal) curTrack._failedProviders = {};
+    if (state.nativeExoErrored || state.nativeExoStalled) {
+      if (state.isPlaying) {
+        rehydrateCurrentTrackPlayback(state.currentTime || 0, 'window-online');
+      }
     }
   });
   window.addEventListener('pagehide', () => { persistUserVault(); });
