@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -14,6 +15,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,10 +24,13 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.widget.RemoteViews;
 
+import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
@@ -546,8 +551,7 @@ public class CodaPlaybackService extends MediaSessionService {
     }
 
     private void syncOriginOsNativeIsland() {
-        // 统一在 NOTIF_ID=1001 媒体通知上原地注入 SuperX，确保主动清除任何旧版重复通知 0x4A4F4549
-        if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
+        // 统一原地刷新 NOTIF_ID=1001，不再每次歌词/切态都 withdraw() 导致 hasPosted 被错误清零重发！
         if (mediaSession != null && exoPlayer != null) {
             try {
                 onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer));
@@ -602,12 +606,6 @@ public class CodaPlaybackService extends MediaSessionService {
                                 cachedRoundedArt = rounded;
                                 mainHandler.post(() -> {
                                     syncOriginOsNativeIsland();
-                                    if (mediaSession != null && exoPlayer != null) {
-                                        try {
-                                            onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer));
-                                        } catch (Exception ignored) {
-                                        }
-                                    }
                                 });
                             }
                         }
@@ -657,70 +655,43 @@ public class CodaPlaybackService extends MediaSessionService {
         return String.format(Locale.US, "%02d:%02d", m, s);
     }
 
+    private boolean isSystemNightMode() {
+        try {
+            int mode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            return mode == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    @Nullable
+    private Bitmap renderTintedBitmap(@DrawableRes int resId, int color) {
+        try {
+            Drawable d = ContextCompat.getDrawable(this, resId);
+            if (d == null) return null;
+            Drawable mut = DrawableCompat.wrap(d).mutate();
+            DrawableCompat.setTint(mut, color);
+            int px = 64;
+            Bitmap bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            mut.setBounds(0, 0, px, px);
+            mut.draw(c);
+            return bmp;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private Notification buildCenteredCustomNotification(MediaSession session) {
         ensureNotificationChannel();
         boolean isPlaying = isPlayerEffectivelyPlaying(exoPlayer);
         long posMs = exoPlayer != null ? Math.max(0L, exoPlayer.getCurrentPosition()) : 0L;
         long durMs = getEffectiveDurationMs();
-        int progress = (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / Math.max(1000L, durMs)));
-        String timeLabel = formatMs(posMs) + " / " + formatMs(durMs);
 
-        PendingIntent prevPi = buildServiceActionIntent(ACTION_NOTIF_PREV, 201);
-        PendingIntent togglePi = buildServiceActionIntent(ACTION_NOTIF_TOGGLE, 202);
-        PendingIntent nextPi = buildServiceActionIntent(ACTION_NOTIF_NEXT, 203);
-        PendingIntent likePi = buildServiceActionIntent(ACTION_NOTIF_LIKE, 204);
-        int playIcon = isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play;
-        int heartIcon = currentTrackLiked ? R.drawable.ic_media_heart_filled : R.drawable.ic_media_heart;
-
-        RemoteViews compactRv = new RemoteViews(getPackageName(), R.layout.notification_player_compact);
-        compactRv.setTextViewText(R.id.notif_title, currentTitle);
-        compactRv.setTextViewText(R.id.notif_artist, currentArtist.isEmpty() ? "JoeFree 无损音乐" : currentArtist);
-        compactRv.setImageViewResource(R.id.notif_btn_play, playIcon);
-        compactRv.setOnClickPendingIntent(R.id.notif_btn_prev, prevPi);
-        compactRv.setOnClickPendingIntent(R.id.notif_btn_play, togglePi);
-        compactRv.setOnClickPendingIntent(R.id.notif_btn_next, nextPi);
-        if (cachedRoundedArt != null) {
-            compactRv.setImageViewBitmap(R.id.notif_cover, cachedRoundedArt);
-        }
-
-        RemoteViews expandedRv = new RemoteViews(getPackageName(), R.layout.notification_player_expanded);
-        expandedRv.setTextViewText(R.id.notif_big_title, currentTitle);
-        expandedRv.setTextViewText(R.id.notif_big_artist, currentArtist.isEmpty() ? "JoeFree 无损音乐" : currentArtist);
-        expandedRv.setTextViewText(R.id.notif_big_time, timeLabel);
-        expandedRv.setProgressBar(R.id.notif_progress, 1000, progress, false);
-        expandedRv.setImageViewResource(R.id.notif_big_play, playIcon);
-        expandedRv.setImageViewResource(R.id.notif_big_like, heartIcon);
-        if (currentTrackLiked) {
-            expandedRv.setInt(R.id.notif_big_like, "setColorFilter", 0xFFFA233B);
-        } else {
-            expandedRv.setInt(R.id.notif_big_like, "setColorFilter", 0xFF5B6170);
-        }
-        expandedRv.setOnClickPendingIntent(R.id.notif_big_like, likePi);
-        expandedRv.setOnClickPendingIntent(R.id.notif_big_prev, prevPi);
-        expandedRv.setOnClickPendingIntent(R.id.notif_big_play, togglePi);
-        expandedRv.setOnClickPendingIntent(R.id.notif_big_next, nextPi);
-        if (cachedRoundedArt != null) {
-            expandedRv.setImageViewBitmap(R.id.notif_big_cover, cachedRoundedArt);
-        }
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_joefree)
-                .setContentTitle(currentTitle)
-                .setContentText(currentArtist.isEmpty() ? "JoeFree 无损音乐" : currentArtist)
-                .setContentIntent(session.getSessionActivity())
-                .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
-                .setCustomContentView(compactRv)
-                .setCustomBigContentView(expandedRv)
-                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setOnlyAlertOnce(true)
-                .setShowWhen(false)
-                .setOngoing(isPlaying)
-                .setPriority(NotificationCompat.PRIORITY_LOW);
-
-        // 单一数据源注入：直接把 vivo OriginOS 6 SuperX 原子岛数据挂在这一张媒体通知上，杜绝双卡片与白字浅底！
+        // 优先构造 vivo OriginOS 6 SuperX extras（独立深/浅两套干净卡片 + 原生 App 图标，零 setColorFilter）
+        Bundle superX = null;
         if (originOsNativeIsland != null) {
-            Bundle superX = originOsNativeIsland.buildSuperXExtras(
+            superX = originOsNativeIsland.buildSuperXExtras(
                     currentTrackId,
                     currentTitle,
                     currentArtist,
@@ -730,12 +701,74 @@ public class CodaPlaybackService extends MediaSessionService {
                     durMs,
                     currentTrackLiked,
                     cachedRoundedArt,
-                    session.getSessionActivity(),
-                    expandedRv
+                    session.getSessionActivity()
             );
-            if (superX != null) {
-                builder.addExtras(superX);
+        }
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_joefree)
+                .setContentTitle(currentTitle)
+                .setContentText(currentArtist.isEmpty() ? "JoeFree 无损音乐" : currentArtist)
+                .setContentIntent(session.getSessionActivity())
+                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setOngoing(isPlaying)
+                .setPriority(NotificationCompat.PRIORITY_LOW);
+        if (cachedRoundedArt != null && !cachedRoundedArt.isRecycled()) {
+            builder.setLargeIcon(cachedRoundedArt);
+        }
+
+        if (superX != null) {
+            // SuperX 托管锁屏 / 通知中心 / 原子岛渲染：不再叠加 DecoratedCustomViewStyle，防止空白胶囊冲突
+            builder.addExtras(superX);
+        } else {
+            int progress = (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / Math.max(1000L, durMs)));
+            String timeLabel = formatMs(posMs) + " / " + formatMs(durMs);
+
+            PendingIntent prevPi = buildServiceActionIntent(ACTION_NOTIF_PREV, 201);
+            PendingIntent togglePi = buildServiceActionIntent(ACTION_NOTIF_TOGGLE, 202);
+            PendingIntent nextPi = buildServiceActionIntent(ACTION_NOTIF_NEXT, 203);
+            PendingIntent likePi = buildServiceActionIntent(ACTION_NOTIF_LIKE, 204);
+            int playIcon = isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play;
+            int heartIcon = currentTrackLiked ? R.drawable.ic_media_heart_filled : R.drawable.ic_media_heart;
+            int heartColor = currentTrackLiked ? 0xFFFA233B : (isSystemNightMode() ? 0xFFE6EAF2 : 0xFF5B6170);
+
+            RemoteViews compactRv = new RemoteViews(getPackageName(), R.layout.notification_player_compact);
+            compactRv.setTextViewText(R.id.notif_title, currentTitle);
+            compactRv.setTextViewText(R.id.notif_artist, currentArtist.isEmpty() ? "JoeFree 无损音乐" : currentArtist);
+            compactRv.setImageViewResource(R.id.notif_btn_play, playIcon);
+            compactRv.setOnClickPendingIntent(R.id.notif_btn_prev, prevPi);
+            compactRv.setOnClickPendingIntent(R.id.notif_btn_play, togglePi);
+            compactRv.setOnClickPendingIntent(R.id.notif_btn_next, nextPi);
+            if (cachedRoundedArt != null) {
+                compactRv.setImageViewBitmap(R.id.notif_cover, cachedRoundedArt);
             }
+
+            RemoteViews expandedRv = new RemoteViews(getPackageName(), R.layout.notification_player_expanded);
+            expandedRv.setTextViewText(R.id.notif_big_title, currentTitle);
+            expandedRv.setTextViewText(R.id.notif_big_artist, currentArtist.isEmpty() ? "JoeFree 无损音乐" : currentArtist);
+            expandedRv.setTextViewText(R.id.notif_big_time, timeLabel);
+            expandedRv.setProgressBar(R.id.notif_progress, 1000, progress, false);
+            expandedRv.setImageViewResource(R.id.notif_big_play, playIcon);
+            Bitmap heartBmp = renderTintedBitmap(heartIcon, heartColor);
+            if (heartBmp != null) {
+                expandedRv.setImageViewBitmap(R.id.notif_big_like, heartBmp);
+            } else {
+                expandedRv.setImageViewResource(R.id.notif_big_like, heartIcon);
+            }
+            expandedRv.setOnClickPendingIntent(R.id.notif_big_like, likePi);
+            expandedRv.setOnClickPendingIntent(R.id.notif_big_prev, prevPi);
+            expandedRv.setOnClickPendingIntent(R.id.notif_big_play, togglePi);
+            expandedRv.setOnClickPendingIntent(R.id.notif_big_next, nextPi);
+            if (cachedRoundedArt != null) {
+                expandedRv.setImageViewBitmap(R.id.notif_big_cover, cachedRoundedArt);
+            }
+
+            builder.setStyle(new NotificationCompat.DecoratedCustomViewStyle())
+                    .setCustomContentView(compactRv)
+                    .setCustomBigContentView(expandedRv);
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -997,8 +1030,7 @@ public class CodaPlaybackService extends MediaSessionService {
                             getEffectiveDurationMs(),
                             currentTrackLiked,
                             cachedRoundedArt,
-                            session.getSessionActivity(),
-                            null
+                            session.getSessionActivity()
                     );
                     if (superX != null && sysNotif.notification.extras != null) {
                         sysNotif.notification.extras.putAll(superX);
@@ -1030,6 +1062,7 @@ public class CodaPlaybackService extends MediaSessionService {
         attachMainPlayerListener(exoPlayer);
         rebuildSessionForActivePlayer();
         originOsNativeIsland = new OriginOsNativeIsland(this);
+        originOsNativeIsland.cancelLegacyNotification();
     }
 
     @Override
@@ -1098,9 +1131,6 @@ public class CodaPlaybackService extends MediaSessionService {
                     lastNotifProgressMs = 0L;
                     ensureTickRunning();
                     syncOriginOsNativeIsland();
-                    if (mediaSession != null) {
-                        try { onUpdateNotification(mediaSession, true); } catch (Exception ignored) {}
-                    }
                 }
             } else if (ACTION_UPDATE_LYRIC.equals(action)) {
                 String lrc = intent.getStringExtra("lyric");
@@ -1193,9 +1223,6 @@ public class CodaPlaybackService extends MediaSessionService {
                     releaseWakeLockSafely();
                 }
                 syncOriginOsNativeIsland();
-                if (mediaSession != null) {
-                    try { onUpdateNotification(mediaSession, playing); } catch (Exception ignored) {}
-                }
                 pushTickToFrontend(false, "");
             } else if (ACTION_NOTIF_TOGGLE.equals(action)) {
                 boolean nextPlaying = !isPlayerEffectivelyPlaying(exoPlayer);
@@ -1221,9 +1248,6 @@ public class CodaPlaybackService extends MediaSessionService {
                     releaseWakeLockSafely();
                 }
                 syncOriginOsNativeIsland();
-                if (mediaSession != null) {
-                    try { onUpdateNotification(mediaSession, nextPlaying); } catch (Exception ignored) {}
-                }
                 pushTickToFrontend(false, "");
             } else if (ACTION_NOTIF_PREV.equals(action)) {
                 CodaMediaPlugin.dispatchMediaAction("prev", -1);
@@ -1237,10 +1261,8 @@ public class CodaPlaybackService extends MediaSessionService {
                 currentTrackLiked = intent.getBooleanExtra("liked", false);
                 syncOriginOsNativeIsland();
             } else if (ACTION_REFRESH_NOTIF.equals(action)) {
+                if (originOsNativeIsland != null) originOsNativeIsland.markNeedsRecreate();
                 syncOriginOsNativeIsland();
-                if (mediaSession != null) {
-                    try { onUpdateNotification(mediaSession, isPlayerEffectivelyPlaying(exoPlayer)); } catch (Exception ignored) {}
-                }
             } else if (ACTION_SEEK_TO.equals(action)) {
                 long posMs = intent.getLongExtra("positionMs", 0L);
                 exoPlayer.seekTo(Math.max(0L, posMs));

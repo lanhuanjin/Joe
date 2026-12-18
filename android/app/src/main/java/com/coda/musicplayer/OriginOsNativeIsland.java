@@ -10,9 +10,13 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
+import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
 import android.os.Build;
@@ -63,7 +67,10 @@ public class OriginOsNativeIsland {
     private int node = 0;
     private String lastTrackId = "";
     private boolean lastPlaying = false;
+    private boolean lastSystemDark = false;
     private boolean hasPosted = false;
+    private boolean forceRecreate = false;
+    private Icon cachedAppLogoIcon = null;
 
     public OriginOsNativeIsland(Context ctx) {
         this.appContext = ctx.getApplicationContext();
@@ -320,14 +327,33 @@ public class OriginOsNativeIsland {
         withdraw();
     }
 
-    public void withdraw() {
+    public void cancelLegacyNotification() {
         if (notifManager == null) return;
         try {
             notifManager.cancel(NOTIFICATION_ID);
             notifManager.cancel(SYSTEM_TAG, NOTIFICATION_ID);
         } catch (Throwable ignored) {
         }
+    }
+
+    public void markNeedsRecreate() {
+        forceRecreate = true;
+    }
+
+    public void withdraw() {
+        cancelLegacyNotification();
         hasPosted = false;
+        lastTrackId = "";
+        forceRecreate = true;
+    }
+
+    private boolean isSystemNightMode() {
+        try {
+            int mode = appContext.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+            return mode == Configuration.UI_MODE_NIGHT_YES;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     @Nullable
@@ -341,25 +367,28 @@ public class OriginOsNativeIsland {
             long durMs,
             boolean isLiked,
             @Nullable Bitmap coverBitmap,
-            PendingIntent openAppIntent,
-            @Nullable RemoteViews adaptiveNotifCard
+            PendingIntent openAppIntent
     ) {
         if (!isSupportedOriginOsDevice() || !isEnabled(appContext) || trackId == null || trackId.isEmpty()) {
             return null;
         }
-        boolean shouldBumpNode = !hasPosted || !trackId.equals(lastTrackId) || (!lastPlaying && isPlaying);
+        boolean systemDark = isSystemNightMode();
+        boolean nightChanged = hasPosted && (lastSystemDark != systemDark);
+        boolean shouldBumpNode = !hasPosted || forceRecreate || nightChanged || !trackId.equals(lastTrackId) || (!lastPlaying && isPlaying);
         int nextNode = shouldBumpNode ? Math.max(1, node + 1) : Math.max(1, node);
-        int operation = hasPosted ? 1 : 0; // 0 创建 / 1 原地静默更新进度（防每秒重弹闪烁）
+        int operation = shouldBumpNode ? 0 : 1; // 0 创建 / 1 原地静默更新进度与歌词（防每秒重弹闪烁）
         node = nextNode;
         lastTrackId = trackId;
         lastPlaying = isPlaying;
+        lastSystemDark = systemDark;
         hasPosted = true;
+        forceRecreate = false;
 
         String safeTitle = (title != null && !title.isEmpty()) ? title : "JoeFree";
         String safeArtist = artist != null ? artist : "";
         Icon coverIcon = (coverBitmap != null && !coverBitmap.isRecycled())
                 ? Icon.createWithBitmap(coverBitmap)
-                : Icon.createWithResource(appContext, R.drawable.ic_stat_joefree);
+                : getNativeAppLogoIcon();
 
         Bundle leftInfo = new Bundle();
         leftInfo.putParcelable("island.superx.leftInfo.icon", coverIcon);
@@ -384,8 +413,11 @@ public class OriginOsNativeIsland {
         } catch (Exception ignored) {
         }
 
-        // 黑色原子岛展开专用卡片：对齐网易云（封面 + 实时歌词/标题 + 进度条与时间 + 品牌标 + 上/播/下 + 红心）
-        RemoteViews darkIslandCard = buildCard(safeTitle, safeArtist, liveLyric, isPlaying, posMs, durMs, isLiked, coverIcon, openAppIntent);
+        // 两张完全独立的 RemoteViews（严禁共享或使用 setColorFilter / @color / tint）：
+        // 1) 黑色原子岛展开专用卡片
+        RemoteViews darkIslandCard = buildCard(safeTitle, safeArtist, liveLyric, isPlaying, posMs, durMs, isLiked, coverIcon, openAppIntent, true);
+        // 2) 通知中心与锁屏专用卡片：跟随系统深浅色切换深字浅底 / 白字深底
+        RemoteViews notifCard = buildCard(safeTitle, safeArtist, liveLyric, isPlaying, posMs, durMs, isLiked, coverIcon, openAppIntent, systemDark);
 
         Bundle islandBundle = new Bundle();
         islandBundle.putInt("island.superx.leftTemplate", 1);
@@ -419,17 +451,16 @@ public class OriginOsNativeIsland {
         extras.putInt("notification.superx.displays", 511);
         extras.putBoolean("notification.superx.sound", false);
         extras.putBoolean("notification.superx.dismissWhenKill", true);
-        extras.putBoolean("notification.superx.showNotify", true);
+        // 与 V1.0.17 实测可渲染协议一致：showNotify=false + 显式深浅色双布局 + disableInvertColor=true，
+        // 避免 V1.0.18 因 showNotify=true 与 DecoratedCustomViewStyle/setColorFilter 冲突渲染为空白胶囊
+        extras.putBoolean("notification.superx.showNotify", false);
         extras.putInt("notification.superx.template", 7);
-        // 关键对比度修复：通知中心与锁屏必须使用日夜自适应色板，不再强制禁用反色白字渲染在浅色毛玻璃上！
-        extras.putBoolean("notification.superx.disableInvertColor", false);
+        extras.putBoolean("notification.superx.disableInvertColor", true);
         extras.putString("notification.superx.scene", scene);
         extras.putInt("notification.superx.changedRecord", 0);
         extras.putParcelable("notification.superx.clickResp", openAppIntent);
         extras.putBundle("notification.superx.baseInfos", baseInfos);
-        if (adaptiveNotifCard != null) {
-            extras.putParcelable("notification.superx.customTemplate", adaptiveNotifCard);
-        }
+        extras.putParcelable("notification.superx.customTemplate", notifCard);
         extras.putBundle("notification.superx.shortInfos", shortInfos);
         extras.putBundle("notification.superx.island", islandBundle);
         extras.putString("notification.superx.eventInfo", eventJson);
@@ -444,6 +475,42 @@ public class OriginOsNativeIsland {
         return String.format(java.util.Locale.ROOT, "%02d:%02d", m, s);
     }
 
+    private Icon getNativeAppLogoIcon() {
+        if (cachedAppLogoIcon != null) return cachedAppLogoIcon;
+        try {
+            Drawable d = null;
+            try {
+                d = appContext.getPackageManager().getApplicationIcon(appContext.getApplicationInfo());
+            } catch (Throwable ignored) {
+            }
+            if (d == null) {
+                d = ContextCompat.getDrawable(appContext, R.mipmap.ic_launcher_round);
+            }
+            if (d != null) {
+                Drawable.ConstantState cs = d.getConstantState();
+                Drawable safe = (cs != null ? cs.newDrawable(appContext.getResources()) : d).mutate();
+                int px = 96;
+                Bitmap raw = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+                Canvas rawCanvas = new Canvas(raw);
+                rawCanvas.drawColor(Color.WHITE);
+                safe.setBounds(0, 0, px, px);
+                safe.draw(rawCanvas);
+
+                Bitmap out = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(out);
+                Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+                paint.setShader(new BitmapShader(raw, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
+                float r = px * 0.5f;
+                c.drawCircle(r, r, r, paint);
+                raw.recycle();
+                cachedAppLogoIcon = Icon.createWithBitmap(out);
+                return cachedAppLogoIcon;
+            }
+        } catch (Throwable ignored) {
+        }
+        return Icon.createWithResource(appContext, R.mipmap.ic_launcher_round);
+    }
+
     private RemoteViews buildCard(
             String title,
             String artist,
@@ -453,13 +520,18 @@ public class OriginOsNativeIsland {
             long durMs,
             boolean isLiked,
             Icon coverIcon,
-            PendingIntent openAppIntent
+            PendingIntent openAppIntent,
+            boolean useDarkSurface
     ) {
-        RemoteViews rv = new RemoteViews(appContext.getPackageName(), R.layout.originos_media_island_card);
+        int layoutId = useDarkSurface
+                ? R.layout.originos_media_island_card
+                : R.layout.originos_media_notif_light_card;
+        RemoteViews rv = new RemoteViews(appContext.getPackageName(), layoutId);
         boolean hasLyric = liveLyric != null && !liveLyric.trim().isEmpty();
         rv.setTextViewText(R.id.island_title, hasLyric ? liveLyric.trim() : title);
         rv.setTextViewText(R.id.island_artist, hasLyric ? (title + (artist.isEmpty() ? "" : (" - " + artist))) : (artist.isEmpty() ? "JoeFree 无损音乐" : artist));
         rv.setImageViewIcon(R.id.island_cover, coverIcon);
+        rv.setImageViewIcon(R.id.island_brand_logo, getNativeAppLogoIcon());
         rv.setOnClickPendingIntent(R.id.island_header, openAppIntent);
         rv.setOnClickPendingIntent(R.id.island_brand_logo, openAppIntent);
 
@@ -470,13 +542,14 @@ public class OriginOsNativeIsland {
         rv.setTextViewText(R.id.island_time_total, formatIslandMs(safeDur));
         rv.setProgressBar(R.id.island_progress, 1000, progress, false);
 
-        int tint = 0xFFFFFFFF;
-        rv.setImageViewIcon(R.id.island_previous, renderIcon(R.drawable.ic_media_prev, tint));
-        rv.setImageViewIcon(R.id.island_play_pause, renderIcon(isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play, tint));
-        rv.setImageViewIcon(R.id.island_next, renderIcon(R.drawable.ic_media_next, tint));
+        int iconTint = useDarkSurface ? 0xFFFFFFFF : 0xFF181D26;
+        int unlikedTint = useDarkSurface ? 0xFFE6EAF2 : 0xFF555D6E;
+        rv.setImageViewIcon(R.id.island_previous, renderIcon(R.drawable.ic_media_prev, iconTint));
+        rv.setImageViewIcon(R.id.island_play_pause, renderIcon(isPlaying ? R.drawable.ic_media_pause : R.drawable.ic_media_play, iconTint));
+        rv.setImageViewIcon(R.id.island_next, renderIcon(R.drawable.ic_media_next, iconTint));
         rv.setImageViewIcon(R.id.island_like, renderIcon(
                 isLiked ? R.drawable.ic_media_heart_filled : R.drawable.ic_media_heart,
-                isLiked ? 0xFFFA233B : 0xFFE6EAF2
+                isLiked ? 0xFFFA233B : unlikedTint
         ));
 
         rv.setOnClickPendingIntent(R.id.island_previous, serviceAction(CodaPlaybackService.ACTION_NOTIF_PREV, 301));
