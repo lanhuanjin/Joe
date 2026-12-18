@@ -30,6 +30,8 @@ public class MainActivity extends BridgeActivity {
     private static volatile int cachedBottomDp = 0;
     private static volatile int cachedLeftDp = 0;
     private static volatile int cachedRightDp = 0;
+    private static volatile int cachedImeDp = 0;
+    private static volatile boolean cachedImeVisible = false;
     private static volatile boolean lastLightSystemBars = false;
     private static volatile String lastFpsMode = "max";
     private static volatile int cachedMaxRefreshHz = 60;
@@ -40,6 +42,8 @@ public class MainActivity extends BridgeActivity {
     public static int getCachedBottomDp() { return cachedBottomDp; }
     public static int getCachedLeftDp() { return cachedLeftDp; }
     public static int getCachedRightDp() { return cachedRightDp; }
+    public static int getCachedImeDp() { return cachedImeDp; }
+    public static boolean isCachedImeVisible() { return cachedImeVisible; }
     public static int getCachedMaxRefreshHz() { return cachedMaxRefreshHz; }
 
     /**
@@ -135,6 +139,8 @@ public class MainActivity extends BridgeActivity {
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             window.setAttributes(lp);
+            // Android 11–16 由 WindowInsetsCompat.Type.ime() 精确驱动 CSS --ime-bottom，禁止系统把 WebView 整体顶出状态栏或收键盘残留黑底！
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -200,7 +206,13 @@ public class MainActivity extends BridgeActivity {
 
             View contentRoot = findViewById(android.R.id.content);
             View target = contentRoot != null ? contentRoot : window.getDecorView();
+            if (contentRoot != null) {
+                contentRoot.setPadding(0, 0, 0, 0);
+            }
             ViewCompat.setOnApplyWindowInsetsListener(target, (v, insets) -> {
+                if (contentRoot != null && (contentRoot.getPaddingBottom() != 0 || contentRoot.getPaddingTop() != 0)) {
+                    contentRoot.setPadding(0, 0, 0, 0);
+                }
                 updateCachedInsets(insets);
                 applySafeInsetsToWebView(webView);
                 return ViewCompat.onApplyWindowInsets(v, insets);
@@ -312,6 +324,8 @@ public class MainActivity extends BridgeActivity {
         Insets navBars = insets.getInsets(
                 WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.displayCutout()
         );
+        Insets imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime());
+        boolean imeVisibleNow = insets.isVisible(WindowInsetsCompat.Type.ime());
         int topDp = Math.round(topAndCutout.top / density);
         if (topDp <= 0) {
             topDp = readSystemStatusBarHeightDp();
@@ -319,11 +333,14 @@ public class MainActivity extends BridgeActivity {
         int bottomDp = Math.round(navBars.bottom / density);
         int leftDp = Math.round(Math.max(topAndCutout.left, navBars.left) / density);
         int rightDp = Math.round(Math.max(topAndCutout.right, navBars.right) / density);
+        int imeDp = Math.max(0, Math.round(imeInsets.bottom / density));
 
         if (topDp > 0) cachedTopDp = topDp;
         cachedBottomDp = Math.max(0, bottomDp);
         cachedLeftDp = Math.max(0, leftDp);
         cachedRightDp = Math.max(0, rightDp);
+        cachedImeVisible = imeVisibleNow && imeDp > 40;
+        cachedImeDp = cachedImeVisible ? imeDp : 0;
     }
 
     private void applySafeInsetsToWebView(WebView webView) {
@@ -332,6 +349,8 @@ public class MainActivity extends BridgeActivity {
         int bottom = cachedBottomDp;
         int left = cachedLeftDp;
         int right = cachedRightDp;
+        int ime = cachedImeVisible ? cachedImeDp : 0;
+        boolean imeOpen = cachedImeVisible && ime > 40;
         final String script = "(function(){try{"
                 + "var r=document.documentElement;"
                 + "r.classList.add('is-native-android');"
@@ -339,6 +358,10 @@ public class MainActivity extends BridgeActivity {
                 + "r.style.setProperty('--safe-bottom','" + bottom + "px');"
                 + "r.style.setProperty('--safe-left','" + left + "px');"
                 + "r.style.setProperty('--safe-right','" + right + "px');"
+                + "r.style.setProperty('--ime-bottom','" + ime + "px');"
+                + "r.classList.toggle('ime-open'," + (imeOpen ? "true" : "false") + ");"
+                + "if(window.scrollY!==0||window.scrollX!==0){window.scrollTo(0,0);}"
+                + "if(typeof window.__onNativeImeChange==='function'){window.__onNativeImeChange(" + (imeOpen ? "true" : "false") + "," + ime + ");}"
                 + "}catch(e){}})();";
         webView.post(() -> {
             try {

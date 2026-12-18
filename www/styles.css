@@ -18,6 +18,7 @@
   --safe-bottom: 0px;
   --safe-left: 0px;
   --safe-right: 0px;
+  --ime-bottom: 0px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -524,7 +525,7 @@ html, body {
 }
 
 @media (min-width: 481px) {
-  .android-frame {
+  html:not(.is-native-android) .android-frame {
     width: 404px;
     height: min(856px, 95vh);
     height: min(856px, 95dvh);
@@ -533,6 +534,47 @@ html, body {
     box-shadow:
       0 30px 90px rgba(0, 0, 0, 0.85),
       0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+}
+
+/* 原生 Android 全机型物理锁满视口：彻底根除图一收起软键盘后 100dvh 卡缩导致底部黑块与悬浮底栏漂移 bug！ */
+html.is-native-android .outer-stage,
+html.is-native-android .android-frame {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  border: none;
+  box-shadow: none;
+}
+
+/* Android 11–16 软键盘弹出精确联动：搜索框悬浮在键盘正上方，顶部「搜索」与「最近搜索」历史条始终清晰留在屏幕内直接可点！ */
+html.ime-open .floating-nav-wrap.search-morphed {
+  bottom: calc(max(var(--ime-bottom, 0px), var(--safe-bottom)) + 10px);
+}
+html.ime-open .floating-mini-wrap {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 18px, 0) scale(0.96);
+}
+html.ime-open .main-scroll-area {
+  padding-bottom: calc(max(var(--ime-bottom, 0px), var(--safe-bottom)) + 92px);
+}
+html.ime-open .bottom-sheet-drawer.open {
+  padding-bottom: calc(20px + max(var(--ime-bottom, 0px), var(--safe-bottom)));
+}
+
+/* 桌面端鼠标左键按住横向拖拽 + 滚轮横划支持（修复图五电脑端横向音源胶囊栏划不动） */
+@media (hover: hover) and (pointer: fine) {
+  .overflow-x-auto {
+    cursor: grab;
+  }
+  .overflow-x-auto.mouse-dragging {
+    cursor: grabbing;
   }
 }
 
@@ -698,9 +740,10 @@ html, body {
   bottom: calc(10px + var(--safe-bottom));
   height: 58px;
   z-index: 26;
-  will-change: transform, opacity;
+  will-change: transform, opacity, bottom;
   transition:
     transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 0.22s cubic-bezier(0.22, 1, 0.36, 1),
     opacity 0.24s ease;
 }
 /* 往下翻找歌曲时：底栏丝滑下沉隐退，上方黑胶胶囊顺势贴底，立刻释放 ~78px 视野！ */

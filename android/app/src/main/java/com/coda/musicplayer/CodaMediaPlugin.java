@@ -73,6 +73,7 @@ import java.util.concurrent.Executors;
 public class CodaMediaPlugin extends Plugin {
     private static final int REQ_POST_NOTIFICATIONS = 1001;
     private static final ExecutorService HTTP_EXECUTOR = Executors.newFixedThreadPool(4);
+    private static final ExecutorService VAULT_IO_EXECUTOR = Executors.newSingleThreadExecutor();
 
     private static CodaMediaPlugin activeInstance;
     private static boolean serviceStarted = false;
@@ -408,11 +409,15 @@ public class CodaMediaPlugin extends Plugin {
             ret.put("bottom", Math.max(0, MainActivity.getCachedBottomDp()));
             ret.put("left", Math.max(0, MainActivity.getCachedLeftDp()));
             ret.put("right", Math.max(0, MainActivity.getCachedRightDp()));
+            ret.put("imeBottom", Math.max(0, MainActivity.getCachedImeDp()));
+            ret.put("imeOpen", MainActivity.isCachedImeVisible());
         } catch (Exception ignored) {
             ret.put("top", 0);
             ret.put("bottom", 0);
             ret.put("left", 0);
             ret.put("right", 0);
+            ret.put("imeBottom", 0);
+            ret.put("imeOpen", false);
         }
         call.resolve(ret);
     }
@@ -793,37 +798,90 @@ public class CodaMediaPlugin extends Plugin {
         });
     }
 
-    @PluginMethod
-    public void saveUserDataBackup(PluginCall call) {
-        String key = call.getString("key", "vault_v1");
-        String payload = call.getString("payload", "");
-        try {
-            Context ctx = getContext();
-            ctx.getSharedPreferences("joefree_persistent_vault", Context.MODE_PRIVATE)
-                    .edit()
-                    .putString(key, payload)
-                    .apply();
-            call.resolve();
-        } catch (Exception e) {
-            call.reject("Backup save failed: " + e.getMessage());
+    private static String readUtf8FileQuietly(File file) {
+        if (file == null || !file.exists() || !file.isFile() || file.length() <= 2L) return "";
+        try (java.io.FileInputStream fis = new java.io.FileInputStream(file);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = fis.read(buf)) > 0) {
+                bos.write(buf, 0, n);
+            }
+            return bos.toString("UTF-8");
+        } catch (Exception ignored) {
+            return "";
         }
     }
 
     @PluginMethod
+    public void saveUserDataBackup(PluginCall call) {
+        final String key = call.getString("key", "vault_v1");
+        final String payload = call.getString("payload", "");
+        if (payload == null || payload.length() < 2) {
+            call.resolve();
+            return;
+        }
+        final Context ctx = getContext().getApplicationContext();
+        final String safeKey = key.replaceAll("[^a-zA-Z0-9_-]", "_");
+        VAULT_IO_EXECUTOR.execute(() -> {
+            try {
+                // 双保险原子落盘：1) 内部独立文件 .tmp -> .json（同时保留上一份健康快照 .bak，防覆盖升级/断电截断）
+                File dir = new File(ctx.getFilesDir(), "joefree_vault");
+                if (!dir.exists()) dir.mkdirs();
+                File target = new File(dir, safeKey + ".json");
+                File backup = new File(dir, safeKey + ".bak");
+                File tmp = new File(dir, safeKey + ".tmp");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(payload.getBytes(StandardCharsets.UTF_8));
+                    fos.flush();
+                    try { fos.getFD().sync(); } catch (Throwable ignored) {}
+                }
+                if (target.exists() && target.length() > 2L) {
+                    if (backup.exists()) backup.delete();
+                    target.renameTo(backup);
+                }
+                tmp.renameTo(target);
+                // 2) 同步提交 SharedPreferences（commit 强落盘，不丢最后一次更新）
+                ctx.getSharedPreferences("joefree_persistent_vault", Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(key, payload)
+                        .commit();
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Backup save failed: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void loadUserDataBackup(PluginCall call) {
-        String key = call.getString("key", "vault_v1");
-        try {
-            Context ctx = getContext();
-            String payload = ctx.getSharedPreferences("joefree_persistent_vault", Context.MODE_PRIVATE)
-                    .getString(key, "");
+        final String key = call.getString("key", "vault_v1");
+        final Context ctx = getContext().getApplicationContext();
+        final String safeKey = key.replaceAll("[^a-zA-Z0-9_-]", "_");
+        VAULT_IO_EXECUTOR.execute(() -> {
+            String payload = "";
+            try {
+                File dir = new File(ctx.getFilesDir(), "joefree_vault");
+                File primary = new File(dir, safeKey + ".json");
+                File backup = new File(dir, safeKey + ".bak");
+                payload = readUtf8FileQuietly(primary);
+                if (payload.isEmpty() || !payload.trim().startsWith("{")) {
+                    payload = readUtf8FileQuietly(backup);
+                }
+                if (payload.isEmpty() || !payload.trim().startsWith("{")) {
+                    String sp = ctx.getSharedPreferences("joefree_persistent_vault", Context.MODE_PRIVATE)
+                            .getString(key, "");
+                    if (sp != null && sp.trim().startsWith("{")) {
+                        payload = sp;
+                    }
+                }
+            } catch (Exception ignored) {
+                payload = "";
+            }
             JSObject ret = new JSObject();
             ret.put("payload", payload != null ? payload : "");
             call.resolve(ret);
-        } catch (Exception e) {
-            JSObject ret = new JSObject();
-            ret.put("payload", "");
-            call.resolve(ret);
-        }
+        });
     }
 
     @PluginMethod

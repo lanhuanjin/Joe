@@ -607,11 +607,14 @@ public class CodaPlaybackService extends MediaSessionService {
                 stallRehydrateSent = false;
             } else if (exoPlayer.getPlayWhenReady()
                     && exoPlayer.getPlaybackState() == Player.STATE_BUFFERING
-                    && (nowWallCheck - lastAdvanceWallMs) >= 5500L) {
+                    && (nowWallCheck - lastAdvanceWallMs) >= 6500L) {
                 playbackStalled = true;
                 if (!stallRehydrateSent) {
                     stallRehydrateSent = true;
                     CodaMediaPlugin.dispatchMediaAction("rehydrate", Math.max(lastKnownPosMs, curPosCheck));
+                    pushTickToFrontend(false, "Stream buffering stall", true, true);
+                    mainHandler.postDelayed(this, 450L);
+                    return;
                 }
             }
             pushTickToFrontend(false, "", false, playbackStalled);
@@ -970,22 +973,34 @@ public class CodaPlaybackService extends MediaSessionService {
      * 预加载下一首时既不带 Referer（B 站音频 403），又会串改正在播放那首的请求头。
      */
     private MediaSource buildHeaderedMediaSource(MediaItem item, @Nullable String referer, @Nullable String userAgent) {
+        String targetUrl = (item != null && item.localConfiguration != null && item.localConfiguration.uri != null)
+                ? item.localConfiguration.uri.toString().toLowerCase()
+                : "";
+        boolean isBiliCdn = targetUrl.contains("bilivideo.") || targetUrl.contains("hdslb.com") || targetUrl.contains("biliapi.") || targetUrl.contains("akamaized.net");
         DefaultHttpDataSource.Factory f = new DefaultHttpDataSource.Factory()
                 .setUserAgent(userAgent != null && !userAgent.isEmpty()
                         ? userAgent
-                        : "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
-                .setConnectTimeoutMs(12000)
-                .setReadTimeoutMs(15000)
+                        : (isBiliCdn
+                                ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+                                : "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36"))
+                .setConnectTimeoutMs(10000)
+                .setReadTimeoutMs(12000)
                 .setAllowCrossProtocolRedirects(true);
         Map<String, String> props = new HashMap<>();
-        if (referer != null && !referer.isEmpty()) {
-            props.put("Referer", referer);
-            try {
-                Uri r = Uri.parse(referer);
-                if (r.getScheme() != null && r.getHost() != null) {
-                    props.put("Origin", r.getScheme() + "://" + r.getHost());
+        String effReferer = (referer != null && !referer.isEmpty())
+                ? referer
+                : (isBiliCdn ? "https://www.bilibili.com/" : "");
+        if (!effReferer.isEmpty()) {
+            props.put("Referer", effReferer);
+            // B 站 CDN 节点携带 Origin 偶发触发防盗链 403，仅对非 B 站源附加 Origin
+            if (!isBiliCdn) {
+                try {
+                    Uri r = Uri.parse(effReferer);
+                    if (r.getScheme() != null && r.getHost() != null) {
+                        props.put("Origin", r.getScheme() + "://" + r.getHost());
+                    }
+                } catch (Exception ignored) {
                 }
-            } catch (Exception ignored) {
             }
         }
         f.setDefaultRequestProperties(props);
