@@ -11002,6 +11002,9 @@ function openBackdrop() {
 
 function closeAllDrawers() {
   stopQrCountdown();
+  if (typeof collapseAllSettingsAccordions === 'function') {
+    collapseAllSettingsAccordions();
+  }
   document.getElementById('globalDrawerBackdrop').classList.remove('open');
   document.getElementById('queueDrawer').classList.remove('open');
   document.getElementById('pluginInstallDrawer').classList.remove('open');
@@ -11553,6 +11556,38 @@ function openSettingsDrawer(triggerBtn) {
   });
 });
 
+/* 设置折叠面板 5 秒无操作自动收起（租约续期机制：在面板内点击切换任意开关立即重置 5s 倒计时，绝不打断操作） */
+const SETTINGS_ACCORDION_IDLE_MS = 5000;
+const settingsAccordionTimers = {};
+
+function clearSettingsAccordionTimer(key) {
+  if (settingsAccordionTimers[key]) {
+    clearTimeout(settingsAccordionTimers[key]);
+    settingsAccordionTimers[key] = null;
+  }
+}
+
+function collapseSettingsAccordion(key) {
+  clearSettingsAccordionTimer(key);
+  const body = document.getElementById('accBody-' + key);
+  const arrow = document.getElementById('accArrow-' + key);
+  if (body) body.classList.remove('open');
+  if (arrow) arrow.style.transform = 'rotate(0deg)';
+}
+
+function collapseAllSettingsAccordions() {
+  ['theme', 'fps'].forEach((k) => collapseSettingsAccordion(k));
+}
+
+function refreshSettingsAccordionTimer(key) {
+  clearSettingsAccordionTimer(key);
+  const body = document.getElementById('accBody-' + key);
+  if (!body || !body.classList.contains('open')) return;
+  settingsAccordionTimers[key] = setTimeout(() => {
+    collapseSettingsAccordion(key);
+  }, SETTINGS_ACCORDION_IDLE_MS);
+}
+
 function toggleSettingsAccordion(key) {
   const body = document.getElementById('accBody-' + key);
   const arrow = document.getElementById('accArrow-' + key);
@@ -11561,7 +11596,22 @@ function toggleSettingsAccordion(key) {
   if (arrow) {
     arrow.style.transform = isOpen ? 'rotate(180deg)' : 'rotate(0deg)';
   }
+  if (isOpen) {
+    refreshSettingsAccordionTimer(key);
+  } else {
+    clearSettingsAccordionTimer(key);
+  }
 }
+
+(function initSettingsAccordionIdleRenew() {
+  ['theme', 'fps'].forEach((key) => {
+    const body = document.getElementById('accBody-' + key);
+    if (!body) return;
+    ['pointerdown', 'click', 'change', 'input'].forEach((evt) => {
+      body.addEventListener(evt, () => refreshSettingsAccordionTimer(key), { passive: true });
+    });
+  });
+})();
 
 function applyThemeMetaAndDom(targetTheme) {
   const appRoot = document.getElementById('appRoot');

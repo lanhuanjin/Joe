@@ -156,20 +156,21 @@ html, body {
    双材质系统：Apple Music 经典「实体」(纯粹哑光分层、0 模糊) vs iOS 26「液态玻璃」(折射高光通透)
    ========================================================================= */
 .android-frame[data-surface="solid"] {
-  --app-bg: #000000;
-  --card-bg: #1c1c1e;
-  --card-hover: #262629;
-  --card-border: rgba(255, 255, 255, 0.085);
-  --drawer-bg: #1c1c1e;
-  --side-drawer-bg: #1a1a1d;
-  --full-player-bg: #09090b;
-  --nav-bg: #1f1f22;
+  /* 深邃夜幕黑底 + 柔和专辑氛围光（告别死气沉沉的纯 #000000），与「玻璃」靠 0 模糊哑光实心分层清晰区分 */
+  --app-bg: #0b0c12;
+  --card-bg: #181a22;
+  --card-hover: #22242e;
+  --card-border: rgba(255, 255, 255, 0.09);
+  --drawer-bg: #181a22;
+  --side-drawer-bg: #161820;
+  --full-player-bg: #090a10;
+  --nav-bg: #1b1d25;
   --nav-border: rgba(255, 255, 255, 0.11);
-  --nav-highlight: rgba(255, 255, 255, 0.08);
-  --nav-pill: #323236;
-  --nav-pill-border: rgba(255, 255, 255, 0.1);
-  --input-bg: #1f1f22;
-  --input-border: rgba(255, 255, 255, 0.1);
+  --nav-highlight: rgba(255, 255, 255, 0.10);
+  --nav-pill: #2d303a;
+  --nav-pill-border: rgba(255, 255, 255, 0.12);
+  --input-bg: #1f212a;
+  --input-border: rgba(255, 255, 255, 0.10);
   --glass-blur: 0px;
 }
 .android-frame[data-theme="light"][data-surface="solid"] {
@@ -188,9 +189,15 @@ html, body {
   --input-bg: #e9e9ef;
   --input-border: rgba(0, 0, 0, 0.08);
 }
-/* 实体模式：彻底关闭所有毛玻璃模糊与透底，呈现干净利落的 Apple iOS 层级哑光质感 */
+/* 实体模式：关闭毛玻璃模糊保持哑光利落，同时保留柔和流动的封面色氛围光，还原图二栩栩如生的深色生命力 */
 .android-frame[data-surface="solid"] .ambient-glow {
-  opacity: 0.22;
+  opacity: 0.78;
+  background:
+    radial-gradient(95% 46% at 28% 4%, color-mix(in srgb, var(--cover-tint) 32%, transparent) 0%, transparent 72%),
+    radial-gradient(85% 44% at 88% 84%, color-mix(in srgb, var(--cover-secondary) 24%, rgba(30, 41, 59, 0.22)) 0%, transparent 74%);
+}
+.android-frame[data-theme="light"][data-surface="solid"] .ambient-glow {
+  opacity: 0.45;
 }
 .android-frame[data-surface="solid"] .bottom-sheet-drawer,
 .android-frame[data-surface="solid"] .right-half-drawer,
@@ -251,7 +258,9 @@ html, body {
 .android-frame[data-surface="solid"] .am-grouped-card,
 .android-frame[data-surface="solid"] .am-stat-tile,
 .android-frame[data-surface="solid"] .am-editorial-card {
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.065);
 }
 .android-frame[data-theme="light"][data-surface="solid"] .coda-card,
 .android-frame[data-theme="light"][data-surface="solid"] .am-grouped-card,
@@ -1177,25 +1186,36 @@ html, body {
 }
 .am-editorial-global {
   background:
-    radial-gradient(120% 110% at 100% 100%, rgba(250, 35, 59, 0.22) 0%, transparent 62%),
+    radial-gradient(95% 95% at 92% 96%, rgba(250, 35, 59, 0.20) 0%, transparent 66%),
     var(--card-bg);
 }
 .am-editorial-chinese {
   background:
-    radial-gradient(120% 110% at 100% 100%, rgba(99, 102, 241, 0.2) 0%, transparent 62%),
+    radial-gradient(95% 95% at 92% 96%, rgba(99, 102, 241, 0.20) 0%, transparent 66%),
     var(--card-bg);
+}
+.android-frame[data-surface="glass"] .am-editorial-global {
+  background:
+    radial-gradient(95% 95% at 92% 96%, rgba(250, 35, 59, 0.26) 0%, transparent 66%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.04) 100%);
+}
+.android-frame[data-surface="glass"] .am-editorial-chinese {
+  background:
+    radial-gradient(95% 95% at 92% 96%, rgba(99, 102, 241, 0.26) 0%, transparent 66%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.04) 100%);
 }
 .am-editorial-thumb {
   position: absolute;
-  right: -8px;
-  top: 10px;
-  width: 54px;
-  height: 54px;
-  border-radius: 12px;
+  right: 11px;
+  top: 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 11px;
   object-fit: cover;
-  opacity: 0.85;
-  transform: rotate(8deg);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  opacity: 0.94;
+  transform: rotate(6deg);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42);
   pointer-events: none;
 }
 

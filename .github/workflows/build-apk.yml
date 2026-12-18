@@ -79,11 +79,18 @@ jobs:
           cp android/app/build/outputs/apk/debug/app-debug.apk dist/JoeFree.apk
           VER_CODE=$(grep -oP 'versionCode\s+\K\d+' android/app/build.gradle | head -n 1)
           VER_NAME=$(grep -oP 'versionName\s+"\K[^"]+' android/app/build.gradle | head -n 1)
+          APK_SIZE=$(du -h dist/JoeFree.apk | awk '{print $1}')
+          PUB_TIME=$(date -u +"%Y-%m-%d %H:%M UTC")
           COMMIT_MSG=$(git log -1 --pretty=%s | sed 's/"/\\"/g')
+          echo "VER_CODE=${VER_CODE:-18}" >> "$GITHUB_ENV"
+          echo "VER_NAME=${VER_NAME:-1.0.18}" >> "$GITHUB_ENV"
+          echo "APK_SIZE=${APK_SIZE}" >> "$GITHUB_ENV"
+          echo "PUB_TIME=${PUB_TIME}" >> "$GITHUB_ENV"
+          echo "COMMIT_MSG=${COMMIT_MSG}" >> "$GITHUB_ENV"
           cat > dist/version.json <<EOF
           {
-            "versionCode": ${VER_CODE:-5},
-            "versionName": "${VER_NAME:-1.0.5}",
+            "versionCode": ${VER_CODE:-18},
+            "versionName": "${VER_NAME:-1.0.18}",
             "buildNumber": ${{ github.run_number }},
             "apkUrl": "https://github.com/lanhuanjin/Joe/releases/latest/download/JoeFree.apk",
             "notes": "${COMMIT_MSG}",
@@ -103,9 +110,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: JoeFree 是一款免费音乐软件
+          name: "JoeFree V${{ env.VER_NAME }} · 免费音乐软件"
           body: |
-            手机端免登录直接点击下方 **`JoeFree.apk`** 即可下载安装（支持在应用内「设置 → 关于软件」一键自动更新 · 构建 `#${{ github.run_number }}`）。
+            ### 当前最新版本：**V${{ env.VER_NAME }}**（`versionCode ${{ env.VER_CODE }}` · Build `#${{ github.run_number }}`）
+            - **安装包大小**：`${{ env.APK_SIZE }}`
+            - **更新时间**：`${{ env.PUB_TIME }}`
+            - **本次更新**：${{ env.COMMIT_MSG }}
+
+            手机端免登录直接点击下方 **`JoeFree.apk`** 即可覆盖安装（固定签名，不丢收藏/歌单/设置；也可在应用内「设置 → 关于软件」一键更新）。
           files: |
             dist/JoeFree.apk
             dist/version.json
