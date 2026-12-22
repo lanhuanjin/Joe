@@ -2802,7 +2802,7 @@ var nativeBridge = {
             }
             return _context8.a(2, {
               versionName: '1.0.13',
-              versionCode: 23,
+              versionCode: 24,
               isWebPreview: true
             });
           case 1:
@@ -2813,7 +2813,7 @@ var nativeBridge = {
             res = _context8.v;
             return _context8.a(2, {
               versionName: res && res.versionName || '1.0.13',
-              versionCode: Number(res && res.versionCode || 23),
+              versionCode: Number(res && res.versionCode || 24),
               isWebPreview: false
             });
           case 3:
@@ -2821,7 +2821,7 @@ var nativeBridge = {
             _t7 = _context8.v;
             return _context8.a(2, {
               versionName: '1.0.13',
-              versionCode: 23,
+              versionCode: 24,
               isWebPreview: false
             });
         }
@@ -8034,43 +8034,115 @@ function renderQueueDrawerList() {
    7. 核心音频播放、封面动态取色、LRCLIB 在线同步歌词、完整 MediaSession
    ========================================================================= */
 var audioEl = document.getElementById('coreAudioPlayer');
+function applyCoverPaletteVars(primary, secondary) {
+  var root = document.documentElement;
+  root.style.setProperty('--cover-tint', primary || '#c8321e');
+  root.style.setProperty('--cover-secondary', secondary || primary || '#64748b');
+}
+function buildFallbackAlbumPalette(fallbackTint, seedStr) {
+  if (fallbackTint && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(fallbackTint)) {
+    return {
+      primary: fallbackTint,
+      secondary: fallbackTint
+    };
+  }
+  var palettes = [{
+    primary: '#c2410c',
+    secondary: '#7c2d12'
+  }, {
+    primary: '#2563eb',
+    secondary: '#4338ca'
+  }, {
+    primary: '#0f766e',
+    secondary: '#155e75'
+  }, {
+    primary: '#9f1239',
+    secondary: '#6b21a8'
+  }, {
+    primary: '#6d28d9',
+    secondary: '#1d4ed8'
+  }, {
+    primary: '#b45309',
+    secondary: '#9a3412'
+  }, {
+    primary: '#334155',
+    secondary: '#475569'
+  }];
+  var h = 0;
+  var s = String(seedStr || 'joefree');
+  for (var i = 0; i < s.length; i++) h = h * 31 + s.charCodeAt(i) | 0;
+  return palettes[Math.abs(h) % palettes.length];
+}
 function extractCoverTint(imgUrl, fallbackTint) {
-  if (!imgUrl || imgUrl.startsWith('data:image/svg')) {
-    document.documentElement.style.setProperty('--cover-tint', fallbackTint || '#c8321e');
+  var curTrack = state.queue[state.currentIndex];
+  var seedKey = (curTrack ? curTrack.album || curTrack.title || '' : '') + '|' + (imgUrl || '');
+  var fb = buildFallbackAlbumPalette(fallbackTint, seedKey);
+  if (!imgUrl || imgUrl.startsWith('data:image/svg') || imgUrl.startsWith('data:image/gif')) {
+    applyCoverPaletteVars(fb.primary, fb.secondary);
     return;
   }
   var img = new Image();
   img.crossOrigin = 'Anonymous';
+  img.referrerPolicy = 'no-referrer';
   img.onload = function () {
     try {
       var c = document.createElement('canvas');
-      c.width = 16;
-      c.height = 16;
+      c.width = 24;
+      c.height = 24;
       var ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 16, 16);
-      var data = ctx.getImageData(0, 0, 16, 16).data;
-      var r = 0,
-        g = 0,
-        b = 0,
-        count = 0;
-      for (var i = 0; i < data.length; i += 16) {
-        r += data[i];
-        g += data[i + 1];
-        b += data[i + 2];
-        count++;
+      ctx.drawImage(img, 0, 0, 24, 24);
+      var data = ctx.getImageData(0, 0, 24, 24).data;
+      var r1 = 0,
+        g1 = 0,
+        b1 = 0,
+        w1 = 0;
+      var r2 = 0,
+        g2 = 0,
+        b2 = 0,
+        w2 = 0;
+      for (var py = 0; py < 24; py += 2) {
+        for (var px = 0; px < 24; px += 2) {
+          var idx = (py * 24 + px) * 4;
+          var r = data[idx],
+            g = data[idx + 1],
+            b = data[idx + 2],
+            a = data[idx + 3];
+          if (a < 120) continue;
+          var maxC = Math.max(r, g, b);
+          var minC = Math.min(r, g, b);
+          var chroma = maxC - minC;
+          var luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          var weight = (chroma > 22 ? 1.5 + chroma / 48 : 0.45) * (luma > 24 && luma < 238 ? 1.2 : 0.45);
+          if (py < 12) {
+            r1 += r * weight;
+            g1 += g * weight;
+            b1 += b * weight;
+            w1 += weight;
+          } else {
+            r2 += r * weight;
+            g2 += g * weight;
+            b2 += b * weight;
+            w2 += weight;
+          }
+        }
       }
-      if (count > 0) {
-        r = Math.min(225, Math.max(45, Math.round(r / count)));
-        g = Math.min(200, Math.max(35, Math.round(g / count)));
-        b = Math.min(225, Math.max(45, Math.round(b / count)));
-        document.documentElement.style.setProperty('--cover-tint', 'rgb(' + r + ',' + g + ',' + b + ')');
+      if (w1 > 0) {
+        var cr1 = Math.min(228, Math.max(46, Math.round(r1 / w1)));
+        var cg1 = Math.min(212, Math.max(40, Math.round(g1 / w1)));
+        var cb1 = Math.min(228, Math.max(46, Math.round(b1 / w1)));
+        var cr2 = w2 > 0 ? Math.min(220, Math.max(42, Math.round(r2 / w2))) : cr1;
+        var cg2 = w2 > 0 ? Math.min(208, Math.max(38, Math.round(g2 / w2))) : cg1;
+        var cb2 = w2 > 0 ? Math.min(224, Math.max(44, Math.round(b2 / w2))) : cb1;
+        applyCoverPaletteVars('rgb(' + cr1 + ',' + cg1 + ',' + cb1 + ')', 'rgb(' + cr2 + ',' + cg2 + ',' + cb2 + ')');
+      } else {
+        applyCoverPaletteVars(fb.primary, fb.secondary);
       }
     } catch (_) {
-      document.documentElement.style.setProperty('--cover-tint', fallbackTint || '#c8321e');
+      applyCoverPaletteVars(fb.primary, fb.secondary);
     }
   };
   img.onerror = function () {
-    document.documentElement.style.setProperty('--cover-tint', fallbackTint || '#c8321e');
+    applyCoverPaletteVars(fb.primary, fb.secondary);
   };
   img.src = imgUrl;
 }
@@ -11557,6 +11629,19 @@ function syncAppleMeshCover(coverUrl) {
   if (!mesh || !coverUrl) return;
   var safeUrl = String(coverUrl).replace(/"/g, '\\"');
   mesh.style.setProperty('--apple-mesh-cover', 'url("' + safeUrl + '")');
+  var blobIds = ['appleMeshBlob1', 'appleMeshBlob2', 'appleMeshBlob3'];
+  for (var i = 0; i < blobIds.length; i++) {
+    var imgEl = document.getElementById(blobIds[i]);
+    if (imgEl && imgEl.tagName === 'IMG') {
+      imgEl.style.visibility = '';
+      imgEl.onerror = function () {
+        this.style.visibility = 'hidden';
+      };
+      if (imgEl.getAttribute('src') !== coverUrl) {
+        imgEl.src = coverUrl;
+      }
+    }
+  }
 }
 function syncTrackMetaToUI(slideDir) {
   var track = state.queue[state.currentIndex];
@@ -11783,8 +11868,9 @@ function updateActiveLyricHighlight(instant) {
     }
   });
   var activeNode = nodes[newIdx];
-  if (activeNode && state.lyricsViewOpen) {
+  if (activeNode && state.lyricsViewOpen && !lyricsUserTouchActive && Date.now() > lyricsUserScrollIntentUntil) {
     var targetTop = activeNode.offsetTop - stage.clientHeight * 0.34 + activeNode.clientHeight * 0.5;
+    lyricsAutoScrollUntil = Date.now() + (instant ? 260 : 1150);
     stage.scrollTo({
       top: Math.max(0, targetTop),
       behavior: instant ? 'auto' : 'smooth'
@@ -13189,6 +13275,9 @@ function computeLyricsCornerTransform() {
 }
 var LYRICS_IMMERSIVE_DELAY_MS = 1000;
 var lyricsImmersiveTimer = null;
+var lyricsAutoScrollUntil = 0;
+var lyricsUserTouchActive = false;
+var lyricsUserScrollIntentUntil = 0;
 function clearLyricsImmersiveTimer() {
   if (lyricsImmersiveTimer) {
     clearTimeout(lyricsImmersiveTimer);
@@ -13295,9 +13384,66 @@ function handleStageTap(e) {
   }
   if (stage) {
     var scrollWakeThrottle = 0;
+    var touchStartY = 0;
+    var touchMoved = false;
+    stage.addEventListener('touchstart', function (e) {
+      if (!state.lyricsViewOpen) return;
+      lyricsUserTouchActive = true;
+      touchMoved = false;
+      touchStartY = e.touches && e.touches[0] ? e.touches[0].clientY : 0;
+    }, {
+      passive: true
+    });
+    stage.addEventListener('touchmove', function (e) {
+      if (!state.lyricsViewOpen) return;
+      var y = e.touches && e.touches[0] ? e.touches[0].clientY : touchStartY;
+      if (Math.abs(y - touchStartY) > 10) {
+        touchMoved = true;
+        lyricsUserScrollIntentUntil = Date.now() + 1400;
+        if (state.lyricsImmersiveHidden) {
+          wakeLyricsControls();
+        } else {
+          scheduleLyricsImmersiveHide();
+        }
+      }
+    }, {
+      passive: true
+    });
+    var endLyricsTouch = function endLyricsTouch() {
+      lyricsUserTouchActive = false;
+      if (touchMoved) {
+        lyricsUserScrollIntentUntil = Date.now() + 850;
+        if (state.lyricsViewOpen) scheduleLyricsImmersiveHide();
+      }
+      touchMoved = false;
+    };
+    stage.addEventListener('touchend', endLyricsTouch, {
+      passive: true
+    });
+    stage.addEventListener('touchcancel', endLyricsTouch, {
+      passive: true
+    });
+    stage.addEventListener('wheel', function () {
+      if (!state.lyricsViewOpen) return;
+      lyricsUserScrollIntentUntil = Date.now() + 1200;
+      var now = Date.now();
+      if (now - scrollWakeThrottle > 450) {
+        scrollWakeThrottle = now;
+        if (state.lyricsImmersiveHidden) {
+          wakeLyricsControls();
+        } else {
+          scheduleLyricsImmersiveHide();
+        }
+      }
+    }, {
+      passive: true
+    });
     stage.addEventListener('scroll', function () {
       if (!state.lyricsViewOpen) return;
       var now = Date.now();
+      // 严禁程序自动跟随歌词滚动(stage.scrollTo)唤醒底部控制栏！仅响应真实用户手指滑动/滚轮
+      if (!lyricsUserTouchActive && now >= lyricsUserScrollIntentUntil) return;
+      if (now < lyricsAutoScrollUntil && !touchMoved && !lyricsUserTouchActive) return;
       if (now - scrollWakeThrottle > 450) {
         scrollWakeThrottle = now;
         if (state.lyricsImmersiveHidden) {
