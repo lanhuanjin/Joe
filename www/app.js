@@ -2802,7 +2802,7 @@ var nativeBridge = {
             }
             return _context8.a(2, {
               versionName: '1.0.13',
-              versionCode: 22,
+              versionCode: 23,
               isWebPreview: true
             });
           case 1:
@@ -2813,7 +2813,7 @@ var nativeBridge = {
             res = _context8.v;
             return _context8.a(2, {
               versionName: res && res.versionName || '1.0.13',
-              versionCode: Number(res && res.versionCode || 22),
+              versionCode: Number(res && res.versionCode || 23),
               isWebPreview: false
             });
           case 3:
@@ -2821,7 +2821,7 @@ var nativeBridge = {
             _t7 = _context8.v;
             return _context8.a(2, {
               versionName: '1.0.13',
-              versionCode: 22,
+              versionCode: 23,
               isWebPreview: false
             });
         }

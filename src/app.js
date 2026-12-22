@@ -237,17 +237,17 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.13', versionCode: 22, isWebPreview: true };
+      return { versionName: '1.0.13', versionCode: 23, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
         versionName: (res && res.versionName) || '1.0.13',
-        versionCode: Number((res && res.versionCode) || 22),
+        versionCode: Number((res && res.versionCode) || 23),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.13', versionCode: 22, isWebPreview: false };
+      return { versionName: '1.0.13', versionCode: 23, isWebPreview: false };
     }
   },
 

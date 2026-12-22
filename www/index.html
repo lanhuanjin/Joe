@@ -496,9 +496,9 @@
 
         <div class="playlist-detail-scroll flex-1 overflow-y-auto no-scrollbar space-y-4">
           <div class="flex items-center gap-3.5 pt-1">
-            <img id="plDetailCover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" onerror="if(window.handleActiveCoverError)handleActiveCoverError(this, 'playlist')" alt="歌单封面" class="w-[94px] h-[94px] rounded-2xl object-cover shadow-xl shrink-0" style="border: 1px solid rgba(255,255,255,0.16);" />
+            <img id="plDetailCover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" onerror="if(window.handleActiveCoverError)handleActiveCoverError(this, 'playlist')" alt="歌单封面" class="w-[94px] h-[94px] rounded-2xl object-cover shadow-xl shrink-0" style="border: 1px solid var(--card-border);" />
             <div class="min-w-0 flex-1 space-y-1">
-              <span id="plDetailBadge" class="inline-block text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background: rgba(255,255,255,0.12); color: var(--text-main);">JoeFree 精选</span>
+              <span id="plDetailBadge" class="inline-block text-[10px] px-2 py-0.5 rounded-full font-semibold" style="background: var(--input-bg); color: var(--text-sub);">JoeFree 精选</span>
               <h2 id="plDetailTitle" class="text-[18px] font-bold leading-snug truncate">我喜欢的音乐</h2>
               <p id="plDetailDesc" class="text-[11.5px] leading-relaxed line-clamp-2" style="color: var(--text-sub);">跨音源红心收藏曲目</p>
               <p id="plDetailMeta" class="text-[11px] font-medium" style="color: var(--text-muted);">共 0 首</p>
@@ -928,7 +928,7 @@
                 <div class="px-2.5 py-2 space-y-2">
                   <div class="flex items-center justify-between">
                     <span class="text-[12px] font-medium">时间校准</span>
-                    <div class="inline-flex items-center gap-1 rounded-full px-1 py-0.5" style="background: rgba(255,255,255,0.08);">
+                    <div class="inline-flex items-center gap-1 rounded-full px-1 py-0.5" style="background: var(--input-bg);">
                       <button type="button" onclick="adjustLyricOffset(-0.5)" class="w-6 h-5 rounded-full flex items-center justify-center text-[13px] font-semibold active:scale-90">−</button>
                       <button type="button" onclick="adjustLyricOffset(0)" class="px-1.5 h-5 text-[11px] font-mono tabular-nums opacity-85" title="点击归零"><span id="lyricOffsetLabel">0.0s</span></button>
                       <button type="button" onclick="adjustLyricOffset(0.5)" class="w-6 h-5 rounded-full flex items-center justify-center text-[13px] font-semibold active:scale-90">+</button>

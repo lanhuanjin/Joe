@@ -83,35 +83,35 @@ html, body {
   background: radial-gradient(circle at 50% 24%, #1b1826 0%, #07070a 76%);
 }
 
-/* 核心主题变量：Apple Music OLED 纯黑画布 + 5 阶语义深灰层次，零发雾、零糙边框 */
+/* 核心主题变量：Apple Music OLED 纯黑画布 + 清晰 5 阶深灰语义层级 */
 .android-frame {
   --app-bg: #000000;
-  --card-bg: #1c1c1e;
-  --card-hover: #262629;
-  --card-border: rgba(255, 255, 255, 0.065);
-  --drawer-bg: rgba(26, 26, 30, 0.96);
-  --side-drawer-bg: rgba(22, 22, 26, 0.97);
-  --full-player-bg: #050507;
-  --nav-bg: rgba(26, 26, 30, 0.78);
-  --nav-border: rgba(255, 255, 255, 0.11);
-  --nav-highlight: rgba(255, 255, 255, 0.24);
-  --nav-pill: rgba(255, 255, 255, 0.14);
+  --card-bg: #1f1f23;
+  --card-hover: #2c2c31;
+  --card-border: rgba(255, 255, 255, 0.08);
+  --drawer-bg: #141416;
+  --side-drawer-bg: #141416;
+  --full-player-bg: #060608;
+  --nav-bg: rgba(28, 28, 32, 0.82);
+  --nav-border: rgba(255, 255, 255, 0.12);
+  --nav-highlight: rgba(255, 255, 255, 0.2);
+  --nav-pill: rgba(255, 255, 255, 0.16);
   --nav-pill-border: rgba(255, 255, 255, 0.14);
-  --input-bg: rgba(255, 255, 255, 0.08);
-  --input-border: rgba(255, 255, 255, 0.09);
+  --input-bg: rgba(255, 255, 255, 0.09);
+  --input-border: rgba(255, 255, 255, 0.1);
   --text-main: #ffffff;
-  --text-sub: rgba(235, 235, 245, 0.64);
-  --text-muted: rgba(235, 235, 245, 0.42);
+  --text-sub: rgba(235, 235, 245, 0.68);
+  --text-muted: rgba(235, 235, 245, 0.46);
   --divider: rgba(255, 255, 255, 0.08);
   --capsule-fg: #ffffff;
-  --capsule-sub: rgba(235, 235, 245, 0.62);
-  --capsule-ring-track: rgba(255, 255, 255, 0.2);
+  --capsule-sub: rgba(235, 235, 245, 0.66);
+  --capsule-ring-track: rgba(255, 255, 255, 0.22);
   --contrast-btn-bg: #ffffff;
   --contrast-btn-fg: #09090b;
-  --seek-track-bg: rgba(255, 255, 255, 0.2);
+  --seek-track-bg: rgba(255, 255, 255, 0.22);
   --seek-fill-bg: #ffffff;
-  --wallpaper-veil: rgba(0, 0, 0, 0.58);
-  --glass-blur: 30px;
+  --wallpaper-veil: rgba(0, 0, 0, 0.6);
+  --glass-blur: 28px;
 
   position: relative;
   width: 100vw;
@@ -127,34 +127,34 @@ html, body {
   transition: --cover-tint 0.72s ease, --cover-secondary 0.72s ease;
 }
 
-/* 浅色主题变量 */
+/* 浅色主题变量：iOS Inset Grouped 经典纯白卡片 + 柔和 #f2f2f7 底衬，层次分明 */
 .android-frame[data-theme="light"] {
-  --app-bg: #f3f5fa;
-  --card-bg: rgba(255, 255, 255, 0.82);
-  --card-hover: rgba(255, 255, 255, 0.96);
-  --card-border: rgba(15, 23, 42, 0.075);
-  --drawer-bg: rgba(248, 250, 253, 0.97);
-  --side-drawer-bg: rgba(246, 248, 252, 0.97);
-  --full-player-bg: #eef1f8;
-  --nav-bg: rgba(252, 253, 255, 0.76);
-  --nav-border: rgba(15, 23, 42, 0.09);
-  --nav-highlight: rgba(255, 255, 255, 0.95);
-  --nav-pill: rgba(15, 23, 42, 0.085);
-  --nav-pill-border: rgba(255, 255, 255, 0.85);
-  --input-bg: rgba(15, 23, 42, 0.055);
-  --input-border: rgba(15, 23, 42, 0.1);
+  --app-bg: #f2f2f7;
+  --card-bg: #ffffff;
+  --card-hover: #f5f5f9;
+  --card-border: rgba(15, 23, 42, 0.07);
+  --drawer-bg: #f2f2f7;
+  --side-drawer-bg: #f2f2f7;
+  --full-player-bg: #f4f5f9;
+  --nav-bg: rgba(255, 255, 255, 0.88);
+  --nav-border: rgba(15, 23, 42, 0.08);
+  --nav-highlight: rgba(255, 255, 255, 1);
+  --nav-pill: rgba(15, 23, 42, 0.075);
+  --nav-pill-border: rgba(255, 255, 255, 0.9);
+  --input-bg: rgba(120, 120, 128, 0.12);
+  --input-border: rgba(15, 23, 42, 0.08);
   --text-main: #0f172a;
-  --text-sub: rgba(15, 23, 42, 0.64);
-  --text-muted: rgba(15, 23, 42, 0.44);
-  --divider: rgba(15, 23, 42, 0.075);
+  --text-sub: rgba(15, 23, 42, 0.66);
+  --text-muted: rgba(15, 23, 42, 0.46);
+  --divider: rgba(15, 23, 42, 0.08);
   --capsule-fg: #0f172a;
   --capsule-sub: rgba(15, 23, 42, 0.62);
-  --capsule-ring-track: rgba(15, 23, 42, 0.2);
+  --capsule-ring-track: rgba(15, 23, 42, 0.18);
   --contrast-btn-bg: #0f172a;
   --contrast-btn-fg: #ffffff;
-  --seek-track-bg: rgba(15, 23, 42, 0.16);
+  --seek-track-bg: rgba(15, 23, 42, 0.14);
   --seek-fill-bg: #0f172a;
-  --wallpaper-veil: rgba(244, 246, 251, 0.62);
+  --wallpaper-veil: rgba(244, 245, 250, 0.72);
 }
 
 /* 30fps 省电模式自动降低高斯模糊功耗 */
@@ -179,51 +179,51 @@ html, body {
 }
 
 /* =========================================================================
-   双材质系统：Apple Music 经典「实体」(纯粹哑光分层、0 模糊) vs iOS 26「液态玻璃」(折射高光通透)
+   双材质系统：Apple Music 经典「实体」(纯粹哑光分层、0 模糊) vs iOS 26「液态玻璃」(清透高对比折射)
    ========================================================================= */
 .android-frame[data-surface="solid"] {
-  /* 深邃夜幕黑底 + 柔和专辑氛围光（告别死气沉沉的纯 #000000），与「玻璃」靠 0 模糊哑光实心分层清晰区分 */
-  --app-bg: #0b0c12;
-  --card-bg: #181a22;
-  --card-hover: #22242e;
-  --card-border: rgba(255, 255, 255, 0.09);
-  --drawer-bg: #181a22;
-  --side-drawer-bg: #161820;
-  --full-player-bg: #090a10;
-  --nav-bg: #1b1d25;
-  --nav-border: rgba(255, 255, 255, 0.11);
-  --nav-highlight: rgba(255, 255, 255, 0.10);
-  --nav-pill: #2d303a;
-  --nav-pill-border: rgba(255, 255, 255, 0.12);
-  --input-bg: #1f212a;
-  --input-border: rgba(255, 255, 255, 0.10);
+  --app-bg: #000000;
+  --card-bg: #1c1c1e;
+  --card-hover: #2a2a2e;
+  --card-border: rgba(255, 255, 255, 0.07);
+  --drawer-bg: #121214;
+  --side-drawer-bg: #121214;
+  --full-player-bg: #060608;
+  --nav-bg: #1c1c1e;
+  --nav-border: rgba(255, 255, 255, 0.09);
+  --nav-highlight: rgba(255, 255, 255, 0.08);
+  --nav-pill: #2e2e32;
+  --nav-pill-border: rgba(255, 255, 255, 0.1);
+  --input-bg: #262629;
+  --input-border: rgba(255, 255, 255, 0.08);
   --glass-blur: 0px;
 }
 .android-frame[data-theme="light"][data-surface="solid"] {
   --app-bg: #f2f2f7;
   --card-bg: #ffffff;
-  --card-hover: #f7f7fa;
-  --card-border: rgba(0, 0, 0, 0.075);
-  --drawer-bg: #ffffff;
-  --side-drawer-bg: #f7f7fa;
+  --card-hover: #f5f5f9;
+  --card-border: rgba(15, 23, 42, 0.065);
+  --drawer-bg: #f2f2f7;
+  --side-drawer-bg: #f2f2f7;
   --full-player-bg: #f2f2f7;
   --nav-bg: #ffffff;
-  --nav-border: rgba(0, 0, 0, 0.09);
+  --nav-border: rgba(15, 23, 42, 0.08);
   --nav-highlight: rgba(255, 255, 255, 0.9);
-  --nav-pill: #e9e9ef;
-  --nav-pill-border: rgba(0, 0, 0, 0.05);
-  --input-bg: #e9e9ef;
-  --input-border: rgba(0, 0, 0, 0.08);
+  --nav-pill: #ececf1;
+  --nav-pill-border: rgba(15, 23, 42, 0.04);
+  --input-bg: #e8e8ee;
+  --input-border: rgba(15, 23, 42, 0.07);
 }
-/* 实体模式：关闭毛玻璃模糊保持哑光利落，同时保留柔和流动的封面色氛围光，还原图二栩栩如生的深色生命力 */
+/* 实体模式：关闭毛玻璃模糊保持哑光利落，柔和封面氛围光克制自然 */
 .android-frame[data-surface="solid"] .ambient-glow {
-  opacity: 0.78;
+  opacity: 0.45;
   background:
-    radial-gradient(95% 46% at 28% 4%, color-mix(in srgb, var(--cover-tint) 32%, transparent) 0%, transparent 72%),
-    radial-gradient(85% 44% at 88% 84%, color-mix(in srgb, var(--cover-secondary) 24%, rgba(30, 41, 59, 0.22)) 0%, transparent 74%);
+    radial-gradient(95% 42% at 32% 0%, color-mix(in srgb, var(--cover-tint) 26%, transparent) 0%, transparent 72%);
 }
 .android-frame[data-theme="light"][data-surface="solid"] .ambient-glow {
-  opacity: 0.45;
+  opacity: 0.25;
+  background:
+    radial-gradient(95% 42% at 32% 0%, color-mix(in srgb, var(--cover-tint) 16%, transparent) 0%, transparent 72%);
 }
 .android-frame[data-surface="solid"] .bottom-sheet-drawer,
 .android-frame[data-surface="solid"] .right-half-drawer,
@@ -294,108 +294,133 @@ html, body {
   box-shadow: 0 1px 6px rgba(15, 23, 42, 0.04);
 }
 .android-frame[data-surface="solid"] .bottom-sheet-drawer {
-  background: #1c1c1e;
+  background: #121214;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.6);
+}
+.android-frame[data-theme="light"][data-surface="solid"] .bottom-sheet-drawer {
+  background: #f2f2f7;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.12);
 }
 .android-frame[data-surface="solid"] .right-half-drawer {
-  background: #161618;
+  background: #121214;
   border-left: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: -16px 0 40px rgba(0, 0, 0, 0.56);
+}
+.android-frame[data-theme="light"][data-surface="solid"] .right-half-drawer {
+  background: #f2f2f7;
+  border-left: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: -10px 0 30px rgba(15, 23, 42, 0.12);
 }
 
 /* =========================================================================
    真 Apple Music / iOS 26「液态玻璃」光学折射体系：
-   低遮挡高饱和折射率（blur 20px + saturate 245% + brightness 1.12），让底层专辑色彩清晰透出折射！
+   深色黑曜石高对比 + 浅色莹润白瓷（严禁半透发灰发雾，严禁彩雾乱染）
    ========================================================================= */
 .android-frame[data-surface="glass"] {
-  --app-bg: #050508;
-  --card-bg: rgba(255, 255, 255, 0.068);
-  --card-hover: rgba(255, 255, 255, 0.11);
-  --card-border: rgba(255, 255, 255, 0.12);
-  --drawer-bg: rgba(28, 28, 34, 0.64);
-  --side-drawer-bg: rgba(24, 24, 30, 0.64);
-  --nav-bg: rgba(30, 30, 38, 0.42);
-  --nav-border: rgba(255, 255, 255, 0.2);
-  --nav-highlight: rgba(255, 255, 255, 0.36);
+  --app-bg: #050507;
+  --card-bg: rgba(255, 255, 255, 0.075);
+  --card-hover: rgba(255, 255, 255, 0.12);
+  --card-border: rgba(255, 255, 255, 0.1);
+  --drawer-bg: rgba(20, 20, 24, 0.84);
+  --side-drawer-bg: rgba(18, 18, 22, 0.86);
+  --nav-bg: rgba(26, 26, 32, 0.52);
+  --nav-border: rgba(255, 255, 255, 0.14);
+  --nav-highlight: rgba(255, 255, 255, 0.28);
   --nav-pill: rgba(255, 255, 255, 0.18);
-  --nav-pill-border: rgba(255, 255, 255, 0.26);
-  --input-bg: rgba(255, 255, 255, 0.09);
-  --input-border: rgba(255, 255, 255, 0.14);
-  --glass-blur: 22px;
+  --nav-pill-border: rgba(255, 255, 255, 0.22);
+  --input-bg: rgba(255, 255, 255, 0.095);
+  --input-border: rgba(255, 255, 255, 0.11);
+  --glass-blur: 24px;
 }
 .android-frame[data-theme="light"][data-surface="glass"] {
-  --app-bg: #eef2fa;
-  --card-bg: rgba(255, 255, 255, 0.46);
-  --card-hover: rgba(255, 255, 255, 0.70);
-  --card-border: rgba(255, 255, 255, 0.88);
-  --drawer-bg: rgba(248, 250, 255, 0.56);
-  --side-drawer-bg: rgba(248, 250, 255, 0.54);
-  --nav-bg: rgba(255, 255, 255, 0.36);
-  --nav-border: rgba(255, 255, 255, 0.94);
+  --app-bg: #f0f2f7;
+  --card-bg: rgba(255, 255, 255, 0.84);
+  --card-hover: rgba(255, 255, 255, 0.96);
+  --card-border: rgba(15, 23, 42, 0.07);
+  --drawer-bg: rgba(244, 245, 250, 0.88);
+  --side-drawer-bg: rgba(244, 245, 250, 0.9);
+  --nav-bg: rgba(255, 255, 255, 0.62);
+  --nav-border: rgba(255, 255, 255, 0.9);
   --nav-highlight: rgba(255, 255, 255, 1);
-  --nav-pill: rgba(255, 255, 255, 0.76);
-  --nav-pill-border: rgba(255, 255, 255, 1);
-  --input-bg: rgba(255, 255, 255, 0.52);
-  --input-border: rgba(15, 23, 42, 0.12);
-  --text-sub: rgba(15, 23, 42, 0.76);
-  --text-muted: rgba(15, 23, 42, 0.54);
+  --nav-pill: rgba(255, 255, 255, 0.92);
+  --nav-pill-border: rgba(15, 23, 42, 0.06);
+  --input-bg: rgba(120, 120, 128, 0.12);
+  --input-border: rgba(15, 23, 42, 0.08);
+  --text-main: #0f172a;
+  --text-sub: rgba(15, 23, 42, 0.68);
+  --text-muted: rgba(15, 23, 42, 0.48);
+  --divider: rgba(15, 23, 42, 0.08);
 }
-/* 玻璃模式下注入三点鲜明封面色光弥散，让深色模式也能清晰透出 Apple Music 式彩色折射光泽 */
+/* 玻璃模式氛围光：仅从当前专辑提取纯净色调，杜绝无关蓝紫青彩虹噪点 */
 .android-frame[data-surface="glass"] .ambient-glow {
-  opacity: 1;
+  opacity: 0.82;
   background:
-    radial-gradient(85% 44% at 18% 8%, color-mix(in srgb, var(--cover-tint) 52%, transparent) 0%, transparent 72%),
-    radial-gradient(75% 44% at 88% 46%, color-mix(in srgb, var(--cover-secondary) 46%, rgba(88, 101, 242, 0.20)) 0%, transparent 74%),
-    radial-gradient(90% 42% at 32% 94%, color-mix(in srgb, var(--cover-tint) 34%, rgba(56, 189, 248, 0.18)) 0%, transparent 70%);
+    radial-gradient(90% 42% at 22% 4%, color-mix(in srgb, var(--cover-tint) 38%, transparent) 0%, transparent 70%),
+    radial-gradient(80% 42% at 86% 68%, color-mix(in srgb, var(--cover-secondary) 28%, transparent) 0%, transparent 72%);
 }
 .android-frame[data-theme="light"][data-surface="glass"] .ambient-glow {
+  opacity: 0.56;
   background:
-    radial-gradient(90% 48% at 16% 6%, color-mix(in srgb, var(--cover-tint) 28%, transparent) 0%, transparent 72%),
-    radial-gradient(80% 46% at 86% 52%, rgba(99, 102, 241, 0.18) 0%, transparent 74%),
-    radial-gradient(90% 42% at 28% 96%, rgba(56, 189, 248, 0.16) 0%, transparent 70%);
+    radial-gradient(95% 44% at 18% 4%, color-mix(in srgb, var(--cover-tint) 20%, transparent) 0%, transparent 70%),
+    radial-gradient(85% 44% at 86% 72%, color-mix(in srgb, var(--cover-secondary) 14%, transparent) 0%, transparent 72%);
 }
 .android-frame[data-surface="glass"] .bottom-sheet-drawer,
-.android-frame[data-surface="glass"] .right-half-drawer,
+.android-frame[data-surface="glass"] .right-half-drawer {
+  background: var(--drawer-bg);
+  backdrop-filter: blur(36px) saturate(195%);
+  -webkit-backdrop-filter: blur(36px) saturate(195%);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 -16px 46px rgba(0, 0, 0, 0.52);
+}
+.android-frame[data-surface="glass"] .right-half-drawer {
+  background: var(--side-drawer-bg);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: -16px 0 46px rgba(0, 0, 0, 0.52);
+}
 .android-frame[data-surface="glass"] .floating-settings-btn,
 .android-frame[data-surface="glass"] .search-morph-input,
 .android-frame[data-surface="glass"] .search-morph-back-btn {
-  background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.04) 42%, rgba(255, 255, 255, 0.09) 100%),
-    var(--side-drawer-bg);
-  backdrop-filter: blur(34px) saturate(215%);
-  -webkit-backdrop-filter: blur(34px) saturate(215%);
-  border-color: var(--nav-border);
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.34),
-    inset 0 1px 0 var(--nav-highlight),
-    inset 1px 0 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.10);
+  background: rgba(28, 28, 34, 0.58);
+  background-clip: padding-box;
+  backdrop-filter: blur(22px) saturate(210%);
+  -webkit-backdrop-filter: blur(22px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
 }
 .android-frame[data-theme="light"][data-surface="glass"] .bottom-sheet-drawer,
-.android-frame[data-theme="light"][data-surface="glass"] .right-half-drawer,
+.android-frame[data-theme="light"][data-surface="glass"] .right-half-drawer {
+  background: var(--drawer-bg);
+  backdrop-filter: blur(38px) saturate(195%);
+  -webkit-backdrop-filter: blur(38px) saturate(195%);
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 -12px 36px rgba(15, 23, 42, 0.12);
+}
+.android-frame[data-theme="light"][data-surface="glass"] .right-half-drawer {
+  background: var(--side-drawer-bg);
+  border-left: 1px solid rgba(15, 23, 42, 0.07);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.12);
+}
 .android-frame[data-theme="light"][data-surface="glass"] .floating-settings-btn,
 .android-frame[data-theme="light"][data-surface="glass"] .search-morph-input,
 .android-frame[data-theme="light"][data-surface="glass"] .search-morph-back-btn {
-  background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.72) 0%, rgba(246, 249, 255, 0.42) 100%),
-    var(--side-drawer-bg);
+  background: rgba(255, 255, 255, 0.72);
+  background-clip: padding-box;
+  backdrop-filter: blur(24px) saturate(200%);
+  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.1);
 }
 .android-frame[data-surface="glass"] .ios-nav-glider {
-  background:
-    radial-gradient(120% 155% at 50% 8%, rgba(255, 255, 255, 0.42) 0%, rgba(255, 255, 255, 0.14) 58%, rgba(255, 255, 255, 0.18) 100%);
-  border-color: rgba(255, 255, 255, 0.48);
-  box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.30),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.68),
-    inset 0 -1px 2px rgba(0, 0, 0, 0.18);
+  background: rgba(255, 255, 255, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
 }
 .android-frame[data-theme="light"][data-surface="glass"] .ios-nav-glider {
-  background:
-    radial-gradient(120% 155% at 50% 10%, rgba(255, 255, 255, 1) 0%, rgba(242, 246, 255, 0.80) 100%);
-  border-color: rgba(255, 255, 255, 1);
-  box-shadow:
-    0 6px 16px rgba(15, 23, 42, 0.12),
-    inset 0 1.5px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 2px rgba(15, 23, 42, 0.04);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
 }
 /* SF Symbols 双层立体导航图标：未选中简洁线框，选中切换为实心雕刻剪影 + 柔和光泽 */
 .ios-tab-btn .icon-filled {
@@ -436,52 +461,52 @@ html, body {
 .android-frame[data-theme="light"][data-surface="glass"] .am-grouped-card,
 .android-frame[data-theme="light"][data-surface="glass"] .am-stat-tile,
 .android-frame[data-theme="light"][data-surface="glass"] .am-editorial-card {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.50) 100%);
+  background: rgba(255, 255, 255, 0.86);
   background-clip: padding-box;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-  border: 1px solid rgba(255, 255, 255, 0.85);
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.07);
+  border: 1px solid rgba(15, 23, 42, 0.065);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.055);
 }
 .android-frame[data-surface="glass"] .capsule-mini-player {
-  /* 360° 均匀对称 1px 玻璃边缘（无顶部硬白条在左右弧边断裂！），真正通透折射 */
-  background-color: rgba(30, 30, 38, 0.44);
+  /* 360° 均匀对称 1px 玻璃边缘，暗玻璃清晰高对比 */
+  background-color: rgba(28, 28, 34, 0.48);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.01) 46%, rgba(0, 0, 0, 0.06) 100%),
-    radial-gradient(110% 190% at 14% 50%, color-mix(in srgb, var(--cover-tint) 28%, rgba(30, 30, 38, 0.44)) 0%, rgba(26, 26, 34, 0.46) 64%);
+    radial-gradient(110% 190% at 14% 50%, color-mix(in srgb, var(--cover-tint) 28%, rgba(28, 28, 34, 0.5)) 0%, rgba(22, 22, 28, 0.52) 64%);
   background-clip: padding-box;
-  backdrop-filter: blur(20px) saturate(245%) brightness(1.12);
-  -webkit-backdrop-filter: blur(20px) saturate(245%) brightness(1.12);
+  backdrop-filter: blur(22px) saturate(235%) brightness(1.08);
+  -webkit-backdrop-filter: blur(22px) saturate(235%) brightness(1.08);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
 }
 .android-frame[data-surface="glass"] .capsule-mini-player:active {
   transform: scale(0.978);
 }
 .android-frame[data-theme="light"][data-surface="glass"] .capsule-mini-player {
-  background-color: rgba(255, 255, 255, 0.56);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(246, 248, 254, 0.48) 100%);
+  background-color: rgba(255, 255, 255, 0.68);
+  background:
+    radial-gradient(120% 200% at 14% 50%, color-mix(in srgb, var(--cover-tint) 14%, rgba(255, 255, 255, 0.78)) 0%, rgba(250, 251, 254, 0.68) 64%);
   background-clip: padding-box;
-  backdrop-filter: blur(22px) saturate(235%) brightness(1.04);
-  -webkit-backdrop-filter: blur(22px) saturate(235%) brightness(1.04);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12);
+  backdrop-filter: blur(24px) saturate(210%) brightness(1.03);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) brightness(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
 }
 .android-frame[data-surface="glass"] .ios-tab-bar {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.01) 48%, rgba(0, 0, 0, 0.05) 100%),
-    rgba(28, 28, 36, 0.42);
+  background: rgba(26, 26, 32, 0.48);
   background-clip: padding-box;
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
-  backdrop-filter: blur(20px) saturate(245%) brightness(1.12);
-  -webkit-backdrop-filter: blur(20px) saturate(245%) brightness(1.12);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.46);
+  backdrop-filter: blur(22px) saturate(235%) brightness(1.08);
+  -webkit-backdrop-filter: blur(22px) saturate(235%) brightness(1.08);
 }
 .android-frame[data-theme="light"][data-surface="glass"] .ios-tab-bar {
-  background:
-    radial-gradient(140% 180% at 50% -20%, rgba(255, 255, 255, 0.85) 0%, transparent 65%),
-    var(--nav-bg);
-  border-color: rgba(255, 255, 255, 0.96);
+  background: rgba(255, 255, 255, 0.66);
+  background-clip: padding-box;
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+  backdrop-filter: blur(24px) saturate(210%) brightness(1.03);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) brightness(1.03);
 }
 
 /* 设置抽屉「实体 / 玻璃」分段开关 */
@@ -612,6 +637,29 @@ html.ime-open .bottom-sheet-drawer.open {
     padding-top: 4px !important;
     padding-bottom: 14px !important;
   }
+}
+
+/* 浅色实体/玻璃统一：个人中心、足迹、歌单标题栏和次级按钮保持明暗清晰 */
+.android-frame[data-theme="light"] .am-grouped-card {
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+}
+.android-frame[data-theme="light"] .full-player-overlay {
+  background:
+    radial-gradient(circle at 50% 22%, color-mix(in srgb, var(--cover-tint) 16%, transparent) 0%, transparent 62%),
+    var(--full-player-bg);
+}
+.android-frame[data-theme="light"] .personalize-preview-pill {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.09);
+}
+.android-frame[data-theme="light"] .am-editorial-thumb {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.16);
+}
+.android-frame[data-theme="light"] .mini-notice {
+  background: rgba(15, 23, 42, 0.9);
+  border-color: rgba(15, 23, 42, 0.12);
 }
 
 /* 顶部状态栏安全区柔光遮罩（滚动内容时绝不与状态栏时间/电量图标重叠） */
@@ -895,17 +943,20 @@ html.ime-open .bottom-sheet-drawer.open {
   transform: translate3d(0, 0, 0) scale(1);
   pointer-events: auto;
 }
-/* 浅色液态玻璃模式：精确还原图二通透莹白 Apple Music iOS 26 质感 */
+/* 浅色液态玻璃模式：通透莹润白瓷 Apple Music 质感（统一 1px 闭合边） */
 .android-frame[data-theme="light"] .apple-collapsed-circle,
 .android-frame[data-theme="light"] .apple-collapsed-pill {
-  color: #14151a;
-  background: rgba(248, 250, 253, 0.8);
-  backdrop-filter: blur(30px) saturate(210%);
-  -webkit-backdrop-filter: blur(30px) saturate(210%);
-  border-color: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 10px 26px rgba(15, 23, 42, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.72);
+  background-clip: padding-box;
+  backdrop-filter: blur(24px) saturate(210%) brightness(1.03);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) brightness(1.03);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.1);
+}
+.android-frame[data-theme="light"] .apple-collapsed-pill {
+  background:
+    radial-gradient(120% 200% at 14% 50%, color-mix(in srgb, var(--cover-tint) 14%, rgba(255, 255, 255, 0.82)) 0%, rgba(250, 251, 254, 0.72) 66%);
 }
 /* 实体模式兼容 */
 .android-frame[data-surface="solid"] .apple-collapsed-circle,
@@ -1536,13 +1587,35 @@ html.ime-open .apple-collapsed-dock {
 }
 .android-frame[data-surface="glass"] .am-editorial-global {
   background:
-    radial-gradient(95% 95% at 92% 96%, rgba(250, 35, 59, 0.26) 0%, transparent 66%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.04) 100%);
+    radial-gradient(95% 95% at 92% 96%, rgba(250, 35, 59, 0.22) 0%, transparent 66%),
+    rgba(255, 255, 255, 0.075);
 }
 .android-frame[data-surface="glass"] .am-editorial-chinese {
   background:
-    radial-gradient(95% 95% at 92% 96%, rgba(99, 102, 241, 0.26) 0%, transparent 66%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.04) 100%);
+    radial-gradient(95% 95% at 92% 96%, rgba(99, 102, 241, 0.22) 0%, transparent 66%),
+    rgba(255, 255, 255, 0.075);
+}
+.android-frame[data-theme="light"] .am-editorial-global {
+  background:
+    radial-gradient(95% 95% at 92% 96%, rgba(250, 35, 59, 0.12) 0%, transparent 66%),
+    #ffffff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.055);
+}
+.android-frame[data-theme="light"] .am-editorial-chinese {
+  background:
+    radial-gradient(95% 95% at 92% 96%, rgba(99, 102, 241, 0.12) 0%, transparent 66%),
+    #ffffff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.055);
+}
+.android-frame[data-theme="light"][data-surface="glass"] .am-editorial-global {
+  background:
+    radial-gradient(95% 95% at 92% 96%, rgba(250, 35, 59, 0.14) 0%, transparent 66%),
+    rgba(255, 255, 255, 0.88);
+}
+.android-frame[data-theme="light"][data-surface="glass"] .am-editorial-chinese {
+  background:
+    radial-gradient(95% 95% at 92% 96%, rgba(99, 102, 241, 0.14) 0%, transparent 66%),
+    rgba(255, 255, 255, 0.88);
 }
 .am-editorial-thumb {
   position: absolute;
@@ -1939,6 +2012,31 @@ html.ime-open .apple-collapsed-dock {
     opacity 0.28s ease,
     visibility 0s linear 0.36s;
 }
+.android-frame[data-theme="light"] .playlist-detail-page {
+  background:
+    radial-gradient(120% 42% at 50% 0%, color-mix(in srgb, var(--pl-tint) 18%, transparent) 0%, transparent 72%),
+    var(--app-bg);
+}
+.android-frame[data-theme="light"] .sub-reader-page {
+  background:
+    radial-gradient(110% 38% at 50% 0%, color-mix(in srgb, var(--cover-tint) 12%, transparent) 0%, transparent 72%),
+    var(--app-bg);
+}
+.android-frame[data-theme="light"][data-surface="glass"] .bottom-sheet-drawer .am-grouped-card,
+.android-frame[data-theme="light"][data-surface="glass"] .bottom-sheet-drawer .coda-card,
+.android-frame[data-theme="light"][data-surface="glass"] .right-half-drawer .am-grouped-card,
+.android-frame[data-theme="light"][data-surface="glass"] .right-half-drawer .coda-card {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.06);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+.android-frame[data-surface="glass"] .bottom-sheet-drawer .am-grouped-card,
+.android-frame[data-surface="glass"] .bottom-sheet-drawer .coda-card,
+.android-frame[data-surface="glass"] .right-half-drawer .am-grouped-card,
+.android-frame[data-surface="glass"] .right-half-drawer .coda-card {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.08);
+}
 .playlist-detail-page.open {
   transform: translate3d(0, 0, 0);
   opacity: 1;
@@ -2130,9 +2228,9 @@ html.ime-open .apple-collapsed-dock {
   background-image: var(--apple-mesh-cover, none);
   background-size: cover;
   background-position: center;
-  filter: blur(54px) saturate(1.95) brightness(0.92);
-  -webkit-filter: blur(54px) saturate(1.95) brightness(0.92);
-  opacity: 0.78;
+  filter: blur(58px) saturate(1.75) brightness(0.76);
+  -webkit-filter: blur(58px) saturate(1.75) brightness(0.76);
+  opacity: 0.72;
   will-change: transform;
   animation-play-state: paused;
   transition: opacity 0.65s ease;
@@ -2149,9 +2247,9 @@ html.ime-open .apple-collapsed-dock {
   height: 74%;
   bottom: -18%;
   right: -28%;
-  opacity: 0.68;
-  filter: blur(60px) saturate(2.05) brightness(0.84);
-  -webkit-filter: blur(60px) saturate(2.05) brightness(0.84);
+  opacity: 0.64;
+  filter: blur(62px) saturate(1.85) brightness(0.7);
+  -webkit-filter: blur(62px) saturate(1.85) brightness(0.7);
   animation: appleMeshDriftB 31s ease-in-out infinite alternate;
 }
 .apple-mesh-blob-3 {
@@ -2159,9 +2257,9 @@ html.ime-open .apple-collapsed-dock {
   height: 62%;
   top: 22%;
   left: -12%;
-  opacity: 0.56;
-  filter: blur(66px) saturate(1.85) brightness(0.88);
-  -webkit-filter: blur(66px) saturate(1.85) brightness(0.88);
+  opacity: 0.5;
+  filter: blur(66px) saturate(1.65) brightness(0.74);
+  -webkit-filter: blur(66px) saturate(1.65) brightness(0.74);
   animation: appleMeshDriftC 37s ease-in-out infinite alternate;
 }
 .full-player-overlay.open.mesh-playing .apple-mesh-blob {
@@ -2171,16 +2269,16 @@ html.ime-open .apple-collapsed-dock {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 50% 28%, rgba(12, 13, 18, 0.14) 0%, rgba(10, 11, 16, 0.44) 68%, rgba(8, 9, 13, 0.68) 100%),
-    linear-gradient(180deg, rgba(10, 11, 16, 0.24) 0%, rgba(10, 11, 16, 0.18) 46%, rgba(8, 9, 13, 0.56) 100%);
+    radial-gradient(circle at 50% 26%, rgba(8, 8, 12, 0.24) 0%, rgba(6, 6, 10, 0.54) 68%, rgba(4, 4, 7, 0.76) 100%),
+    linear-gradient(180deg, rgba(6, 6, 10, 0.34) 0%, rgba(6, 6, 10, 0.26) 46%, rgba(4, 4, 7, 0.64) 100%);
 }
 .android-frame[data-theme="light"] .apple-mesh-blob {
-  opacity: 0.58;
-  filter: blur(56px) saturate(1.6) brightness(1.16);
-  -webkit-filter: blur(56px) saturate(1.6) brightness(1.16);
+  opacity: 0.46;
+  filter: blur(62px) saturate(1.85) brightness(1.08);
+  -webkit-filter: blur(62px) saturate(1.85) brightness(1.08);
 }
 .android-frame[data-theme="light"] .apple-mesh-scrim {
-  background: linear-gradient(180deg, rgba(250, 250, 254, 0.58) 0%, rgba(246, 247, 252, 0.46) 46%, rgba(242, 243, 249, 0.78) 100%);
+  background: linear-gradient(180deg, rgba(248, 249, 253, 0.76) 0%, rgba(246, 247, 252, 0.66) 46%, rgba(242, 243, 248, 0.88) 100%);
 }
 @keyframes appleMeshDriftA {
   0% { transform: translate3d(-4%, -3%, 0) scale(1.06) rotate(0deg); }
@@ -2255,7 +2353,7 @@ html.ime-open .apple-collapsed-dock {
   align-items: center;
   padding: 3px;
   border-radius: 12px;
-  background: rgba(120, 120, 128, 0.22);
+  background: rgba(255, 255, 255, 0.085);
   overflow: hidden;
   touch-action: pan-y;
 }
@@ -2275,8 +2373,8 @@ html.ime-open .apple-collapsed-dock {
   left: 3px;
   width: calc((100% - 6px) / 5);
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.19);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.26), inset 0 0.5px 0 rgba(255, 255, 255, 0.22);
+  background: #3a3a40;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.34);
   transform: translate3d(0, 0, 0);
   transition: transform 0.34s cubic-bezier(0.28, 1.18, 0.38, 1);
   pointer-events: none;
@@ -2284,7 +2382,7 @@ html.ime-open .apple-collapsed-dock {
 }
 .android-frame[data-theme="light"] .ios-seg-thumb {
   background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12), 0 0.5px 1px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12), 0 0.5px 1px rgba(15, 23, 42, 0.06);
 }
 .ios-seg-btn {
   position: relative;
@@ -2909,11 +3007,9 @@ html.ime-open .apple-collapsed-dock {
   width: 214px;
   padding: 5px 0;
   border-radius: 18px;
-  background: rgba(34, 34, 40, 0.82);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow:
-    0 18px 46px rgba(0, 0, 0, 0.52),
-    inset 0 0.5px 0 rgba(255, 255, 255, 0.2);
+  background: rgba(28, 28, 32, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(36px) saturate(195%);
   -webkit-backdrop-filter: blur(36px) saturate(195%);
   opacity: 0;
@@ -2925,9 +3021,9 @@ html.ime-open .apple-collapsed-dock {
   z-index: 30;
 }
 .android-frame[data-theme="light"] .lyric-lang-popover {
-  background: rgba(250, 250, 254, 0.86);
-  border-color: rgba(15, 23, 42, 0.1);
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16), inset 0 0.5px 0 #ffffff;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.14);
 }
 .lyric-lang-popover.open {
   opacity: 1;
@@ -2954,13 +3050,13 @@ html.ime-open .apple-collapsed-dock {
 .am-ctx-row:active {
   background: rgba(255, 255, 255, 0.1);
 }
-.am-ctx-divider {
-  height: 0.5px;
-  margin: 4px 0;
-  background: rgba(255, 255, 255, 0.1);
+.android-frame[data-theme="light"] .am-ctx-row:active {
+  background: rgba(15, 23, 42, 0.06);
 }
-.android-frame[data-theme="light"] .am-ctx-divider {
-  background: rgba(15, 23, 42, 0.09);
+.am-ctx-divider {
+  height: 1px;
+  margin: 4px 0;
+  background: var(--divider);
 }
 .lyric-lang-opt {
   width: 100%;
@@ -3001,6 +3097,10 @@ html.ime-open .apple-collapsed-dock {
   font-weight: 600;
   margin-right: 5px;
   vertical-align: 0.5px;
+}
+.android-frame[data-theme="light"] .discover-reason-tag {
+  background: rgba(225, 29, 72, 0.1);
+  color: #e11d48;
 }
 .discover-dislike-btn {
   width: 24px;
@@ -3243,11 +3343,14 @@ html.ime-open .apple-collapsed-dock {
   bottom: 0;
   left: 0;
   z-index: 55;
-  background: rgba(0, 0, 0, 0.52);
+  background: rgba(0, 0, 0, 0.58);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition: opacity 0.3s ease, visibility 0s linear 0.3s;
+}
+.android-frame[data-theme="light"] .drawer-backdrop {
+  background: rgba(15, 23, 42, 0.26);
 }
 .drawer-backdrop.open {
   opacity: 1;
