@@ -183,14 +183,15 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                 sum += mag;
                 cnt++;
             }
-            float raw = cnt > 0 ? (peak * 0.6f + (sum / cnt) * 0.4f) : 0f;
-            // 音乐频谱天然约 -3dB/倍频程下倾（粉红噪声特性）：按频段位置做 +3dB/倍频程补偿，
-            // 否则高音区永远贴地。再转 dB 映射到 0..1（-66dB → 0，-6dB → 1）。
-            float tilt = (float) Math.pow(2.0, b * (Math.log(MAX_FREQ / MIN_FREQ) / Math.log(2.0)) / BAND_COUNT * 0.5);
+            float raw = cnt > 0 ? (peak * 0.72f + (sum / cnt) * 0.28f) : 0f;
+            // 保留每首歌自身的真实动态差异（轻柔民谣舒缓低伏、重鼓摇滚/电音爆发冲顶），拒绝把安静段落强行拉满成千篇一律！
+            float tilt = (float) Math.pow(2.0, b * (Math.log(MAX_FREQ / MIN_FREQ) / Math.log(2.0)) / BAND_COUNT * 0.46);
             float db = (float) (20.0 * Math.log10(Math.max(1e-7, raw * tilt)));
-            float norm = Math.max(0f, Math.min(1f, (db + 66f) / 60f));
+            float lin = Math.max(0f, Math.min(1f, (db + 58f) / 54f));
+            // 轻微指数扩张拉大强弱对比（弱音柔、强拍爆）
+            float norm = (float) Math.pow(lin, 1.32);
             float prev = smoothedBands[b];
-            float alpha = norm > prev ? 0.6f : 0.22f;
+            float alpha = norm > prev ? 0.78f : 0.16f;
             smoothedBands[b] = prev + (norm - prev) * alpha;
             out[b] = smoothedBands[b];
         }

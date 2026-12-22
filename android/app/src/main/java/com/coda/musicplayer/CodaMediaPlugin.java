@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -302,6 +303,120 @@ public class CodaMediaPlugin extends Plugin {
         } catch (Exception ignored) {
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void nativeSyncQueue(PluginCall call) {
+        try {
+            String payload = call.getString("payload", "");
+            if (payload != null && !payload.isEmpty()) {
+                CodaPlaybackService.setPendingQueuePayload(payload);
+                if (serviceStarted || CodaPlaybackService.isServiceAlive()) {
+                    Context ctx = getContext();
+                    Intent i = new Intent(ctx, CodaPlaybackService.class);
+                    i.setAction(CodaPlaybackService.ACTION_SYNC_QUEUE);
+                    safeStartService(ctx, i, false);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getBatteryOptimizationStatus(PluginCall call) {
+        JSObject ret = new JSObject();
+        boolean ignoring = false;
+        try {
+            Context ctx = getContext();
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                ignoring = pm.isIgnoringBatteryOptimizations(ctx.getPackageName());
+            } else {
+                ignoring = true;
+            }
+        } catch (Throwable ignored) {
+        }
+        ret.put("ignoring", ignoring);
+        ret.put("manufacturer", Build.MANUFACTURER != null ? Build.MANUFACTURER : "");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestIgnoreBatteryOptimizations(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            Context ctx = getContext();
+            PowerManager pm = (PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
+            if (pm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && pm.isIgnoringBatteryOptimizations(ctx.getPackageName())) {
+                ret.put("ignoring", true);
+                ret.put("opened", false);
+                call.resolve(ret);
+                return;
+            }
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + ctx.getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(intent);
+            ret.put("ignoring", false);
+            ret.put("opened", true);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            boolean openedFallback = tryOpenOemBackgroundBatteryPage(getContext());
+            if (!openedFallback) {
+                try {
+                    Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(fallback);
+                    openedFallback = true;
+                } catch (Throwable ignored) {
+                }
+            }
+            ret.put("ignoring", false);
+            ret.put("opened", openedFallback);
+            call.resolve(ret);
+        }
+    }
+
+    private boolean tryOpenOemBackgroundBatteryPage(Context ctx) {
+        String brand = ((Build.MANUFACTURER != null ? Build.MANUFACTURER : "") + " " + (Build.BRAND != null ? Build.BRAND : "")).toLowerCase();
+        String[][] candidates;
+        if (brand.contains("vivo") || brand.contains("iqoo")) {
+            candidates = new String[][]{
+                    {"com.iqoo.powersaving", "com.iqoo.powersaving.PowerSavingManagerActivity"},
+                    {"com.vivo.abe", "com.vivo.applicationbehaviorengine.ui.ExcessivePowerManagerActivity"}
+            };
+        } else if (brand.contains("xiaomi") || brand.contains("redmi") || brand.contains("poco")) {
+            candidates = new String[][]{
+                    {"com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"},
+                    {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"}
+            };
+        } else if (brand.contains("oppo") || brand.contains("oneplus") || brand.contains("realme")) {
+            candidates = new String[][]{
+                    {"com.coloros.oppoguardelf", "com.coloros.powermanager.fuelgaue.PowerUsageModelActivity"},
+                    {"com.oplus.battery", "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"}
+            };
+        } else if (brand.contains("huawei") || brand.contains("honor")) {
+            candidates = new String[][]{
+                    {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                    {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"}
+            };
+        } else {
+            return false;
+        }
+        for (String[] pair : candidates) {
+            try {
+                Intent i = new Intent();
+                i.setClassName(pair[0], pair[1]);
+                i.putExtra("package_name", ctx.getPackageName());
+                i.putExtra("package_label", "JoeFree");
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(i);
+                return true;
+            } catch (Throwable ignored) {
+            }
+        }
+        return false;
     }
 
     @PluginMethod

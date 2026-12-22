@@ -74,7 +74,7 @@
                   <p class="text-[11px] mt-0.5" style="color: var(--text-sub);">欧美 · 日韩 · 全球原唱</p>
                 </div>
               </div>
-              <img src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/49/3d/ab/493dab54-f920-9043-6181-80993b8116c9/19UMGIM53909.rgb.jpg/500x500bb.jpg" alt="" class="am-editorial-thumb" />
+              <img id="globalChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/49/3d/ab/493dab54-f920-9043-6181-80993b8116c9/19UMGIM53909.rgb.jpg/600x600bb.jpg" alt="" class="am-editorial-thumb" />
             </button>
             <button
               type="button"
@@ -88,7 +88,7 @@
                   <p class="text-[11px] mt-0.5" style="color: var(--text-sub);">原唱无损 · 实时更新</p>
                 </div>
               </div>
-              <img src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/56/60/a8/5660a842-a60f-f4b1-f3ce-b347b9e97e75/dj.vlstgdwl.jpg/500x500bb.jpg" alt="" class="am-editorial-thumb" />
+              <img id="chineseChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/56/60/a8/5660a842-a60f-f4b1-f3ce-b347b9e97e75/dj.vlstgdwl.jpg/600x600bb.jpg" alt="" class="am-editorial-thumb" />
             </button>
           </div>
 
@@ -352,16 +352,27 @@
             </div>
           </button>
 
-          <!-- 格式塔统一分组：六大平台账号 & 链接导入歌单（从 6 块碎砖升级为 1 张浑然天成的 iOS Inset Grouped 列表） -->
+          <!-- 账号管理（纯净单行入口，零多余说明文字，点击弹出渐变平台抽屉） -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between px-1">
-              <h2 class="text-[13px] font-semibold uppercase tracking-wide" style="color: var(--text-muted);">音乐账号与歌单同步</h2>
-              <span id="connectedAccountBadge" class="text-[11.5px] font-medium" style="color: var(--text-muted);">0/6 已连接</span>
-            </div>
-            <div id="accountCardsGrid" class="am-grouped-card"></div>
+            <button
+              type="button"
+              onclick="openAccountManagerDrawer()"
+              class="w-full am-grouped-card px-4 py-3.5 flex items-center justify-between text-left active:scale-[0.985] transition-transform"
+            >
+              <div class="flex items-center gap-2 min-w-0 pr-2">
+                <span class="text-[14.5px] font-semibold">账号管理</span>
+                <span id="connectedAccountBadge" class="text-[11px] px-2 py-0.5 rounded-full font-medium" style="background: var(--input-bg); color: var(--text-muted);">0/6 已连接</span>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <div id="mineAccountsPreviewDots" class="flex items-center -space-x-1.5"></div>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" class="shrink-0" style="color: var(--text-muted);">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </div>
+            </button>
           </div>
 
-          <!-- 歌单直导入口（支持粘贴网易云分享链接 / 歌单 ID，一首不差还原个人歌单） -->
+          <!-- 歌单直导入口 -->
           <button
             type="button"
             onclick="openImportPlaylistDrawer()"
@@ -375,8 +386,8 @@
                 </svg>
               </span>
               <div class="min-w-0">
-                <div class="text-[14px] font-semibold">通过链接 / 酷狗码导入外部歌单</div>
-                <div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">支持网易云 / QQ / 酷狗概念版分享链接与酷狗码</div>
+                <div class="text-[14px] font-semibold">导入歌单</div>
+                <div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">网易云 · QQ · 酷狗链接与酷狗码</div>
               </div>
             </div>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
@@ -400,7 +411,17 @@
               </button>
               <div id="mineSourcesBody" class="accordion-body">
                 <div class="accordion-inner">
-                  <div class="px-4 pb-2.5 pt-1 flex justify-end" style="border-top: 0.5px solid var(--divider);">
+                  <div class="px-4 pb-2.5 pt-1.5 flex items-center justify-between gap-2" style="border-top: 0.5px solid var(--divider);">
+                    <button
+                      id="probeSourcesBtn"
+                      type="button"
+                      onclick="refreshLiveSourceHealth()"
+                      class="text-[11.5px] font-medium active:opacity-70 flex items-center gap-1"
+                      style="color: var(--text-sub);"
+                    >
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
+                      <span>检测最新音源状态</span>
+                    </button>
                     <button
                       type="button"
                       onclick="openPluginInstallDrawer()"
@@ -705,6 +726,82 @@
         </div>
       </div>
 
+      <!-- iOS 26 风格单行液态玻璃折叠底栏（严格贴合 JoeFree 自身设计语言：左音乐库圆标 | 中黑胶/封面联动迷你胶囊 | 右纯白搜索圆标） -->
+      <div id="appleCollapsedDock" class="apple-collapsed-dock" aria-label="紧凑悬浮控制栏">
+        <button
+          id="collapsedTabBtn"
+          type="button"
+          onclick="handleCollapsedLibraryTap()"
+          aria-label="音乐库"
+          class="apple-collapsed-circle apple-collapsed-left"
+        >
+          <svg id="collapsedTabIconSvg" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="6.5" y="3.2" width="11" height="1.7" rx="0.85" opacity="0.55"></rect>
+            <rect x="5" y="6.1" width="14" height="1.9" rx="0.95" opacity="0.82"></rect>
+            <path fill-rule="evenodd" d="M7 9.3h10a3.2 3.2 0 0 1 3.2 3.2v5a3.2 3.2 0 0 1-3.2 3.2H7a3.2 3.2 0 0 1-3.2-3.2v-5A3.2 3.2 0 0 1 7 9.3zm7.9 2.4a.65.65 0 0 0-.82-.62l-3.4.9a.65.65 0 0 0-.48.63v3.26a1.48 1.48 0 1 0 1.15 1.44V13.4l2.4-.63v1.83a1.48 1.48 0 1 0 1.15 1.44v-4.34z"></path>
+          </svg>
+        </button>
+
+        <div
+          id="collapsedMiniPill"
+          onclick="openFullPlayerFromCollapsed()"
+          role="button"
+          tabindex="0"
+          aria-label="展开全屏播放页"
+          class="apple-collapsed-pill"
+        >
+          <div id="collapsedVinylDisc" class="vinyl-disc-shell collapsed-disc-shell w-[34px] h-[34px] p-[4.5px]">
+            <div id="collapsedVinylRotor" class="w-full h-full rounded-full overflow-hidden">
+              <img id="collapsedCoverImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" onerror="if(window.handleActiveCoverError)handleActiveCoverError(this, 'current')" alt="封面" class="w-full h-full object-cover rounded-full" />
+            </div>
+          </div>
+          <div class="flex-1 min-w-0 px-2.5 leading-tight">
+            <div id="collapsedTitleText" class="text-[12.5px] font-semibold truncate">Black</div>
+            <div id="collapsedArtistText" class="text-[10.5px] truncate opacity-65">G-DRAGON/JENNIE</div>
+          </div>
+          <button
+            id="collapsedPlayBtn"
+            type="button"
+            onclick="event.stopPropagation(); togglePlayPause()"
+            aria-label="播放或暂停"
+            class="apple-collapsed-play-btn w-8 h-8 shrink-0 flex items-center justify-center relative"
+          >
+            <svg width="30" height="30" viewBox="0 0 32 32" class="mini-progress-ring-svg -rotate-90">
+              <circle cx="16" cy="16" r="13.2" fill="none" stroke="var(--capsule-ring-track)" stroke-width="2"></circle>
+              <circle
+                id="collapsedProgressCircle"
+                cx="16"
+                cy="16"
+                r="13.2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.1"
+                stroke-linecap="round"
+                stroke-dasharray="82.94"
+                stroke-dashoffset="82.94"
+              ></circle>
+            </svg>
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" class="collapsed-play-icon-svg absolute">
+              <path id="collapsedMorphLeft" d="M6.8,4.6 L19.8,12 L19.8,12 L6.8,19.4 Z"></path>
+              <path id="collapsedMorphRight" d="M13.5,8.6 L19.8,12 L19.8,12 L13.5,15.4 Z" opacity="0"></path>
+            </svg>
+          </button>
+        </div>
+
+        <button
+          id="collapsedSearchBtn"
+          type="button"
+          onclick="openSearchFromCollapsed()"
+          aria-label="快捷搜索"
+          class="apple-collapsed-circle apple-collapsed-right"
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.8"></circle>
+            <line x1="16.2" y1="16.2" x2="20.6" y2="20.6"></line>
+          </svg>
+        </button>
+      </div>
+
       <!-- 共享元素飞行黑胶层 (True FLIP 弧线过渡专用) -->
       <div id="heroVinylFloater" class="vinyl-disc-shell">
         <div id="heroVinylInner" class="w-[73%] h-[73%] rounded-full overflow-hidden">
@@ -714,17 +811,24 @@
 
       <!-- 全屏沉浸式播放页 -->
       <section id="fullPlayerOverlay" class="full-player-overlay" aria-label="全屏播放页">
-        <div id="fullPullHandle" class="pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab">
+        <!-- Apple Music 同款动态流体专辑封面背景（纯 GPU 3 层柔光云缓慢旋流，暂停时自动静止省电） -->
+        <div id="fullAppleMeshBg" class="apple-mesh-bg" aria-hidden="true">
+          <div class="apple-mesh-blob apple-mesh-blob-1"></div>
+          <div class="apple-mesh-blob apple-mesh-blob-2"></div>
+          <div class="apple-mesh-blob apple-mesh-blob-3"></div>
+          <div class="apple-mesh-scrim"></div>
+        </div>
+        <div id="fullPullHandle" class="pt-2.5 pb-1 flex justify-center shrink-0 cursor-grab relative z-[2]">
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
 
-        <!-- 顶栏：左侧收起箭头 | 中间严格对称居中音源通道 | 右侧隐形占位保持绝对居中 -->
-        <div id="fullTopHeader" class="px-5 pt-1 pb-2 flex items-center justify-between shrink-0">
+        <!-- 顶栏：Apple Music 同款无黑底半透融光收起键 | 居中柔和音源微胶囊 -->
+        <div id="fullTopHeader" class="px-5 pt-1 pb-2 flex items-center justify-between shrink-0 relative z-[2]">
           <button
             type="button"
             onclick="closeFullPlayer()"
             aria-label="收起播放页"
-            class="w-9 h-9 rounded-full coda-card flex items-center justify-center active:scale-90 transition-transform"
+            class="full-chrome-pill w-9 h-9 rounded-full flex items-center justify-center active:scale-90 transition-transform"
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="6 9 12 15 18 9"></polyline>
@@ -732,15 +836,14 @@
           </button>
 
           <div class="full-source-channel-wrap flex flex-col items-center">
-            <span class="text-[10px]" style="color: var(--text-muted);">当前音源通道</span>
             <button
               type="button"
               onclick="cycleTrackPluginSource()"
-              title="切换并重新解析真实音源通道"
-              class="mt-0.5 px-2.5 py-0.5 rounded-full coda-card flex items-center gap-1 text-[11px] font-semibold text-amber-400 active:scale-95 transition-transform"
+              title="切换音源通道"
+              class="full-chrome-pill px-3 py-1 rounded-full flex items-center gap-1.5 text-[11.5px] font-medium active:scale-95 transition-transform"
             >
               <span id="fullSourceBadge">酷狗概念无损源</span>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="opacity-70">
                 <polyline points="23 4 23 10 17 10"></polyline>
                 <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
               </svg>
@@ -766,49 +869,74 @@
               </button>
             </div>
             <div class="flex items-center gap-1.5 shrink-0 relative">
-              <div class="lyric-trans-group">
-                <button
-                  id="lyricTranslateBtn"
-                  type="button"
-                  onclick="toggleLyricTranslation()"
-                  aria-label="切换歌词翻译"
-                  class="lyric-trans-btn"
-                >
-                  <span class="text-[12px] font-bold leading-none">译</span>
-                </button>
-                <button
-                  id="lyricLangBtn"
-                  type="button"
-                  onclick="toggleLyricLangPopover(event)"
-                  aria-label="选择翻译语言"
-                  class="lyric-lang-btn"
-                >
-                  <span id="lyricLangLabel" class="text-[10.5px] font-semibold">中</span>
-                  <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                </button>
-              </div>
+              <button
+                id="lyricTranslateBtn"
+                type="button"
+                onclick="handleLyricTranslateTap(event)"
+                aria-label="歌词翻译与语种设置"
+                class="lyric-trans-circle-btn"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <!-- 左上镂空 A 气泡 -->
+                  <path d="M5.2 4.4h7.1c1.1 0 2 .9 2 2v2.4H12.7V6.4c0-.28-.22-.5-.5-.5H5.2c-.28 0-.5.22-.5.5v4.8c0 .28.22.5.5.5h.9v1.55l1.85-1.55H9.6v1.5H8.5L5.7 15.5c-.48.4-1.2.06-1.2-.57v-1.73h-.1a1.9 1.9 0 0 1-1.9-1.9V6.4c0-1.1.9-2 2-2h.7z" fill="currentColor"></path>
+                  <path d="M7.65 10.65L8.45 7.4h1.1l.8 3.25h-1l-.16-.72H8.81l-.16.72h-1zm1.35-1.5h.02l-.01-.04-.01.04z" fill="currentColor"></path>
+                  <!-- 右下实心 文 气泡 -->
+                  <rect x="9.6" y="9.4" width="11.6" height="8.6" rx="2.3" fill="currentColor"></rect>
+                  <path d="M16.2 17.5l2.4 2.25c.42.39 1.1.09 1.1-.48V17.4h-3.5z" fill="currentColor"></path>
+                  <path d="M15.4 11.1v1.05m-2.75 0h5.5m-1.1 0c-.38 1.52-1.25 2.75-2.65 3.62m-.45-2.78c.68 1.12 1.68 2.08 3.1 2.78" stroke="var(--trans-cutout, #14151a)" stroke-width="1.38" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
+              </button>
               <div id="lyricLangPopover" class="lyric-lang-popover" onclick="event.stopPropagation()">
-                <div class="text-[10.5px] font-semibold px-2.5 py-1" style="color: var(--text-muted);">歌词翻译目标语言</div>
-                <button type="button" data-lang="zh-CN" onclick="selectLyricTargetLang('zh-CN')" class="lyric-lang-opt">简体中文 (优先官方精译)</button>
-                <button type="button" data-lang="en" onclick="selectLyricTargetLang('en')" class="lyric-lang-opt">English (英语)</button>
-                <button type="button" data-lang="ja" onclick="selectLyricTargetLang('ja')" class="lyric-lang-opt">日本語 (日语)</button>
-                <button type="button" data-lang="ko" onclick="selectLyricTargetLang('ko')" class="lyric-lang-opt">한국어 (韩语)</button>
-                <button type="button" data-lang="fr" onclick="selectLyricTargetLang('fr')" class="lyric-lang-opt">Français (法语)</button>
-                <button type="button" data-lang="es" onclick="selectLyricTargetLang('es')" class="lyric-lang-opt">Español (西班牙语)</button>
-                <button type="button" data-lang="roma" onclick="selectLyricTargetLang('roma')" class="lyric-lang-opt">音译 / 罗马音 (日韩)</button>
-                <div class="mt-1.5 pt-1.5 space-y-1.5" style="border-top: 0.5px solid var(--divider);">
-                  <div class="flex items-center justify-between px-2">
-                    <span class="text-[10.5px] font-semibold" style="color: var(--text-muted);">歌词校准</span>
-                    <span id="lyricOffsetLabel" class="text-[10.5px] font-mono tabular-nums" style="color: var(--text-sub);">0.0s</span>
+                <div class="am-ctx-group">
+                  <button
+                    id="lyricTransToggleRow"
+                    type="button"
+                    onclick="toggleLyricTranslation()"
+                    class="am-ctx-row"
+                  >
+                    <span>显示翻译</span>
+                    <span class="flex items-center gap-1.5">
+                      <span id="lyricLangLabel" class="text-[11px] opacity-55">中</span>
+                      <svg id="lyricTransCheckSvg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="opacity-0 transition-opacity"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    </span>
+                  </button>
+                  <button
+                    id="lyricRomaToggleRow"
+                    type="button"
+                    onclick="toggleLyricRomaQuick()"
+                    class="am-ctx-row"
+                  >
+                    <span>显示音译</span>
+                    <svg id="lyricRomaCheckSvg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="opacity-0 transition-opacity"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                  </button>
+                </div>
+
+                <div class="am-ctx-divider"></div>
+
+                <div class="px-2.5 pt-1.5 pb-1 text-[10px] font-medium" style="color: var(--text-muted);">语言</div>
+                <div class="grid grid-cols-2 gap-1 px-1.5 pb-1.5">
+                  <button type="button" data-lang="zh-CN" onclick="selectLyricTargetLang('zh-CN')" class="lyric-lang-opt">简体中文</button>
+                  <button type="button" data-lang="en" onclick="selectLyricTargetLang('en')" class="lyric-lang-opt">English</button>
+                  <button type="button" data-lang="ja" onclick="selectLyricTargetLang('ja')" class="lyric-lang-opt">日本語</button>
+                  <button type="button" data-lang="ko" onclick="selectLyricTargetLang('ko')" class="lyric-lang-opt">한국어</button>
+                  <button type="button" data-lang="fr" onclick="selectLyricTargetLang('fr')" class="lyric-lang-opt">Français</button>
+                  <button type="button" data-lang="es" onclick="selectLyricTargetLang('es')" class="lyric-lang-opt">Español</button>
+                </div>
+
+                <div class="am-ctx-divider"></div>
+
+                <div class="px-2.5 py-2 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[12px] font-medium">时间校准</span>
+                    <div class="inline-flex items-center gap-1 rounded-full px-1 py-0.5" style="background: rgba(255,255,255,0.08);">
+                      <button type="button" onclick="adjustLyricOffset(-0.5)" class="w-6 h-5 rounded-full flex items-center justify-center text-[13px] font-semibold active:scale-90">−</button>
+                      <button type="button" onclick="adjustLyricOffset(0)" class="px-1.5 h-5 text-[11px] font-mono tabular-nums opacity-85" title="点击归零"><span id="lyricOffsetLabel">0.0s</span></button>
+                      <button type="button" onclick="adjustLyricOffset(0.5)" class="w-6 h-5 rounded-full flex items-center justify-center text-[13px] font-semibold active:scale-90">+</button>
+                    </div>
                   </div>
-                  <div class="grid grid-cols-3 gap-1 px-1">
-                    <button type="button" onclick="adjustLyricOffset(-0.5)" class="py-1 rounded-lg text-[11px] font-semibold coda-card active:scale-95">慢 -0.5s</button>
-                    <button type="button" onclick="adjustLyricOffset(0)" class="py-1 rounded-lg text-[11px] font-semibold coda-card active:scale-95">归零</button>
-                    <button type="button" onclick="adjustLyricOffset(0.5)" class="py-1 rounded-lg text-[11px] font-semibold coda-card active:scale-95">快 +0.5s</button>
-                  </div>
-                  <button type="button" onclick="toggleLyricSweepMode()" class="lyric-lang-opt flex items-center justify-between">
-                    <span>高亮效果</span>
-                    <span id="lyricSweepModeLabel" class="text-[10.5px] font-semibold" style="color: #fa233b;">逐句渐进</span>
+                  <button type="button" onclick="toggleLyricSweepMode()" class="w-full flex items-center justify-between text-[12px] font-medium active:opacity-70">
+                    <span>高亮方式</span>
+                    <span id="lyricSweepModeLabel" class="text-[11.5px] opacity-65">逐句渐进</span>
                   </button>
                 </div>
               </div>
@@ -816,9 +944,9 @@
                 type="button"
                 onclick="toggleCurrentLike()"
                 aria-label="喜欢"
-                class="w-9 h-9 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+                class="w-9 h-9 rounded-full bg-transparent border-0 shadow-none flex items-center justify-center shrink-0 active:scale-90 transition-transform"
               >
-                <svg id="compactHeartSvg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg id="compactHeartSvg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                 </svg>
               </button>
@@ -852,14 +980,14 @@
                 type="button"
                 onclick="event.stopPropagation(); toggleCurrentLike()"
                 aria-label="喜欢"
-                class="w-10 h-10 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+                class="w-10 h-10 rounded-full bg-transparent border-0 shadow-none flex items-center justify-center shrink-0 active:scale-90 transition-transform"
               >
-                <svg id="fullHeartSvg" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <svg id="fullHeartSvg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
                 </svg>
               </button>
             </div>
-            <div class="mt-4 space-y-1 min-h-[54px] cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
+            <div class="mt-3 space-y-1 min-h-[48px] cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
               <p id="vinylSingleLyricLine" class="lyric-sweep-active text-[16px] font-semibold leading-snug line-clamp-1"></p>
               <p id="vinylSingleLyricTrans" class="hidden text-[12.5px] font-medium leading-snug line-clamp-1" style="color: var(--text-sub);"></p>
               <p id="vinylNextLyricLine" class="text-[13.5px] font-normal leading-snug line-clamp-1 transition-opacity duration-300" style="color: var(--text-muted);"></p>
@@ -870,8 +998,8 @@
           <div id="lyricsScrollStage" class="lyrics-scroll-stage no-scrollbar"></div>
         </div>
 
-        <!-- 底部播放控制区（歌词模式 1.5 秒无操作自动丝滑隐藏，轻触屏幕即刻唤起） -->
-        <div id="fullPlayerControls" class="full-player-controls px-6 pt-2 pb-5 shrink-0 space-y-3 relative">
+        <!-- 底部播放控制区（歌词模式 1 秒无操作自动丝滑隐藏，轻触底部或滚动歌词即刻唤起） -->
+        <div id="fullPlayerControls" class="full-player-controls px-6 pt-2 pb-6 shrink-0 space-y-4 relative">
           <div>
             <div id="smoothSeekWrap" class="smooth-seek-wrap">
               <div class="smooth-seek-track">
@@ -881,16 +1009,15 @@
             </div>
             <div class="flex items-center justify-between text-[11px] font-medium -mt-0.5" style="color: var(--text-muted);">
               <span id="seekCurrentTime" class="tabular-nums">00:00</span>
-              <!-- Apple Music 同款进度条正下方中间「音质与音源切换微胶囊」（不突兀、一眼可点） -->
+              <!-- Apple Music 无损徽标风格：轻盈半透微胶囊，自然融入流体背景 -->
               <button
                 id="qualitySelectorBtn"
                 type="button"
                 onclick="openQualitySourceDrawer()"
-                class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold active:scale-95 transition-transform"
-                style="background: var(--card-bg); color: var(--text-sub); border: 0.5px solid var(--card-border);"
+                class="full-chrome-pill full-quality-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium active:scale-95 transition-transform"
               >
                 <span id="seekCenterHint">高品 320K</span>
-                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                <svg width="9.5" height="9.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" class="opacity-70"><polyline points="6 9 12 15 18 9"></polyline></svg>
               </button>
               <span id="seekTotalTime" class="tabular-nums">00:30</span>
             </div>
@@ -1173,6 +1300,25 @@
         </div>
       </div>
 
+      <!-- 底部抽屉 2.5：抽屉式丝滑弹出「账号管理」（图一同款 6 大平台渐变大胶囊卡片） -->
+      <div id="accountManagerDrawer" class="bottom-sheet-drawer px-4 pt-3 max-h-[82%] flex flex-col">
+        <div class="pb-2 flex justify-center shrink-0">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="px-1 pb-3 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[16px] font-bold tracking-tight">账号管理</h3>
+            <span id="accountManagerCountBadge" class="text-[11px] px-2 py-0.5 rounded-full font-medium" style="background: var(--card-bg); color: var(--text-muted);">0/6 已连接</span>
+          </div>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭账号管理" class="w-7 h-7 rounded-full coda-card flex items-center justify-center shrink-0">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+        <div class="flex-1 min-h-0 overflow-y-auto no-scrollbar pb-2">
+          <div id="accountCardsGrid" class="acc-banner-stack"></div>
+        </div>
+      </div>
+
       <!-- 底部抽屉 3：六大平台授权登录抽屉（扫码登录 / Cookie 本地凭证直连 双切换 + 退出账号） -->
       <div id="accountLoginDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3.5 max-h-[82%] overflow-y-auto no-scrollbar">
         <div class="flex justify-center pb-0.5">
@@ -1345,17 +1491,30 @@
           </button>
         </div>
 
-        <!-- 分组 1：外观与显示（默认收起，右侧显示当前状态摘要，绝不占满整屏） -->
+        <!-- 分组 1：外观与个性（Apple iOS Inset-Grouped 精致分组） -->
         <div class="space-y-1.5 shrink-0">
-          <div class="text-[10.5px] font-semibold uppercase tracking-wider px-1" style="color: var(--text-muted);">外观与显示</div>
+          <div class="text-[11px] font-medium tracking-wide px-1.5" style="color: var(--text-muted);">外观与个性</div>
           <div class="am-grouped-card">
-            <div class="px-3 py-2.5">
+            <button
+              id="settingsPersonalizeBtn"
+              type="button"
+              onclick="openPersonalizeDrawer()"
+              class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70"
+            >
+              <span class="text-[13.5px] font-medium">个性化</span>
+              <div class="flex items-center gap-1.5">
+                <span id="settingsPersonalizeSummary" class="text-[11.5px]" style="color: var(--text-muted);">黑胶 · 进度环</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </div>
+            </button>
+
+            <div class="px-3.5 py-3" style="border-top: 0.5px solid var(--divider);">
               <button
                 type="button"
                 onclick="toggleSettingsAccordion('theme')"
                 class="w-full flex items-center justify-between text-left"
               >
-                <span class="text-[13px] font-semibold">主题与壁纸</span>
+                <span class="text-[13.5px] font-medium">主题与壁纸</span>
                 <div class="flex items-center gap-1.5">
                   <span id="settingsThemeSummary" class="text-[11px]" style="color: var(--text-muted);">深色</span>
                   <svg id="accArrow-theme" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="transition-transform duration-200" style="color: var(--text-muted);">
@@ -1421,15 +1580,15 @@
               </div>
             </div>
 
-            <div class="px-3 py-2.5" style="border-top: 0.5px solid var(--divider);">
+            <div class="px-3.5 py-3" style="border-top: 0.5px solid var(--divider);">
               <button
                 type="button"
                 onclick="toggleSettingsAccordion('fps')"
                 class="w-full flex items-center justify-between text-left"
               >
-                <span class="text-[13px] font-semibold">画面与材质</span>
+                <span class="text-[13.5px] font-medium">帧率</span>
                 <div class="flex items-center gap-1.5">
-                  <span id="settingsVisualSummary" class="text-[11px]" style="color: var(--text-muted);">实体</span>
+                  <span id="settingsVisualSummary" class="text-[11px]" style="color: var(--text-muted);">最高</span>
                   <svg id="accArrow-fps" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="transition-transform duration-200" style="color: var(--text-muted);">
                     <polyline points="6 9 12 15 18 9"></polyline>
                   </svg>
@@ -1453,19 +1612,6 @@
                     </button>
                   </div>
                   <p id="rocketExhaustHint" class="text-[10px] px-0.5" style="color: var(--text-muted);">再次点击「最高」可关闭尾气</p>
-
-                  <!-- Apple Music 风格界面材质双切换：实体（沉稳清晰）| 玻璃（液态通透），深浅主题全兼容 -->
-                  <div class="pt-2 space-y-1.5" style="border-top: 0.5px solid var(--divider);">
-                    <div class="flex items-center justify-between px-0.5">
-                      <span class="text-[11px] font-medium" style="color: var(--text-sub);">界面材质</span>
-                      <span id="surfaceStyleHint" class="text-[10px]" style="color: var(--text-muted);">沉稳清晰</span>
-                    </div>
-                    <div class="surface-seg-wrap">
-                      <div class="surface-seg-pill"></div>
-                      <button type="button" data-surface-opt="solid" onclick="selectSurfaceStyle('solid')" class="surface-seg-btn">实体</button>
-                      <button type="button" data-surface-opt="glass" onclick="selectSurfaceStyle('glass')" class="surface-seg-btn">玻璃</button>
-                    </div>
-                  </div>
                   </div>
                 </div>
               </div>
@@ -1473,37 +1619,21 @@
           </div>
         </div>
 
-        <!-- 分组 2：系统能力（纯文字 Apple Inset Grouped 极简排版，无多余图标块与重复开关） -->
+        <!-- 分组 2：系统能力（整合为极简单行入口，点击底部弹出宽敞抽屉，彻底告别窄栏折行杂乱） -->
         <div class="space-y-1.5 shrink-0">
-          <div class="text-[10.5px] font-semibold uppercase tracking-wider px-1" style="color: var(--text-muted);">系统能力</div>
+          <div class="text-[11px] font-medium tracking-wide px-1.5" style="color: var(--text-muted);">系统</div>
           <div class="am-grouped-card">
             <button
-              id="originIslandNativeBtn"
+              id="settingsSystemCapBtn"
               type="button"
-              onclick="openOriginIslandGuideDrawer()"
-              class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70"
+              onclick="openSystemCapDrawer()"
+              class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70"
             >
-              <div class="min-w-0 flex-1 pr-2">
-                <div class="text-[13px] font-medium">vivo 原生原子岛</div>
-                <div id="originIslandNativeHint" class="text-[10.5px] mt-0.5 leading-snug" style="color: var(--text-muted);">OriginOS 6 顶栏胶囊与实时歌词</div>
+              <span class="text-[13.5px] font-medium">系统能力</span>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[11.5px]" style="color: var(--text-muted);">原子岛 · 后台 · 通知</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <span id="originIslandNativeStatus" class="text-[11px] font-semibold text-rose-500">去配置</span>
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
-              </div>
-            </button>
-
-            <button
-              id="notifStyleToggleBtn"
-              type="button"
-              onclick="cycleNotificationStyle()"
-              class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70"
-            >
-              <div class="min-w-0 flex-1 pr-2">
-                <div class="text-[13px] font-medium">通知栏卡片样式</div>
-                <div class="text-[10.5px] mt-0.5 leading-snug" style="color: var(--text-muted);">vivo 居中进度 / 系统 MediaStyle</div>
-              </div>
-              <span id="notifStyleSummary" class="text-[11px] font-semibold text-sky-400 shrink-0">自动适配</span>
             </button>
           </div>
         </div>
@@ -1527,13 +1657,157 @@
             <button type="button" onclick="openAboutUpdateDrawer()" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
               <span class="text-[13px] font-medium">关于软件 · 更新</span>
               <div class="flex items-center gap-1">
-                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.21</span>
+                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.13</span>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </div>
             </button>
           </div>
         </div>
       </aside>
+
+      <!-- 底部抽屉：「个性化」外观与播放细节实时自定义面板 -->
+      <div id="personalizeDrawer" class="bottom-sheet-drawer px-5 pt-3.5 pb-6 space-y-4 max-h-[84%] overflow-y-auto no-scrollbar">
+        <div class="flex justify-center">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-[16px] font-semibold tracking-tight">个性化</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭个性化" class="w-7 h-7 rounded-full coda-card flex items-center justify-center active:scale-90">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <!-- 实时动态预览舞台：滑动下方胶囊即时看见胶囊/封面/进度环变化 -->
+        <div class="personalize-preview-stage">
+          <div class="personalize-preview-pill">
+            <div id="previewDiscShell" class="vinyl-disc-shell personalize-preview-disc w-[38px] h-[38px] p-[5px]">
+              <div class="w-full h-full rounded-full overflow-hidden">
+                <img id="personalizePreviewCover" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" alt="预览封面" class="w-full h-full object-cover rounded-full" />
+              </div>
+            </div>
+            <div class="flex-1 min-w-0 px-2.5 leading-tight">
+              <div id="personalizePreviewTitle" class="text-[12.5px] font-semibold truncate">JoeFree</div>
+              <div id="personalizePreviewArtist" class="text-[10.5px] truncate opacity-60">实时预览当前外观</div>
+            </div>
+            <div class="w-8 h-8 relative inline-flex items-center justify-center shrink-0">
+              <svg width="30" height="30" viewBox="0 0 32 32" class="mini-progress-ring-svg -rotate-90">
+                <circle cx="16" cy="16" r="13.2" fill="none" stroke="var(--capsule-ring-track)" stroke-width="2"></circle>
+                <circle cx="16" cy="16" r="13.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-dasharray="82.94" stroke-dashoffset="26"></circle>
+              </svg>
+              <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="currentColor" class="personalize-preview-play-svg absolute">
+                <rect x="6" y="5" width="4" height="14" rx="1.2"></rect>
+                <rect x="14" y="5" width="4" height="14" rx="1.2"></rect>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- 分组卡片：全局外观控件（极简短命名 + iOS 分段滑块） -->
+        <div class="am-grouped-card">
+          <div class="px-3.5 py-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[13.5px] font-medium">封面形态</span>
+              <span id="coverStyleHint" class="text-[11.5px]" style="color: var(--text-muted);">经典黑胶</span>
+            </div>
+            <div id="coverStyleSeg" class="ios-seg-control ios-seg-2" role="radiogroup" aria-label="封面形态">
+              <div id="coverStyleThumb" class="ios-seg-thumb"></div>
+              <button type="button" data-cover-opt="vinyl" onclick="selectCoverStyle('vinyl')" class="ios-seg-btn active">黑胶</button>
+              <button type="button" data-cover-opt="artwork" onclick="selectCoverStyle('artwork')" class="ios-seg-btn">封面</button>
+            </div>
+          </div>
+
+          <div class="px-3.5 py-3.5 space-y-2.5" style="border-top: 0.5px solid var(--divider);">
+            <div class="flex items-center justify-between">
+              <span class="text-[13.5px] font-medium">播放进度环</span>
+              <span id="playRingHint" class="text-[11.5px]" style="color: var(--text-muted);">已显示</span>
+            </div>
+            <div id="playRingSeg" class="ios-seg-control ios-seg-2" role="radiogroup" aria-label="播放进度环">
+              <div id="playRingThumb" class="ios-seg-thumb"></div>
+              <button type="button" data-ring-opt="show" onclick="selectPlayRingMode('show')" class="ios-seg-btn active">显示</button>
+              <button type="button" data-ring-opt="hide" onclick="selectPlayRingMode('hide')" class="ios-seg-btn">隐藏</button>
+            </div>
+          </div>
+
+          <div class="px-3.5 py-3.5 space-y-2.5" style="border-top: 0.5px solid var(--divider);">
+            <div class="flex items-center justify-between">
+              <span class="text-[13.5px] font-medium">外观材质</span>
+              <span id="personalizeSurfaceHint" class="text-[11.5px]" style="color: var(--text-muted);">沉稳哑光</span>
+            </div>
+            <div id="personalizeSurfaceSeg" class="ios-seg-control ios-seg-2" role="radiogroup" aria-label="外观材质">
+              <div id="personalizeSurfaceThumb" class="ios-seg-thumb"></div>
+              <button type="button" data-psurf-opt="solid" onclick="selectSurfaceStyle('solid')" class="ios-seg-btn active">实体</button>
+              <button type="button" data-psurf-opt="glass" onclick="selectSurfaceStyle('glass')" class="ios-seg-btn">玻璃</button>
+            </div>
+          </div>
+
+          <button type="button" onclick="toggleLyricsSpectrum()" class="am-grouped-row w-full text-left py-3.5 px-3.5 active:opacity-75">
+            <span class="text-[13.5px] font-medium">沉浸频谱</span>
+            <span id="personalizeSpectrumSwitch" class="ios-switch on" role="switch" aria-checked="true">
+              <span class="ios-switch-thumb"></span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 底部抽屉：「系统能力」宽敞整洁抽屉（原子岛 / 后台连播 / 通知样式） -->
+      <div id="systemCapDrawer" class="bottom-sheet-drawer px-5 pt-3.5 pb-6 space-y-4 max-h-[80%] overflow-y-auto no-scrollbar">
+        <div class="flex justify-center">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-[16px] font-semibold tracking-tight">系统能力</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭系统能力" class="w-7 h-7 rounded-full coda-card flex items-center justify-center active:scale-90">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <div class="am-grouped-card">
+          <button
+            id="originIslandNativeBtn"
+            type="button"
+            onclick="openOriginIslandGuideDrawer()"
+            class="am-grouped-row w-full text-left py-3.5 px-4 active:opacity-75"
+          >
+            <div class="min-w-0 flex-1 pr-3">
+              <div class="text-[14px] font-medium">原生原子岛</div>
+              <div id="originIslandNativeHint" class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">OriginOS 6 顶栏胶囊与实时歌词</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span id="originIslandNativeStatus" class="text-[12px] font-medium" style="color: var(--text-sub);">去配置</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </div>
+          </button>
+
+          <button
+            id="batteryOptBtn"
+            type="button"
+            onclick="handleBatteryOptTap()"
+            class="am-grouped-row w-full text-left py-3.5 px-4 active:opacity-75"
+          >
+            <div class="min-w-0 flex-1 pr-3">
+              <div class="text-[14px] font-medium">后台连播保护</div>
+              <div class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">息屏防冻结，保持自动切歌连播</div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span id="batteryOptStatus" class="text-[12px] font-medium" style="color: var(--text-sub);">去开启</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </div>
+          </button>
+
+          <button
+            id="notifStyleToggleBtn"
+            type="button"
+            onclick="cycleNotificationStyle()"
+            class="am-grouped-row w-full text-left py-3.5 px-4 active:opacity-75"
+          >
+            <div class="min-w-0 flex-1 pr-3">
+              <div class="text-[14px] font-medium">通知栏样式</div>
+              <div class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">vivo 居中进度 / 系统 MediaStyle</div>
+            </div>
+            <span id="notifStyleSummary" class="text-[12px] font-medium shrink-0" style="color: var(--text-sub);">自动适配</span>
+          </button>
+        </div>
+      </div>
 
       <!-- 底部抽屉 6：Apple Music 风格「更多操作 & 定时关闭」半屏面板 -->
       <div id="moreActionDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-4 max-h-[82%] overflow-y-auto no-scrollbar">
@@ -1547,11 +1821,11 @@
           </button>
         </div>
 
-        <!-- 快捷功能组（彻底告别堆砌：定时关闭收进简洁单行入口，点击滑出专属简洁定时面板） -->
+        <!-- 快捷功能组（统一克制单色图标 + 简短原生命名，零花哨色块与冗长文案） -->
         <div class="am-grouped-card">
-          <button type="button" onclick="openSleepTimerDrawer()" class="am-grouped-row w-full text-left active:opacity-75">
+          <button type="button" onclick="openSleepTimerDrawer()" class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-75">
             <div class="flex items-center gap-3 min-w-0">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-main);">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-sub);">
                 <line x1="10" y1="2" x2="14" y2="2"></line>
                 <circle cx="12" cy="13" r="8"></circle>
                 <polyline points="12 9 12 13 15 14.5"></polyline>
@@ -1559,57 +1833,52 @@
               <span class="text-[14px] font-medium">定时关闭</span>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <span id="sleepTimerStatusLabel" class="text-[12px] font-medium tabular-nums" style="color: var(--text-muted);">未开启</span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              <span id="sleepTimerStatusLabel" class="text-[12px] tabular-nums" style="color: var(--text-muted);">未开启</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </div>
           </button>
-          <button type="button" onclick="toggleLyricsSpectrum()" class="am-grouped-row w-full text-left active:opacity-80">
+          <button type="button" onclick="toggleLyricsSpectrum()" class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-80">
             <div class="flex items-center gap-3 min-w-0">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"><line x1="4" y1="15" x2="4" y2="9"></line><line x1="9" y1="19" x2="9" y2="5"></line><line x1="14" y1="16" x2="14" y2="8"></line><line x1="19" y1="20" x2="19" y2="4"></line></svg>
-              <div class="min-w-0">
-                <div class="text-[14px] font-medium">歌词沉浸律动频谱</div>
-                <div id="lyricsSpectrumToggleLabel" class="text-[10.5px]" style="color: var(--text-muted);">已开启 · 隐藏底栏后随高低音跃动</div>
-              </div>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" style="color: var(--text-sub);"><line x1="4" y1="15" x2="4" y2="9"></line><line x1="9" y1="19" x2="9" y2="5"></line><line x1="14" y1="16" x2="14" y2="8"></line><line x1="19" y1="20" x2="19" y2="4"></line></svg>
+              <span class="text-[14px] font-medium">沉浸频谱</span>
             </div>
-            <span id="lyricsSpectrumSwitch" class="ios-switch on" aria-hidden="true"><span class="ios-switch-thumb"></span></span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="lyricsSpectrumToggleLabel" class="text-[11.5px]" style="color: var(--text-muted);">已开启</span>
+              <span id="lyricsSpectrumSwitch" class="ios-switch on" aria-hidden="true"><span class="ios-switch-thumb"></span></span>
+            </div>
           </button>
-          <button type="button" onclick="openAddToPlaylistDrawer()" class="am-grouped-row w-full text-left active:opacity-70">
+          <button type="button" onclick="openAddToPlaylistDrawer()" class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70">
             <div class="flex items-center gap-3">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fa233b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"></path></svg>
-              <span class="text-[14px] font-medium">收藏到歌单</span>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color: var(--text-sub);"><path d="M12 5v14M5 12h14"></path></svg>
+              <span class="text-[14px] font-medium">加入歌单</span>
             </div>
-            <span class="text-[12px]" style="color: var(--text-muted);">自创 / 导入歌单 ›</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
-          <button type="button" onclick="openQualitySourceDrawer()" class="am-grouped-row w-full text-left active:opacity-70">
+          <button type="button" onclick="openQualitySourceDrawer()" class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70">
             <div class="flex items-center gap-3">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-sub);"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
-              <span class="text-[14px] font-medium">音质查看与音源通道切换</span>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="color: var(--text-sub);"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>
+              <span class="text-[14px] font-medium">音质与音源</span>
             </div>
-            <span id="moreQualitySummary" class="text-[12px]" style="color: var(--text-muted);">320K</span>
+            <div class="flex items-center gap-1 shrink-0">
+              <span id="moreQualitySummary" class="text-[12px]" style="color: var(--text-muted);">320K</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </div>
           </button>
-          <button type="button" onclick="closeAllDrawers(); triggerLocalAudioImport()" class="am-grouped-row w-full text-left active:opacity-70">
+          <button type="button" onclick="closeAllDrawers(); triggerLocalAudioImport()" class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70">
             <div class="flex items-center gap-3">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-sub);"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
-              <span class="text-[14px] font-medium">从手机文件夹导入本地音频</span>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" style="color: var(--text-sub);"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>
+              <span class="text-[14px] font-medium">导入本地音频</span>
             </div>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
         </div>
 
-        <!-- Apple Music 风格「智能过渡 · AutoMix」滑动分段选择器 -->
-        <div class="p-3.5 rounded-2xl coda-card space-y-2.5">
+        <!-- 智能过渡分段滑块（极简无冗余提示） -->
+        <div class="am-grouped-card px-3.5 py-3.5 space-y-2.5">
           <div class="flex items-center justify-between">
-            <div class="flex items-center gap-2">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M2 12c2.5-4 5.5-4 8 0s5.5 4 8 0 2.5-4 4 0"></path>
-              </svg>
-              <span class="text-[13.5px] font-semibold">智能过渡</span>
-            </div>
-            <span id="smartTransitionStatusLabel" class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">已关闭</span>
+            <span class="text-[13.5px] font-medium">智能过渡</span>
+            <span id="smartTransitionStatusLabel" class="text-[11.5px] tabular-nums" style="color: var(--text-muted);">已关闭</span>
           </div>
-          <p class="text-[11px] leading-snug" style="color: var(--text-muted);">
-            尾奏响度自适应衔接 · 关闭后后台仍自动预加载续播
-          </p>
           <div class="ios-seg-control">
             <div id="smartTransitionThumb" class="ios-seg-thumb"></div>
             <button type="button" onclick="setSmartTransition(0)" data-st-sec="0" class="ios-seg-btn st-opt-btn active">关闭</button>
@@ -1646,14 +1915,15 @@
               </button>
             </div>
 
-            <!-- 6 个圆形分钟快选（10 / 20 / 30 / 45 / 60 / 90） -->
-            <div class="grid grid-cols-6 gap-2 place-items-center">
-              <button type="button" onclick="setSleepTimer(10)" data-sleep="10" class="sleep-circle-btn">10</button>
-              <button type="button" onclick="setSleepTimer(20)" data-sleep="20" class="sleep-circle-btn">20</button>
-              <button type="button" onclick="setSleepTimer(30)" data-sleep="30" class="sleep-circle-btn">30</button>
-              <button type="button" onclick="setSleepTimer(45)" data-sleep="45" class="sleep-circle-btn">45</button>
-              <button type="button" onclick="setSleepTimer(60)" data-sleep="60" class="sleep-circle-btn">60</button>
-              <button type="button" onclick="setSleepTimer(90)" data-sleep="90" class="sleep-circle-btn">90</button>
+            <!-- 图二同款 Apple iOS 分段滑块控制器（Segmented Control：点选与手指横划丝滑跟随切换时长） -->
+            <div id="sleepSegControl" class="ios-seg-control ios-seg-6">
+              <div id="sleepSegThumb" class="ios-seg-thumb"></div>
+              <button type="button" onclick="setSleepTimer(10)" data-sleep-seg="10" class="ios-seg-btn sleep-seg-btn">10分</button>
+              <button type="button" onclick="setSleepTimer(20)" data-sleep-seg="20" class="ios-seg-btn sleep-seg-btn active">20分</button>
+              <button type="button" onclick="setSleepTimer(30)" data-sleep-seg="30" class="ios-seg-btn sleep-seg-btn">30分</button>
+              <button type="button" onclick="setSleepTimer(45)" data-sleep-seg="45" class="ios-seg-btn sleep-seg-btn">45分</button>
+              <button type="button" onclick="setSleepTimer(60)" data-sleep-seg="60" class="ios-seg-btn sleep-seg-btn">60分</button>
+              <button type="button" onclick="setSleepTimer(90)" data-sleep-seg="90" class="ios-seg-btn sleep-seg-btn">90分</button>
             </div>
           </div>
 
@@ -1819,7 +2089,7 @@
             </div>
             <div>
               <h3 class="text-[15px] font-bold">关于 JoeFree</h3>
-              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.21</p>
+              <p id="aboutLocalVerText" class="text-[11px]" style="color: var(--text-muted);">当前版本 V1.0.13</p>
             </div>
           </div>
           <button type="button" onclick="closeAllDrawers()" aria-label="关闭关于窗口" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">

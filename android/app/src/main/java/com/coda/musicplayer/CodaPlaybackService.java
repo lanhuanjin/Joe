@@ -16,17 +16,26 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.content.pm.ServiceInfo;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.widget.RemoteViews;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.NonNull;
@@ -99,8 +108,15 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_SET_PLAY_MODE = "com.coda.musicplayer.ACTION_SET_PLAY_MODE";
     public static final String ACTION_CLEAR_PRELOAD = "com.coda.musicplayer.ACTION_CLEAR_PRELOAD";
     public static final String ACTION_SET_LIKED = "com.coda.musicplayer.ACTION_SET_LIKED";
+    public static final String ACTION_SYNC_QUEUE = "com.coda.musicplayer.ACTION_SYNC_QUEUE";
 
     private static final ExecutorService ART_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService RESOLVE_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static volatile String sPendingQueuePayload = "";
+
+    public static void setPendingQueuePayload(String jsonPayload) {
+        sPendingQueuePayload = jsonPayload != null ? jsonPayload : "";
+    }
 
     private ExoPlayer exoPlayer;
     private ExoPlayer nextDeckPlayer;
@@ -112,7 +128,21 @@ public class CodaPlaybackService extends MediaSessionService {
     private SpectrumAudioProcessor mainSpectrumProcessor;
     private SpectrumAudioProcessor nextSpectrumProcessor;
     private PowerManager.WakeLock playbackWakeLock;
+    private WifiManager.WifiLock playbackWifiLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    // 纯原生后台播放队列：即使息屏/锁屏/看小说导致 WebView JS 完全冻结，Service 也能自主连续播放整张歌单！
+    private final List<NativeStreamResolver.NativeTrackInfo> nativeQueue = new ArrayList<>();
+    private final List<Integer> nativeShuffleBag = new ArrayList<>();
+    private int nativeQueueIndex = -1;
+    private int plannedNativeNextIndex = -1;
+    private String nativePlayMode = "loop";
+    private String nativeNeteaseCookie = "";
+    private String nativeQqCookie = "";
+    private String nativePreferredQuality = "320";
+    private volatile long nativePreloadGeneration = 0L;
+    private volatile long nativeAdvanceGeneration = 0L;
+    private boolean foregroundPromoted = false;
 
     private String currentTrackId = "";
     private String currentTitle = "JoeFree";
@@ -370,8 +400,25 @@ public class CodaPlaybackService extends MediaSessionService {
                     playbackWakeLock.setReferenceCounted(false);
                 }
             }
-            if (playbackWakeLock != null && !playbackWakeLock.isHeld()) {
-                playbackWakeLock.acquire(45 * 60 * 1000L);
+            if (playbackWakeLock != null) {
+                // 每次续期 2 小时，确保息屏听歌数小时不断电不冻结 CPU
+                playbackWakeLock.acquire(120 * 60 * 1000L);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (playbackWifiLock == null) {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    playbackWifiLock = wm.createWifiLock(mode, "JoeFree:PlaybackWifiLock");
+                    playbackWifiLock.setReferenceCounted(false);
+                }
+            }
+            if (playbackWifiLock != null && !playbackWifiLock.isHeld()) {
+                playbackWifiLock.acquire();
             }
         } catch (Exception ignored) {
         }
@@ -384,6 +431,365 @@ public class CodaPlaybackService extends MediaSessionService {
             }
         } catch (Exception ignored) {
         }
+        try {
+            if (playbackWifiLock != null && playbackWifiLock.isHeld()) {
+                playbackWifiLock.release();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void promoteToForegroundSafely() {
+        if (mediaSession == null) return;
+        try {
+            Notification notif = buildCenteredCustomNotification(mediaSession);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIF_ID, notif);
+            }
+            foregroundPromoted = true;
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void syncNativeQueueFromJson(String jsonStr) {
+        if (jsonStr == null || jsonStr.isEmpty()) return;
+        try {
+            JSONObject obj = new JSONObject(jsonStr);
+            JSONArray arr = obj.optJSONArray("tracks");
+            if (arr != null && arr.length() > 0) {
+                List<NativeStreamResolver.NativeTrackInfo> nextList = new ArrayList<>(arr.length());
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject item = arr.optJSONObject(i);
+                    if (item != null && !item.optString("id", "").isEmpty()) {
+                        nextList.add(NativeStreamResolver.NativeTrackInfo.fromJson(item));
+                    }
+                }
+                if (!nextList.isEmpty()) {
+                    nativeQueue.clear();
+                    nativeQueue.addAll(nextList);
+                    nativeShuffleBag.clear();
+                    plannedNativeNextIndex = -1;
+                }
+            }
+            int passedIdx = obj.optInt("currentIndex", -1);
+            if (passedIdx >= 0 && passedIdx < nativeQueue.size()) {
+                nativeQueueIndex = passedIdx;
+            } else {
+                realignNativeQueueIndexById(currentTrackId);
+            }
+            String mode = obj.optString("playMode", "");
+            if (!mode.isEmpty()) {
+                nativePlayMode = mode;
+                repeatOneMode = "one".equals(mode);
+            }
+            if (obj.has("neteaseCookie")) nativeNeteaseCookie = obj.optString("neteaseCookie", "");
+            if (obj.has("qqCookie")) nativeQqCookie = obj.optString("qqCookie", "");
+            if (obj.has("preferredQuality")) {
+                String q = obj.optString("preferredQuality", "320");
+                if (!q.isEmpty()) nativePreferredQuality = q;
+            }
+            if (isPlayerEffectivelyPlaying(exoPlayer) && !repeatOneMode && !preloadedReady) {
+                scheduleNativePreloadNext(1200L);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void realignNativeQueueIndexById(@Nullable String trackId) {
+        if (trackId == null || trackId.isEmpty() || nativeQueue.isEmpty()) return;
+        for (int i = 0; i < nativeQueue.size(); i++) {
+            if (trackId.equals(nativeQueue.get(i).id)) {
+                nativeQueueIndex = i;
+                return;
+            }
+        }
+    }
+
+    private void refillNativeShuffleBag() {
+        nativeShuffleBag.clear();
+        int n = nativeQueue.size();
+        if (n <= 1) return;
+        for (int i = 0; i < n; i++) {
+            if (i != nativeQueueIndex) nativeShuffleBag.add(i);
+        }
+        Collections.shuffle(nativeShuffleBag);
+    }
+
+    private int peekNextNativeQueueIndex(int delta) {
+        int n = nativeQueue.size();
+        if (n <= 0) return -1;
+        if (n == 1) return 0;
+        realignNativeQueueIndexById(currentTrackId);
+        int base = (nativeQueueIndex >= 0 && nativeQueueIndex < n) ? nativeQueueIndex : 0;
+        if ("shuffle".equals(nativePlayMode) && delta > 0) {
+            if (plannedNativeNextIndex >= 0 && plannedNativeNextIndex < n && plannedNativeNextIndex != base) {
+                return plannedNativeNextIndex;
+            }
+            if (nativeShuffleBag.isEmpty()) refillNativeShuffleBag();
+            while (!nativeShuffleBag.isEmpty()) {
+                int cand = nativeShuffleBag.remove(nativeShuffleBag.size() - 1);
+                if (cand >= 0 && cand < n && cand != base) {
+                    plannedNativeNextIndex = cand;
+                    return cand;
+                }
+            }
+            plannedNativeNextIndex = (base + 1) % n;
+            return plannedNativeNextIndex;
+        }
+        int idx = (base + delta) % n;
+        if (idx < 0) idx += n;
+        return idx;
+    }
+
+    private final Runnable nativePreloadTriggerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            preloadNextFromNativeQueue();
+        }
+    };
+
+    private void scheduleNativePreloadNext(long delayMs) {
+        mainHandler.removeCallbacks(nativePreloadTriggerRunnable);
+        if (repeatOneMode || nativeQueue.size() <= 1) return;
+        mainHandler.postDelayed(nativePreloadTriggerRunnable, Math.max(300L, delayMs));
+    }
+
+    private void preloadNextFromNativeQueue() {
+        if (repeatOneMode || nativeQueue.size() <= 1 || exoPlayer == null) return;
+        final int nextIdx = peekNextNativeQueueIndex(1);
+        if (nextIdx < 0 || nextIdx >= nativeQueue.size()) return;
+        final NativeStreamResolver.NativeTrackInfo target = nativeQueue.get(nextIdx);
+        if (target == null || target.isLocal || target.id.isEmpty()) return;
+        if (target.id.equals(preloadedTrackId) && (preloadedReady || nextDeckPlayer != null)) return;
+
+        final long gen = ++nativePreloadGeneration;
+        final String anchorId = currentTrackId;
+        final String neCk = nativeNeteaseCookie;
+        final String qqCk = nativeQqCookie;
+        final String prefQ = nativePreferredQuality;
+
+        RESOLVE_EXECUTOR.execute(() -> {
+            NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(target, neCk, qqCk, prefQ, false);
+            if (rs == null || rs.url == null || !rs.url.startsWith("http")) return;
+            mainHandler.post(() -> {
+                if (gen != nativePreloadGeneration || !anchorId.equals(currentTrackId) || exoPlayer == null || repeatOneMode) {
+                    return;
+                }
+                preparePreloadedDeckInternal(
+                        target.id,
+                        target.title,
+                        target.artist,
+                        target.album,
+                        rs.url,
+                        rs.referer,
+                        rs.userAgent,
+                        target.artwork,
+                        target.durationMs
+                );
+            });
+        });
+    }
+
+    private void preparePreloadedDeckInternal(
+            String nextId,
+            String title,
+            String artist,
+            String album,
+            String nextUrl,
+            String referer,
+            String userAgent,
+            String artwork,
+            long durMs
+    ) {
+        if (nextUrl == null || !nextUrl.startsWith("http") || nextId == null || nextId.isEmpty()) return;
+        if (nextId.equals(preloadedTrackId) && nextDeckPlayer != null) return;
+        releaseNextDeck();
+        preloadedTrackId = nextId;
+        preloadedTitle = safeStr(title, "JoeFree");
+        preloadedArtist = safeStr(artist, "");
+        preloadedAlbum = safeStr(album, "JoeFree Music");
+        preloadedAudioUrl = nextUrl;
+        preloadedReferer = safeStr(referer, "");
+        preloadedUserAgent = safeStr(userAgent, "");
+        preloadedArtworkUrl = safeStr(artwork, "");
+        preloadedDurationMs = durMs > 1000L ? durMs : 210000L;
+
+        try {
+            nextSpectrumProcessor = new SpectrumAudioProcessor();
+            nextDeckPlayer = createExoDeck(false, nextSpectrumProcessor);
+            nextDeckPlayer.setVolume(0f);
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .setTitle(preloadedTitle)
+                    .setArtist(preloadedArtist)
+                    .setAlbumTitle(preloadedAlbum)
+                    .setDisplayTitle(preloadedTitle);
+            if (preloadedArtworkUrl.startsWith("http")) {
+                mb.setArtworkUri(Uri.parse(preloadedArtworkUrl));
+            }
+            MediaItem nextItem = new MediaItem.Builder()
+                    .setMediaId(preloadedTrackId)
+                    .setUri(Uri.parse(nextUrl))
+                    .setMediaMetadata(mb.build())
+                    .build();
+            nextDeckPlayer.addListener(new Player.Listener() {
+                @Override
+                public void onPlaybackStateChanged(int playbackState) {
+                    if (playbackState == Player.STATE_READY) {
+                        preloadedReady = true;
+                    }
+                }
+            });
+            nextDeckPlayer.setMediaSource(buildHeaderedMediaSource(nextItem, preloadedReferer, preloadedUserAgent));
+            nextDeckPlayer.prepare();
+            nextDeckPlayer.setPlayWhenReady(false);
+        } catch (Exception ignored) {
+            releaseNextDeck();
+        }
+    }
+
+    /**
+     * 纯原生后台自主切歌（锁屏/熄屏/切应用/蓝牙耳机按键完全不依赖 WebView JS 存活！）
+     */
+    private boolean advanceNativeQueue(final int delta, final boolean fromAutoEnd) {
+        if (nativeQueue.isEmpty() || exoPlayer == null) return false;
+        if (delta > 0 && nextDeckPlayer != null && preloadedReady) {
+            completeCrossfadeSwap();
+            return true;
+        }
+        acquireWakeLockSafely();
+        promoteToForegroundSafely();
+        final long advGen = ++nativeAdvanceGeneration;
+        final String neCk = nativeNeteaseCookie;
+        final String qqCk = nativeQqCookie;
+        final String prefQ = nativePreferredQuality;
+        final int maxTries = Math.min(4, Math.max(1, nativeQueue.size()));
+
+        RESOLVE_EXECUTOR.execute(() -> {
+            int attempts = 0;
+            int stepDelta = delta >= 0 ? 1 : -1;
+            int candidateIdx = -1;
+            NativeStreamResolver.NativeTrackInfo chosenTrack = null;
+            NativeStreamResolver.ResolvedStream chosenStream = null;
+
+            int baseIdx = nativeQueueIndex >= 0 && nativeQueueIndex < nativeQueue.size() ? nativeQueueIndex : 0;
+            while (attempts < maxTries) {
+                if (advGen != nativeAdvanceGeneration) return;
+                if (attempts == 0) {
+                    candidateIdx = peekNextNativeQueueIndex(stepDelta);
+                } else {
+                    candidateIdx = (baseIdx + (attempts + 1) * stepDelta) % nativeQueue.size();
+                    if (candidateIdx < 0) candidateIdx += nativeQueue.size();
+                }
+                if (candidateIdx < 0 || candidateIdx >= nativeQueue.size()) break;
+                NativeStreamResolver.NativeTrackInfo t = nativeQueue.get(candidateIdx);
+                if (t != null && !t.isLocal) {
+                    NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(t, neCk, qqCk, prefQ, false);
+                    if (rs != null && rs.url != null && rs.url.startsWith("http")) {
+                        chosenTrack = t;
+                        chosenStream = rs;
+                        break;
+                    }
+                }
+                attempts++;
+            }
+
+            final int finalIdx = candidateIdx;
+            final NativeStreamResolver.NativeTrackInfo finalTrack = chosenTrack;
+            final NativeStreamResolver.ResolvedStream finalStream = chosenStream;
+            mainHandler.post(() -> {
+                if (advGen != nativeAdvanceGeneration || exoPlayer == null) return;
+                if (finalTrack != null && finalStream != null) {
+                    playNativeTrackDirectly(finalTrack, finalStream, finalIdx);
+                } else if (fromAutoEnd) {
+                    tickRunning = false;
+                    releaseWakeLockSafely();
+                    pushTickToFrontend(true, "");
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction(delta >= 0 ? "next" : "prev", -1);
+                }
+            });
+        });
+        return true;
+    }
+
+    private void playNativeTrackDirectly(
+            NativeStreamResolver.NativeTrackInfo track,
+            NativeStreamResolver.ResolvedStream stream,
+            int queueIdx
+    ) {
+        if (exoPlayer == null || track == null || stream == null) return;
+        cancelCrossfade(true);
+        nativeQueueIndex = queueIdx;
+        plannedNativeNextIndex = -1;
+        currentTrackId = safeStr(track.id, "joefree-track");
+        currentTitle = safeStr(track.title, "JoeFree");
+        currentArtist = safeStr(track.artist, "");
+        currentAlbum = safeStr(track.album, "JoeFree Music");
+        currentAudioUrl = stream.url;
+        currentReferer = stream.referer;
+        currentUserAgent = stream.userAgent;
+        currentArtworkUrl = safeStr(track.artwork, "");
+        currentTrackLiked = track.liked;
+        currentLiveLyric = "";
+        expectedDurationMs = track.durationMs > 1000L ? track.durationMs : 210000L;
+        lastKnownPosMs = 0L;
+        lastAdvancingPosMs = 0L;
+        lastAdvanceWallMs = System.currentTimeMillis();
+        currentUrlErrored = false;
+        currentUrlRetriedOnce = false;
+        playbackStalled = false;
+        stallRehydrateSent = false;
+        quietOutroSinceMs = 0L;
+        silenceTailSinceMs = 0L;
+        nativeSeq++;
+        if (mainSpectrumProcessor != null) mainSpectrumProcessor.resetEnergy();
+
+        loadArtworkAsync(currentArtworkUrl);
+        MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
+                .setTitle(currentTitle)
+                .setArtist(currentArtist)
+                .setAlbumTitle(currentAlbum)
+                .setDisplayTitle(currentTitle);
+        if (currentArtworkUrl.startsWith("http")) {
+            metaBuilder.setArtworkUri(Uri.parse(currentArtworkUrl));
+        }
+        MediaItem item = new MediaItem.Builder()
+                .setMediaId(currentTrackId)
+                .setUri(Uri.parse(currentAudioUrl))
+                .setMediaMetadata(metaBuilder.build())
+                .build();
+
+        exoPlayer.setVolume(targetUserVolume);
+        exoPlayer.setMediaSource(buildHeaderedMediaSource(item, currentReferer, currentUserAgent), 0L);
+        exoPlayer.prepare();
+        exoPlayer.setPlayWhenReady(true);
+        acquireWakeLockSafely();
+        promoteToForegroundSafely();
+        lastNotifProgressMs = 0L;
+        ensureTickRunning();
+        updateSnapshotState();
+        syncOriginOsNativeIsland();
+        // 通知前端（若亮屏/苏醒立即同步歌名封面歌词），并立即在 Java 后台预加载再下一曲！
+        CodaMediaPlugin.dispatchPlaybackTick(
+                currentTrackId,
+                true,
+                false,
+                0L,
+                expectedDurationMs,
+                false,
+                "",
+                0,
+                0,
+                "",
+                currentTrackId,
+                ackClientSeq,
+                nativeSeq,
+                false,
+                false
+        );
+        scheduleNativePreloadNext(1600L);
     }
 
     private void rebuildAndPlayCurrentTrack(long seekMs) {
@@ -547,6 +953,8 @@ public class CodaPlaybackService extends MediaSessionService {
 
         String swappedId = preloadedTrackId;
         currentTrackId = swappedId;
+        realignNativeQueueIndexById(swappedId);
+        plannedNativeNextIndex = -1;
         currentTitle = preloadedTitle;
         currentArtist = preloadedArtist;
         currentAlbum = preloadedAlbum;
@@ -554,7 +962,7 @@ public class CodaPlaybackService extends MediaSessionService {
         currentReferer = preloadedReferer;
         currentUserAgent = preloadedUserAgent;
         currentArtworkUrl = preloadedArtworkUrl;
-        currentTrackLiked = false;
+        currentTrackLiked = (nativeQueueIndex >= 0 && nativeQueueIndex < nativeQueue.size()) && nativeQueue.get(nativeQueueIndex).liked;
         expectedDurationMs = preloadedDurationMs > 1000L ? preloadedDurationMs : 210000L;
         lastKnownPosMs = 0L;
         preloadedReady = false;
@@ -572,6 +980,7 @@ public class CodaPlaybackService extends MediaSessionService {
         lastAdvanceWallMs = System.currentTimeMillis();
         nativeSeq++;
         rebuildSessionForActivePlayer();
+        promoteToForegroundSafely();
         updateSnapshotState();
         CodaMediaPlugin.dispatchPlaybackTick(
                 currentTrackId,
@@ -592,6 +1001,8 @@ public class CodaPlaybackService extends MediaSessionService {
         );
         syncOriginOsNativeIsland();
         ensureTickRunning();
+        // 关键无限后台连播闭环：即便 WebView JS 在息屏/后台被彻底冻结，Java 立即自主预加载再下一曲！
+        scheduleNativePreloadNext(1600L);
     }
 
     private final Runnable tickRunnable = new Runnable() {
@@ -1108,9 +1519,13 @@ public class CodaPlaybackService extends MediaSessionService {
                         return;
                     }
                     // 关键后台续播修复：即便关闭了 AutoMix 或 WebView JS 已被系统冻结（看小说/息屏），
-                    // 原生 Service 依然直接零等待切到已预加载的下一首！
+                    // 1) 若副 Deck 已预缓冲就绪，直接零等待无缝切换并继续在 Java 预加载再下一首；
+                    // 2) 若副 Deck 尚未就绪但本地队列不为空，保持 WakeLock/WifiLock 与前台服务，纯原生 Java 直接解析并切下一首！
                     if (nextDeckPlayer != null && preloadedReady) {
                         completeCrossfadeSwap();
+                        return;
+                    }
+                    if (!nativeQueue.isEmpty() && advanceNativeQueue(1, true)) {
                         return;
                     }
                     tickRunning = false;
@@ -1135,12 +1550,43 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (targetPlayer != exoPlayer) return;
                 currentUrlErrored = true;
                 playbackStalled = false;
-                tickRunning = false;
-                releaseWakeLockSafely();
                 nativeSeq++;
                 updateSnapshotState();
                 syncOriginOsNativeIsland();
                 pushTickToFrontend(false, error.getMessage() != null ? error.getMessage() : "Playback error", true, false);
+                // 若在后台/锁屏播放时发生直链过期或断流，且当前队列有记录，尝试在 Java 原生线程自愈重连一次，失败则自动顺延下一曲不静音！
+                if (!currentUrlRetriedOnce && !nativeQueue.isEmpty()) {
+                    currentUrlRetriedOnce = true;
+                    realignNativeQueueIndexById(currentTrackId);
+                    final int idx = nativeQueueIndex;
+                    final String failedId = currentTrackId;
+                    final long resumePos = lastKnownPosMs;
+                    final String neCk = nativeNeteaseCookie;
+                    final String qqCk = nativeQqCookie;
+                    final String prefQ = nativePreferredQuality;
+                    if (idx >= 0 && idx < nativeQueue.size()) {
+                        final NativeStreamResolver.NativeTrackInfo t = nativeQueue.get(idx);
+                        RESOLVE_EXECUTOR.execute(() -> {
+                            NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(t, neCk, qqCk, prefQ, true);
+                            mainHandler.post(() -> {
+                                if (!failedId.equals(currentTrackId) || exoPlayer == null) return;
+                                if (rs != null && rs.url != null && rs.url.startsWith("http")) {
+                                    currentAudioUrl = rs.url;
+                                    currentReferer = rs.referer;
+                                    currentUserAgent = rs.userAgent;
+                                    currentUrlErrored = false;
+                                    rebuildAndPlayCurrentTrack(resumePos);
+                                } else {
+                                    tickRunning = false;
+                                    releaseWakeLockSafely();
+                                }
+                            });
+                        });
+                        return;
+                    }
+                }
+                tickRunning = false;
+                releaseWakeLockSafely();
             }
         });
     }
@@ -1207,22 +1653,38 @@ public class CodaPlaybackService extends MediaSessionService {
 
             @Override
             public void seekToNext() {
-                CodaMediaPlugin.dispatchMediaAction("next", -1);
+                if (nativeQueue.size() > 1) {
+                    advanceNativeQueue(1, false);
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction("next", -1);
+                }
             }
 
             @Override
             public void seekToNextMediaItem() {
-                CodaMediaPlugin.dispatchMediaAction("next", -1);
+                if (nativeQueue.size() > 1) {
+                    advanceNativeQueue(1, false);
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction("next", -1);
+                }
             }
 
             @Override
             public void seekToPrevious() {
-                CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                if (nativeQueue.size() > 1) {
+                    advanceNativeQueue(-1, false);
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                }
             }
 
             @Override
             public void seekToPreviousMediaItem() {
-                CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                if (nativeQueue.size() > 1) {
+                    advanceNativeQueue(-1, false);
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                }
             }
         };
     }
@@ -1420,10 +1882,23 @@ public class CodaPlaybackService extends MediaSessionService {
                     exoPlayer.prepare();
                     exoPlayer.setPlayWhenReady(true);
                     acquireWakeLockSafely();
+                    promoteToForegroundSafely();
+                    if (nativeQueue.isEmpty() && sPendingQueuePayload != null && !sPendingQueuePayload.isEmpty()) {
+                        syncNativeQueueFromJson(sPendingQueuePayload);
+                    }
+                    realignNativeQueueIndexById(currentTrackId);
+                    plannedNativeNextIndex = -1;
                     lastNotifProgressMs = 0L;
                     ensureTickRunning();
                     updateSnapshotState();
                     syncOriginOsNativeIsland();
+                    // 立即排程纯 Java 后台预加载下一曲，即使用户刚点播放就立刻锁屏也能整晚无缝连播！
+                    scheduleNativePreloadNext(1600L);
+                }
+            } else if (ACTION_SYNC_QUEUE.equals(action)) {
+                String payload = sPendingQueuePayload;
+                if (payload != null && !payload.isEmpty()) {
+                    syncNativeQueueFromJson(payload);
                 }
             } else if (ACTION_UPDATE_LYRIC.equals(action)) {
                 String lrc = intent.getStringExtra("lyric");
@@ -1431,7 +1906,12 @@ public class CodaPlaybackService extends MediaSessionService {
                 syncOriginOsNativeIsland();
             } else if (ACTION_SET_PLAY_MODE.equals(action)) {
                 String mode = safeStr(intent.getStringExtra("mode"), "loop");
+                nativePlayMode = mode;
                 repeatOneMode = "one".equals(mode);
+                plannedNativeNextIndex = -1;
+                if (!repeatOneMode && isPlayerEffectivelyPlaying(exoPlayer)) {
+                    scheduleNativePreloadNext(1000L);
+                }
             } else if (ACTION_CLEAR_PRELOAD.equals(action)) {
                 cancelCrossfade(true);
             } else if (ACTION_PRELOAD_NEXT.equals(action)) {
@@ -1439,50 +1919,17 @@ public class CodaPlaybackService extends MediaSessionService {
                 String nextId = safeStr(intent.getStringExtra("id"), "");
                 // 无论是否开启 AutoMix，后台始终允许预加载下一首到副 Deck，确保息屏/切到小说 App 时也能原生自动连播！
                 if (nextUrl != null && nextUrl.startsWith("http") && !nextId.isEmpty() && !nextId.equals(preloadedTrackId)) {
-                    releaseNextDeck();
-                    preloadedTrackId = nextId;
-                    preloadedTitle = safeStr(intent.getStringExtra("title"), "JoeFree");
-                    preloadedArtist = safeStr(intent.getStringExtra("artist"), "");
-                    preloadedAlbum = safeStr(intent.getStringExtra("album"), "JoeFree Music");
-                    preloadedAudioUrl = nextUrl;
-                    preloadedReferer = safeStr(intent.getStringExtra("referer"), "");
-                    preloadedUserAgent = safeStr(intent.getStringExtra("userAgent"), "");
-                    preloadedArtworkUrl = safeStr(intent.getStringExtra("artwork"), "");
-                    long durMs = intent.getLongExtra("durationMs", 210000L);
-                    preloadedDurationMs = durMs > 1000L ? durMs : 210000L;
-
-                    try {
-                        // 副 Deck 挂载独立频谱处理器且不抢占主 Deck 音频焦点，静默缓冲就绪等待交叉淡化或零等待自动衔接
-                        nextSpectrumProcessor = new SpectrumAudioProcessor();
-                        nextDeckPlayer = createExoDeck(false, nextSpectrumProcessor);
-                        nextDeckPlayer.setVolume(0f);
-                        MediaMetadata.Builder mb = new MediaMetadata.Builder()
-                                .setTitle(preloadedTitle)
-                                .setArtist(preloadedArtist)
-                                .setAlbumTitle(preloadedAlbum)
-                                .setDisplayTitle(preloadedTitle);
-                        if (preloadedArtworkUrl.startsWith("http")) {
-                            mb.setArtworkUri(Uri.parse(preloadedArtworkUrl));
-                        }
-                        MediaItem nextItem = new MediaItem.Builder()
-                                .setMediaId(preloadedTrackId)
-                                .setUri(Uri.parse(nextUrl))
-                                .setMediaMetadata(mb.build())
-                                .build();
-                        nextDeckPlayer.addListener(new Player.Listener() {
-                            @Override
-                            public void onPlaybackStateChanged(int playbackState) {
-                                if (playbackState == Player.STATE_READY) {
-                                    preloadedReady = true;
-                                }
-                            }
-                        });
-                        nextDeckPlayer.setMediaSource(buildHeaderedMediaSource(nextItem, preloadedReferer, preloadedUserAgent));
-                        nextDeckPlayer.prepare();
-                        nextDeckPlayer.setPlayWhenReady(false);
-                    } catch (Exception ignored) {
-                        releaseNextDeck();
-                    }
+                    preparePreloadedDeckInternal(
+                            nextId,
+                            safeStr(intent.getStringExtra("title"), "JoeFree"),
+                            safeStr(intent.getStringExtra("artist"), ""),
+                            safeStr(intent.getStringExtra("album"), "JoeFree Music"),
+                            nextUrl,
+                            safeStr(intent.getStringExtra("referer"), ""),
+                            safeStr(intent.getStringExtra("userAgent"), ""),
+                            safeStr(intent.getStringExtra("artwork"), ""),
+                            intent.getLongExtra("durationMs", 210000L)
+                    );
                 }
             } else if (ACTION_SET_SMART_TRANSITION.equals(action)) {
                 smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("durationSec", 0)));
@@ -1505,9 +1952,17 @@ public class CodaPlaybackService extends MediaSessionService {
                 boolean nextPlaying = !isPlayerEffectivelyPlaying(exoPlayer);
                 handlePlayPauseCommand(nextPlaying, 0L, "notif");
             } else if (ACTION_NOTIF_PREV.equals(action)) {
-                CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                if (nativeQueue.size() > 1) {
+                    advanceNativeQueue(-1, false);
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction("prev", -1);
+                }
             } else if (ACTION_NOTIF_NEXT.equals(action)) {
-                CodaMediaPlugin.dispatchMediaAction("next", -1);
+                if (nativeQueue.size() > 1) {
+                    advanceNativeQueue(1, false);
+                } else {
+                    CodaMediaPlugin.dispatchMediaAction("next", -1);
+                }
             } else if (ACTION_NOTIF_LIKE.equals(action)) {
                 currentTrackLiked = !currentTrackLiked;
                 CodaMediaPlugin.dispatchMediaAction("toggleLike", -1);
@@ -1586,6 +2041,7 @@ public class CodaPlaybackService extends MediaSessionService {
         if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
         mainHandler.removeCallbacks(tickRunnable);
         mainHandler.removeCallbacks(softFadeInRunnable);
+        mainHandler.removeCallbacks(nativePreloadTriggerRunnable);
         if (mediaSession != null) {
             try {
                 removeSession(mediaSession);

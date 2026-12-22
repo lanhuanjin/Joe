@@ -1,0 +1,632 @@
+package com.coda.musicplayer;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 纯原生 Java 后台音源直链解析器（脱离 WebView 独立运行）：
+ * 当手机息屏、锁屏、或切换至其他 App（WebView JS 线程已被 Android / OriginOS 冻结）时，
+ * CodaPlaybackService 直接在后台线程解析下一曲真实音频流并驱动 ExoPlayer 无限连续播放。
+ */
+public final class NativeStreamResolver {
+    private static final String GD_API_BASE = "https://music-api.gdstudio.xyz/api.php";
+    private static final String VKEYS_BASE = "https://api.vkeys.cn/v2/music";
+    private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
+    private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36";
+
+    private NativeStreamResolver() {}
+
+    public static final class NativeTrackInfo {
+        public String id = "";
+        public String title = "JoeFree";
+        public String artist = "";
+        public String album = "JoeFree Music";
+        public String artwork = "";
+        public long durationMs = 210000L;
+        public String provider = "";
+        public String providerTrackId = "";
+        public String neteaseId = "";
+        public String jooxId = "";
+        public String tencentId = "";
+        public String tencentMid = "";
+        public String bvid = "";
+        public String audioUrl = "";
+        public long audioUrlTs = 0L;
+        public String referer = "";
+        public String userAgent = "";
+        public boolean liked = false;
+        public boolean isLocal = false;
+
+        @NonNull
+        public static NativeTrackInfo fromJson(@NonNull JSONObject o) {
+            NativeTrackInfo t = new NativeTrackInfo();
+            t.id = o.optString("id", "");
+            t.title = o.optString("title", "JoeFree");
+            t.artist = o.optString("artist", "");
+            t.album = o.optString("album", "JoeFree Music");
+            t.artwork = o.optString("artwork", "");
+            long dur = o.optLong("durationMs", 210000L);
+            t.durationMs = dur > 1000L ? dur : 210000L;
+            t.provider = o.optString("provider", "");
+            t.providerTrackId = o.optString("providerTrackId", "");
+            t.neteaseId = o.optString("neteaseId", "");
+            t.jooxId = o.optString("jooxId", "");
+            t.tencentId = o.optString("tencentId", "");
+            t.tencentMid = o.optString("tencentMid", "");
+            t.bvid = o.optString("bvid", "");
+            t.audioUrl = o.optString("audioUrl", "");
+            t.audioUrlTs = t.audioUrl.startsWith("http") ? System.currentTimeMillis() : 0L;
+            t.referer = o.optString("referer", "");
+            t.userAgent = o.optString("userAgent", "");
+            t.liked = o.optBoolean("liked", false);
+            t.isLocal = o.optBoolean("isLocal", false);
+            return t;
+        }
+    }
+
+    public static final class ResolvedStream {
+        public final String url;
+        public final String referer;
+        public final String userAgent;
+        public final String sourceLabel;
+
+        public ResolvedStream(String url, String referer, String userAgent, String sourceLabel) {
+            this.url = url;
+            this.referer = referer != null ? referer : "";
+            this.userAgent = userAgent != null ? userAgent : "";
+            this.sourceLabel = sourceLabel != null ? sourceLabel : "";
+        }
+    }
+
+    @Nullable
+    public static ResolvedStream resolve(
+            @Nullable NativeTrackInfo track,
+            @Nullable String neteaseCookie,
+            @Nullable String qqCookie,
+            @Nullable String preferredBr,
+            boolean forceRefresh
+    ) {
+        if (track == null || track.isLocal) return null;
+        String pref = (preferredBr != null && !preferredBr.isEmpty()) ? preferredBr : "320";
+
+        // 1) 已有未过期有效直链（10 分钟内）直接复用，秒切不卡顿
+        if (!forceRefresh
+                && track.audioUrl != null
+                && track.audioUrl.startsWith("http")
+                && (System.currentTimeMillis() - track.audioUrlTs) < 10 * 60 * 1000L) {
+            return new ResolvedStream(track.audioUrl, track.referer, track.userAgent, track.provider);
+        }
+
+        // 2) 优先按当前曲目已知平台 ID 精确直连
+        if ("netease".equals(track.provider) || !track.neteaseId.isEmpty()) {
+            String nid = !track.neteaseId.isEmpty() ? track.neteaseId : track.providerTrackId;
+            if (!nid.isEmpty()) {
+                ResolvedStream neAuth = resolveNeteaseAuth(nid, neteaseCookie, pref);
+                if (neAuth != null) return cacheAndReturn(track, neAuth);
+                ResolvedStream neGd = resolveGdUrl("netease", nid, pref);
+                if (neGd != null) return cacheAndReturn(track, neGd);
+                ResolvedStream neMeting = resolveMetingNetease(nid);
+                if (neMeting != null) return cacheAndReturn(track, neMeting);
+            }
+        }
+
+        if ("joox".equals(track.provider) || !track.jooxId.isEmpty()) {
+            String jid = !track.jooxId.isEmpty() ? track.jooxId : track.providerTrackId;
+            if (!jid.isEmpty()) {
+                ResolvedStream jx = resolveGdUrl("joox", jid, pref);
+                if (jx != null) return cacheAndReturn(track, jx);
+            }
+        }
+
+        if ("tencent".equals(track.provider) || !track.tencentMid.isEmpty() || !track.tencentId.isEmpty()) {
+            ResolvedStream qq = resolveTencentUrl(track.tencentMid, track.tencentId, qqCookie, pref);
+            if (qq != null) return cacheAndReturn(track, qq);
+        }
+
+        if ("bilibili".equals(track.provider) || !track.bvid.isEmpty()) {
+            String bv = !track.bvid.isEmpty() ? track.bvid : track.providerTrackId;
+            if (bv != null && bv.toUpperCase(Locale.ROOT).startsWith("BV")) {
+                ResolvedStream bili = resolveBilibiliAudio(bv);
+                if (bili != null) return cacheAndReturn(track, bili);
+            }
+        }
+
+        // 3) 跨源后台原唱自愈：原平台 VIP/失效时，自动检索 JOOX（腾讯系母带）与网易云原版，保锁屏不断播！
+        String q = buildCleanSearchQuery(track.title, track.artist);
+        if (!q.isEmpty()) {
+            ResolvedStream jooxMatch = searchAndResolveGd("joox", q, track.title, track.artist, pref);
+            if (jooxMatch != null) return cacheAndReturn(track, jooxMatch);
+
+            ResolvedStream neteaseMatch = searchAndResolveGd("netease", q, track.title, track.artist, pref);
+            if (neteaseMatch != null) return cacheAndReturn(track, neteaseMatch);
+
+            ResolvedStream biliMatch = searchAndResolveBilibili(q, track.title, track.artist);
+            if (biliMatch != null) return cacheAndReturn(track, biliMatch);
+        }
+
+        // 4) 兜底：若原有音频 URL 仍存在且不是强制淘汰，可尝试继续使用
+        if (!forceRefresh && track.audioUrl != null && track.audioUrl.startsWith("http")) {
+            return new ResolvedStream(track.audioUrl, track.referer, track.userAgent, track.provider);
+        }
+        return null;
+    }
+
+    private static ResolvedStream cacheAndReturn(NativeTrackInfo track, ResolvedStream rs) {
+        track.audioUrl = rs.url;
+        track.audioUrlTs = System.currentTimeMillis();
+        track.referer = rs.referer;
+        track.userAgent = rs.userAgent;
+        return rs;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveNeteaseAuth(String neteaseId, @Nullable String cookie, String prefBr) {
+        if (cookie == null || cookie.trim().isEmpty()) return null;
+        try {
+            String ck = cookie.contains("=") ? cookie.trim() : ("MUSIC_U=" + cookie.trim());
+            String level = "exhigh";
+            if ("999".equals(prefBr)) level = "hires";
+            else if ("740".equals(prefBr)) level = "lossless";
+            else if ("192".equals(prefBr)) level = "higher";
+            else if ("128".equals(prefBr)) level = "standard";
+
+            String url = "https://music.163.com/api/song/enhance/player/url/v1?ids=[" +
+                    URLEncoder.encode(neteaseId, "UTF-8") + "]&level=" + level + "&encodeType=mp3";
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Referer", "https://music.163.com/");
+            headers.put("Cookie", "os=pc; " + ck);
+            String body = httpText("POST", url, "", headers, 7000);
+            if (body == null || body.isEmpty()) return null;
+            JSONObject root = new JSONObject(body);
+            JSONArray arr = root.optJSONArray("data");
+            if (arr != null && arr.length() > 0) {
+                JSONObject item = arr.optJSONObject(0);
+                if (item != null) {
+                    String audioUrl = item.optString("url", "");
+                    boolean isTrial = !item.isNull("freeTrialInfo");
+                    if (audioUrl.startsWith("http") && !isTrial) {
+                        return new ResolvedStream(audioUrl.replaceFirst("^http://", "https://"), "", "", "netease-official");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveTencentUrl(String mid, String id, @Nullable String qqCookie, String prefBr) {
+        String songMid = mid != null ? mid.trim() : "";
+        // 1) 官方 CgiGetVkey（支持已登录 QQ Cookie 解锁 VIP 或免登录免费曲）
+        if (!songMid.isEmpty()) {
+            try {
+                String uin = "0";
+                if (qqCookie != null && !qqCookie.isEmpty()) {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|;\\s*)(?:uin|p_uin)=o?(\\d+)").matcher(qqCookie);
+                    if (m.find() && m.group(1) != null) uin = m.group(1);
+                }
+                String[] prefixes = ("999".equals(prefBr) || "740".equals(prefBr))
+                        ? new String[]{"F000", "M800", "M500", "C400"}
+                        : new String[]{"M800", "M500", "C400"};
+                String[] exts = ("999".equals(prefBr) || "740".equals(prefBr))
+                        ? new String[]{".flac", ".mp3", ".mp3", ".m4a"}
+                        : new String[]{".mp3", ".mp3", ".m4a"};
+
+                JSONArray filenames = new JSONArray();
+                JSONArray songmids = new JSONArray();
+                JSONArray songtypes = new JSONArray();
+                for (int i = 0; i < prefixes.length; i++) {
+                    filenames.put(prefixes[i] + songMid + songMid + exts[i]);
+                    songmids.put(songMid);
+                    songtypes.put(0);
+                }
+                JSONObject param = new JSONObject();
+                param.put("guid", "10000");
+                param.put("songmid", songmids);
+                param.put("songtype", songtypes);
+                param.put("filename", filenames);
+                param.put("uin", uin);
+                param.put("loginflag", 1);
+                param.put("platform", "20");
+
+                JSONObject req0 = new JSONObject();
+                req0.put("module", "vkey.GetVkeyServer");
+                req0.put("method", "CgiGetVkey");
+                req0.put("param", param);
+
+                JSONObject comm = new JSONObject();
+                comm.put("uin", uin);
+                comm.put("format", "json");
+                comm.put("ct", 24);
+                comm.put("cv", 0);
+
+                JSONObject payload = new JSONObject();
+                payload.put("req_0", req0);
+                payload.put("comm", comm);
+
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Content-Type", "application/json");
+                headers.put("Referer", "https://y.qq.com/");
+                headers.put("User-Agent", DESKTOP_UA);
+                if (qqCookie != null && !qqCookie.trim().isEmpty()) {
+                    headers.put("Cookie", qqCookie.trim());
+                }
+                String resp = httpText("POST", "https://u.y.qq.com/cgi-bin/musicu.fcg", payload.toString(), headers, 7000);
+                if (resp != null && !resp.isEmpty()) {
+                    JSONObject root = new JSONObject(resp);
+                    JSONObject data = root.optJSONObject("req_0") != null ? root.optJSONObject("req_0").optJSONObject("data") : null;
+                    if (data != null) {
+                        JSONArray sips = data.optJSONArray("sip");
+                        String sip = (sips != null && sips.length() > 0) ? sips.optString(0, "https://aqqmusic.tc.qq.com/") : "https://aqqmusic.tc.qq.com/";
+                        JSONArray infos = data.optJSONArray("midurlinfo");
+                        if (infos != null) {
+                            for (int i = 0; i < infos.length(); i++) {
+                                JSONObject info = infos.optJSONObject(i);
+                                if (info == null) continue;
+                                String purl = info.optString("purl", "");
+                                if (purl != null && !purl.isEmpty() && !purl.startsWith("RS02")) {
+                                    String full = (sip.endsWith("/") ? sip : (sip + "/")) + purl;
+                                    return new ResolvedStream(full.replaceFirst("^http://", "https://"), "https://y.qq.com/", DESKTOP_UA, "tencent-official");
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+
+            // 2) vkeys 通道（必须传 mid，仅放行完整版、拒绝 RS02 试听片段）
+            try {
+                String qUrl = VKEYS_BASE + "/tencent?mid=" + URLEncoder.encode(songMid, "UTF-8") + "&quality=8";
+                String resp = httpText("GET", qUrl, null, null, 6500);
+                if (resp != null && !resp.isEmpty()) {
+                    JSONObject root = new JSONObject(resp);
+                    JSONObject d = root.optJSONObject("data");
+                    if (d != null) {
+                        String u = d.optString("url", "");
+                        String qLabel = d.optString("quality", "");
+                        if (u.startsWith("http") && !u.contains("/RS02") && !qLabel.contains("试听")) {
+                            return new ResolvedStream(u.replaceFirst("^http://", "https://"), "https://y.qq.com/", DESKTOP_UA, "vkeys-tencent");
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveGdUrl(String source, String trackId, String prefBr) {
+        if (!"netease".equals(source) && !"joox".equals(source)) return null;
+        String[] allOrder = new String[]{"999", "740", "320", "192", "128"};
+        int start = 2;
+        for (int i = 0; i < allOrder.length; i++) {
+            if (allOrder[i].equals(prefBr)) {
+                start = i;
+                break;
+            }
+        }
+        for (int i = start; i < allOrder.length; i++) {
+            try {
+                String url = GD_API_BASE + "?types=url&source=" + URLEncoder.encode(source, "UTF-8")
+                        + "&id=" + URLEncoder.encode(trackId, "UTF-8")
+                        + "&br=" + allOrder[i];
+                String resp = httpText("GET", url, null, null, 7500);
+                if (resp == null || !resp.trim().startsWith("{")) continue;
+                JSONObject obj = new JSONObject(resp);
+                String audioUrl = obj.optString("url", "");
+                long size = obj.optLong("size", 0L);
+                long minSize = "netease".equals(source) ? 1400000L : 150000L;
+                if (audioUrl.startsWith("http") && (size == 0L || size >= minSize)) {
+                    return new ResolvedStream(audioUrl, "", "", "gd-" + source);
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveMetingNetease(String neteaseId) {
+        if (neteaseId == null || !neteaseId.matches("\\d+")) return null;
+        HttpURLConnection conn = null;
+        try {
+            String cur = "https://api.injahow.cn/meting/?server=netease&type=url&id=" + URLEncoder.encode(neteaseId, "UTF-8");
+            for (int r = 0; r < 6; r++) {
+                URL u = new URL(cur);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setRequestMethod("HEAD");
+                conn.setConnectTimeout(5500);
+                conn.setReadTimeout(5500);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", MOBILE_UA);
+                int st = conn.getResponseCode();
+                if (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.isEmpty()) break;
+                    cur = new URL(u, loc).toString();
+                    continue;
+                }
+                long cl = conn.getContentLengthLong();
+                if (st >= 200 && st < 300 && cl >= 1500000L && cur.startsWith("http")) {
+                    return new ResolvedStream(cur, "", "", "meting-netease");
+                }
+                break;
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveBilibiliAudio(String bvid) {
+        try {
+            Map<String, String> h = new HashMap<>();
+            h.put("Referer", "https://www.bilibili.com/");
+            h.put("User-Agent", DESKTOP_UA);
+            String viewJson = httpText("GET", "https://api.bilibili.com/x/web-interface/view?bvid=" + URLEncoder.encode(bvid, "UTF-8"), null, h, 7000);
+            if (viewJson == null || viewJson.isEmpty()) return null;
+            JSONObject vRoot = new JSONObject(viewJson);
+            JSONObject vData = vRoot.optJSONObject("data");
+            if (vData == null) return null;
+            long cid = vData.optLong("cid", 0L);
+            if (cid <= 0L) return null;
+
+            String playUrl = "https://api.bilibili.com/x/player/playurl?bvid=" + URLEncoder.encode(bvid, "UTF-8")
+                    + "&cid=" + cid + "&fnval=16&fnver=0&fourk=0";
+            String playJson = httpText("GET", playUrl, null, h, 7500);
+            if (playJson != null && !playJson.isEmpty()) {
+                JSONObject pRoot = new JSONObject(playJson);
+                JSONObject pData = pRoot.optJSONObject("data");
+                JSONObject dash = pData != null ? pData.optJSONObject("dash") : null;
+                JSONArray audios = dash != null ? dash.optJSONArray("audio") : null;
+                if (audios != null && audios.length() > 0) {
+                    int[] preferIds = new int[]{30280, 30232, 30216};
+                    JSONObject chosen = null;
+                    for (int pid : preferIds) {
+                        for (int i = 0; i < audios.length(); i++) {
+                            JSONObject a = audios.optJSONObject(i);
+                            if (a != null && a.optInt("id", 0) == pid) {
+                                chosen = a;
+                                break;
+                            }
+                        }
+                        if (chosen != null) break;
+                    }
+                    if (chosen == null) chosen = audios.optJSONObject(0);
+                    if (chosen != null) {
+                        String bestUrl = chosen.optString("baseUrl", chosen.optString("base_url", ""));
+                        if (bestUrl.startsWith("http")) {
+                            return new ResolvedStream(bestUrl, "https://www.bilibili.com/", DESKTOP_UA, "bilibili");
+                        }
+                    }
+                }
+            }
+            // HTML5 渐进式 MP4 兜底
+            String h5Url = "https://api.bilibili.com/x/player/playurl?bvid=" + URLEncoder.encode(bvid, "UTF-8")
+                    + "&cid=" + cid + "&qn=64&platform=html5&high_quality=1";
+            String h5Json = httpText("GET", h5Url, null, h, 7000);
+            if (h5Json != null && !h5Json.isEmpty()) {
+                JSONObject hRoot = new JSONObject(h5Json);
+                JSONObject hData = hRoot.optJSONObject("data");
+                JSONArray durl = hData != null ? hData.optJSONArray("durl") : null;
+                if (durl != null && durl.length() > 0) {
+                    String u = durl.optJSONObject(0).optString("url", "");
+                    if (u.startsWith("http")) {
+                        return new ResolvedStream(u, "https://www.bilibili.com/", DESKTOP_UA, "bilibili-h5");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream searchAndResolveGd(String source, String query, String targetTitle, String targetArtist, String prefBr) {
+        try {
+            String url = GD_API_BASE + "?types=search&source=" + URLEncoder.encode(source, "UTF-8")
+                    + "&name=" + URLEncoder.encode(query, "UTF-8") + "&count=8&pages=1";
+            String resp = httpText("GET", url, null, null, 7000);
+            if (resp == null || !resp.trim().startsWith("[")) return null;
+            JSONArray arr = new JSONArray(resp);
+            String bestId = "";
+            int bestScore = -9999;
+            String normTitle = normText(targetTitle);
+            String normArtist = normText(targetArtist);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", "");
+                String name = item.optString("name", "");
+                if (id.isEmpty() || name.isEmpty()) continue;
+                StringBuilder artistSb = new StringBuilder();
+                JSONArray aArr = item.optJSONArray("artist");
+                if (aArr != null) {
+                    for (int j = 0; j < aArr.length(); j++) {
+                        if (j > 0) artistSb.append("/");
+                        artistSb.append(aArr.optString(j, ""));
+                    }
+                } else {
+                    artistSb.append(item.optString("artist", ""));
+                }
+                String aStr = artistSb.toString();
+                int sc = scoreCandidate(name, aStr, normTitle, normArtist);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    bestId = id;
+                }
+            }
+            if (!bestId.isEmpty() && bestScore >= 10) {
+                return resolveGdUrl(source, bestId, prefBr);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream searchAndResolveBilibili(String query, String targetTitle, String targetArtist) {
+        try {
+            Map<String, String> h = new HashMap<>();
+            h.put("Referer", "https://www.bilibili.com/");
+            h.put("User-Agent", DESKTOP_UA);
+            h.put("Cookie", "buvid3=JOEFREE-NATIVE-BG-001");
+            String url = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword="
+                    + URLEncoder.encode(query + " 原唱", "UTF-8") + "&page=1&page_size=8";
+            String resp = httpText("GET", url, null, h, 7000);
+            if (resp == null || resp.isEmpty()) return null;
+            JSONObject root = new JSONObject(resp);
+            JSONObject data = root.optJSONObject("data");
+            JSONArray result = data != null ? data.optJSONArray("result") : null;
+            if (result == null) return null;
+            String normTitle = normText(targetTitle);
+            String normArtist = normText(targetArtist);
+            for (int i = 0; i < Math.min(result.length(), 6); i++) {
+                JSONObject item = result.optJSONObject(i);
+                if (item == null) continue;
+                String bvid = item.optString("bvid", "");
+                String rawTitle = item.optString("title", "").replaceAll("<[^>]+>", "");
+                if (bvid.isEmpty()) continue;
+                String nt = normText(rawTitle);
+                if (nt.contains("翻唱") || nt.contains("cover") || nt.contains("dj") || nt.contains("伴奏")) continue;
+                if (!normTitle.isEmpty() && !nt.contains(normTitle)) continue;
+                if (!normArtist.isEmpty() && normArtist.length() >= 2 && !nt.contains(normArtist)) continue;
+                ResolvedStream rs = resolveBilibiliAudio(bvid);
+                if (rs != null) return rs;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static int scoreCandidate(String name, String artist, String normTitle, String normArtist) {
+        String n = normText(name);
+        String a = normText(artist);
+        int sc = 0;
+        if (n.contains("翻唱") || n.contains("cover") || n.contains("dj") || n.contains("伴奏") || n.contains("纯音乐") || n.contains("变速")) {
+            sc -= 80;
+        }
+        if (n.equals(normTitle)) sc += 50;
+        else if (!normTitle.isEmpty() && n.contains(normTitle)) sc += 25;
+        else sc -= 40;
+
+        if (!normArtist.isEmpty()) {
+            boolean artistHit = a.contains(normArtist) || normArtist.contains(a);
+            if (!artistHit) {
+                String[] parts = normArtist.split("[/,&、\\s]+");
+                for (String p : parts) {
+                    if (p.length() >= 2 && a.contains(p)) {
+                        artistHit = true;
+                        break;
+                    }
+                }
+            }
+            sc += artistHit ? 45 : -90;
+        }
+        return sc;
+    }
+
+    private static String buildCleanSearchQuery(String title, String artist) {
+        String t = title != null ? title.replaceAll("\\s*[\\(（\\[【].*?[\\)）\\]】]", "").trim() : "";
+        String a = artist != null ? artist.split("[/,&、]")[0].trim() : "";
+        return (t + " " + a).trim();
+    }
+
+    private static final String TRAD_CHARS = "愛錯聽說説聲傷夢戀遺離開關飛雲風淚還沒這為與雙獨溫暖紅藍黃歲舊樂語華國體覺變轉遠精選單純紀念專輯臺馬龍區廣東粵會場動畫面電頭髮發願邊界際時間長樣閃陽陰隨難無過給裡裏總斷寫讀認識試謝誰該調談賣買輕載連遲達適錄鏡鎖鐘鐵鋼鑽寶貝煙塵霧橋樹葉島灣櫻蘭鈴銀萬學張強歸當徹恆悅惡驚懼慘慣應懷懸戲戶擴擔擁換據捲擇擋損採搶護擊數決淨滿激濃濤燈煉煩燒營燦環現產瘋療監盤眾確碼禮種穩窮競筆節範簡類緊級紙細絡經統絲絕維網編練緣縱繼續繩繪職腸臉臨舉艦裝補觀規視覽觸訂記設許評詳誇誌誤請論諾議譯負財責質貨貴費資賞賠賺賽贊贏躍蹤車軍軟輝輩輸辭辦農郵鄭鄰閒閱隊階閉隱靈靜頂項順須預領頻題額顏顯飄飾養館驅駛驕驗鮮鳥鳳鳴麗麥點黨齊齡龜藝億僅從儀們價優傳倫側偵倆個備劃劇創勁勞勢勵勸醫員啞喚喪喬嘗嚴壞堅塊報執墊墜墮墳牆處複夠獎奧奮妝媽姊婦娛嬌嬰爭習鄉亂虧壓厭厲參叢嘆啟吳吶孫陳周鄧蔡蘇楊羅劉趙蕭盧蔣韓韋譚鍾鄺許賴鄒竇顧伊傑澤凱瑋駿軒鵬榮偉穎韻潔瑩瑤珊薇蓮樺楓銘鈞鴻鶴鷹鷗嶼嶽巔峽淵溪淺遙迴覓晝曉惜憐恨哭笑悲祕擱謙憶後";
+    private static final String SIMP_CHARS = "爱错听说说声伤梦恋遗离开关飞云风泪还没这为与双独温暖红蓝黄岁旧乐语华国体觉变转远精选单纯纪念专辑台马龙区广东粤会场动画面电头发发愿边界际时间长样闪阳阴随难无过给里里总断写读认识试谢谁该调谈买卖轻载连迟达适录镜锁钟铁钢钻宝贝烟尘雾桥树叶岛湾樱兰铃银万学张强归当彻恒悦恶惊惧惨惯应怀悬戏户扩担拥换据卷择挡损采抢护击数决净满激浓涛灯炼烦烧营灿环现产疯疗监盘众确码礼种稳穷竞笔节范简类紧级纸细络经统丝绝维网编练缘纵继续绳绘职肠脸临举舰装补观规视览触订记设许评详夸志误请论诺议译负财责质货贵费资赏赔赚赛赞赢跃踪车军软辉辈输辞办农邮郑邻闲阅队阶闭隐灵静顶项顺须预领频题额颜显飘饰养馆驱驶骄验鲜鸟凤鸣丽麦点党齐龄龟艺亿仅从仪们价优传伦侧侦俩个备划剧创劲劳势励劝医员哑唤丧乔尝严坏坚块报执垫坠堕坟墙处复够奖奥奋妆妈姊妇娱娇婴争习乡乱亏压厌厉参丛叹启吴呐孙陈周邓蔡苏杨罗刘赵萧卢蒋韩韦谭钟邝许赖邹窦顾伊杰泽凯玮骏轩鹏荣伟颖韵洁莹瑶珊薇莲桦枫铭钧鸿鹤鹰鸥屿岳巅峡渊溪浅遥回觅昼晓惜怜恨哭笑悲秘搁谦忆后";
+
+    private static String normText(String s) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            int idx = TRAD_CHARS.indexOf(ch);
+            sb.append(idx >= 0 && idx < SIMP_CHARS.length() ? SIMP_CHARS.charAt(idx) : ch);
+        }
+        return sb.toString().toLowerCase(Locale.ROOT)
+                .replaceAll("[\\s\\-_·•'\"`~!@#$%^&*()（）\\[\\]【】<>《》,，.。:：;；?？/\\\\]", "");
+    }
+
+    @Nullable
+    private static String httpText(String method, String urlStr, @Nullable String body, @Nullable Map<String, String> headers, int timeoutMs) {
+        HttpURLConnection conn = null;
+        try {
+            String cur = urlStr;
+            int status = 0;
+            for (int r = 0; r < 6; r++) {
+                URL u = new URL(cur);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setRequestMethod(method);
+                conn.setConnectTimeout(timeoutMs);
+                conn.setReadTimeout(timeoutMs);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", MOBILE_UA);
+                conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+                if (headers != null) {
+                    for (Map.Entry<String, String> e : headers.entrySet()) {
+                        if (e.getKey() != null && e.getValue() != null) {
+                            conn.setRequestProperty(e.getKey(), e.getValue());
+                        }
+                    }
+                }
+                if ("POST".equals(method)) {
+                    conn.setDoOutput(true);
+                    byte[] bytes = (body != null ? body : "").getBytes(StandardCharsets.UTF_8);
+                    conn.setFixedLengthStreamingMode(bytes.length);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        if (bytes.length > 0) os.write(bytes);
+                        os.flush();
+                    }
+                }
+                status = conn.getResponseCode();
+                if ("GET".equals(method) && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    if (loc == null || loc.isEmpty()) break;
+                    cur = new URL(u, loc).toString();
+                    continue;
+                }
+                break;
+            }
+            if (conn == null || status < 200 || status >= 400) return null;
+            try (InputStream is = conn.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[8192];
+                int n;
+                int total = 0;
+                while ((n = is.read(buf)) != -1) {
+                    total += n;
+                    if (total > 1024 * 1024) break;
+                    bos.write(buf, 0, n);
+                }
+                return bos.toString("UTF-8");
+            }
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+    }
+}
