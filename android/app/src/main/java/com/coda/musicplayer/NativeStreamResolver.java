@@ -111,38 +111,19 @@ public final class NativeStreamResolver {
             return new ResolvedStream(track.audioUrl, track.referer, track.userAgent, track.provider);
         }
 
-        // 2) 优先按当前曲目已知平台 ID 精确直连
-        if ("netease".equals(track.provider) || !track.neteaseId.isEmpty()) {
-            String nid = !track.neteaseId.isEmpty() ? track.neteaseId : track.providerTrackId;
-            if (!nid.isEmpty()) {
-                ResolvedStream neAuth = resolveNeteaseAuth(nid, neteaseCookie, pref);
-                if (neAuth != null) return cacheAndReturn(track, neAuth);
-                ResolvedStream neGd = resolveGdUrl("netease", nid, pref);
-                if (neGd != null) return cacheAndReturn(track, neGd);
-                ResolvedStream neMeting = resolveMetingNetease(nid);
-                if (neMeting != null) return cacheAndReturn(track, neMeting);
-            }
+        // 2) 严格优先按用户已锁定/当前指定的 track.provider 精确直连，绝不被旧 neteaseId 抢占回默认源！
+        String prefProv = track.provider != null ? track.provider.trim().toLowerCase(Locale.ROOT) : "";
+        if (!prefProv.isEmpty()) {
+            ResolvedStream pinned = resolveByProvider(prefProv, track, neteaseCookie, qqCookie, pref);
+            if (pinned != null) return cacheAndReturn(track, pinned);
         }
 
-        if ("joox".equals(track.provider) || !track.jooxId.isEmpty()) {
-            String jid = !track.jooxId.isEmpty() ? track.jooxId : track.providerTrackId;
-            if (!jid.isEmpty()) {
-                ResolvedStream jx = resolveGdUrl("joox", jid, pref);
-                if (jx != null) return cacheAndReturn(track, jx);
-            }
-        }
-
-        if ("tencent".equals(track.provider) || !track.tencentMid.isEmpty() || !track.tencentId.isEmpty()) {
-            ResolvedStream qq = resolveTencentUrl(track.tencentMid, track.tencentId, qqCookie, pref);
-            if (qq != null) return cacheAndReturn(track, qq);
-        }
-
-        if ("bilibili".equals(track.provider) || !track.bvid.isEmpty()) {
-            String bv = !track.bvid.isEmpty() ? track.bvid : track.providerTrackId;
-            if (bv != null && bv.toUpperCase(Locale.ROOT).startsWith("BV")) {
-                ResolvedStream bili = resolveBilibiliAudio(bv);
-                if (bili != null) return cacheAndReturn(track, bili);
-            }
+        // 2.5) 若指定源暂不可用，再按曲目携带的其他已知平台 ID 兜底直连
+        String[] fallbackProvs = new String[]{"joox", "netease", "tencent", "bilibili"};
+        for (String fp : fallbackProvs) {
+            if (fp.equals(prefProv)) continue;
+            ResolvedStream rs = resolveByProvider(fp, track, neteaseCookie, qqCookie, pref);
+            if (rs != null) return cacheAndReturn(track, rs);
         }
 
         // 3) 跨源后台原唱自愈：原平台 VIP/失效时，自动检索 JOOX（腾讯系母带）与网易云原版，保锁屏不断播！
@@ -161,6 +142,53 @@ public final class NativeStreamResolver {
         // 4) 兜底：若原有音频 URL 仍存在且不是强制淘汰，可尝试继续使用
         if (!forceRefresh && track.audioUrl != null && track.audioUrl.startsWith("http")) {
             return new ResolvedStream(track.audioUrl, track.referer, track.userAgent, track.provider);
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveByProvider(
+            String prov,
+            NativeTrackInfo track,
+            @Nullable String neteaseCookie,
+            @Nullable String qqCookie,
+            String pref
+    ) {
+        if ("netease".equals(prov)) {
+            String nid = !track.neteaseId.isEmpty() ? track.neteaseId
+                    : ("netease".equals(track.provider) ? track.providerTrackId : "");
+            if (!nid.isEmpty()) {
+                ResolvedStream neAuth = resolveNeteaseAuth(nid, neteaseCookie, pref);
+                if (neAuth != null) return neAuth;
+                ResolvedStream neGd = resolveGdUrl("netease", nid, pref);
+                if (neGd != null) return neGd;
+                ResolvedStream neMeting = resolveMetingNetease(nid);
+                if (neMeting != null) return neMeting;
+            }
+            return null;
+        }
+        if ("joox".equals(prov)) {
+            String jid = !track.jooxId.isEmpty() ? track.jooxId
+                    : ("joox".equals(track.provider) ? track.providerTrackId : "");
+            if (!jid.isEmpty()) {
+                return resolveGdUrl("joox", jid, pref);
+            }
+            return null;
+        }
+        if ("tencent".equals(prov)) {
+            if (!track.tencentMid.isEmpty() || !track.tencentId.isEmpty() || "tencent".equals(track.provider)) {
+                String tid = !track.tencentId.isEmpty() ? track.tencentId : track.providerTrackId;
+                return resolveTencentUrl(track.tencentMid, tid, qqCookie, pref);
+            }
+            return null;
+        }
+        if ("bilibili".equals(prov)) {
+            String bv = !track.bvid.isEmpty() ? track.bvid
+                    : ("bilibili".equals(track.provider) ? track.providerTrackId : "");
+            if (bv != null && bv.toUpperCase(Locale.ROOT).startsWith("BV")) {
+                return resolveBilibiliAudio(bv);
+            }
+            return null;
         }
         return null;
     }

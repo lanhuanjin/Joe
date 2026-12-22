@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-apk:
@@ -129,3 +130,33 @@ jobs:
           name: JoeFree.apk
           path: dist/JoeFree.apk
           retention-days: 30
+
+      - name: Prune old releases & workflow runs (keep only latest V1.0.13 and V1.0.21)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          KEEP_V1021_RUN_ID: "50409870850"
+        run: |
+          set +e
+          # 1) 清理 latest 之外的多余 Release 标签
+          for tag in $(gh release list --limit 50 --json tagName -q '.[].tagName'); do
+            if [ "$tag" != "latest" ] && [ "$tag" != "v1.0.21" ]; then
+              echo "Deleting extra release: $tag"
+              gh release delete "$tag" --yes --cleanup-tag || true
+            fi
+          done
+          # 2) 清理除本次最新 1.0.13 与 1.0.21(50409870850 / 8713986) 之外的全部旧 Actions 构建记录
+          KEPT=0
+          DELETED=0
+          gh api --paginate "repos/${{ github.repository }}/actions/runs?per_page=100" -q '.workflow_runs[] | "\(.id) \(.status) \(.head_sha)"' | while read -r RUN_ID RUN_STATUS RUN_SHA; do
+            [ -z "$RUN_ID" ] && continue
+            if [ "$RUN_ID" = "$CURRENT_RUN_ID" ] || [ "$RUN_ID" = "$KEEP_V1021_RUN_ID" ] || [[ "$RUN_SHA" == 8713986* ]]; then
+              echo "KEEP run $RUN_ID ($RUN_SHA)"
+              continue
+            fi
+            if [ "$RUN_STATUS" = "completed" ]; then
+              echo "DELETE old run $RUN_ID ($RUN_SHA)"
+              gh api -X DELETE "repos/${{ github.repository }}/actions/runs/${RUN_ID}" >/dev/null 2>&1 || true
+            fi
+          done
+          echo "Old runs cleanup completed."

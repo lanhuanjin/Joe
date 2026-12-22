@@ -2029,13 +2029,17 @@
         </div>
 
         <div class="space-y-2">
-          <span class="text-[12px] font-semibold" style="color: var(--text-muted);">手动切换当前曲目解析源道</span>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="switchCurrentTrackProvider('netease')" class="py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">网易云官方 / 320K</button>
-            <button type="button" onclick="switchCurrentTrackProvider('joox')" class="py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">JOOX 亚太全球源</button>
-            <button type="button" onclick="switchCurrentTrackProvider('bilibili')" class="py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">B站 Live / ACG 源</button>
-            <button type="button" onclick="switchCurrentTrackProvider('auto')" class="py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">智能自动寻优</button>
+          <div class="flex items-center justify-between">
+            <span class="text-[12px] font-semibold" style="color: var(--text-muted);">手动切换当前曲目解析源道</span>
+            <span id="qualitySourceLockHint" class="text-[11px]" style="color: var(--text-muted);">切换后自动记住此曲</span>
           </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-src-prov="netease" onclick="switchCurrentTrackProvider('netease')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">网易云官方</button>
+            <button type="button" data-src-prov="joox" onclick="switchCurrentTrackProvider('joox')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">JOOX 腾讯母带</button>
+            <button type="button" data-src-prov="tencent" onclick="switchCurrentTrackProvider('tencent')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">QQ音乐直连</button>
+            <button type="button" data-src-prov="bilibili" onclick="switchCurrentTrackProvider('bilibili')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">B站音频流</button>
+          </div>
+          <button type="button" data-src-prov="auto" onclick="switchCurrentTrackProvider('auto')" class="source-channel-btn w-full py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">智能自动寻优（解除锁定并多源比选最佳原唱）</button>
         </div>
       </div>
 

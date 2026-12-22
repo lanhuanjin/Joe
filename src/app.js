@@ -237,17 +237,17 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.13', versionCode: 24, isWebPreview: true };
+      return { versionName: '1.0.13', versionCode: 25, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
         versionName: (res && res.versionName) || '1.0.13',
-        versionCode: Number((res && res.versionCode) || 24),
+        versionCode: Number((res && res.versionCode) || 25),
         isWebPreview: false
       };
     } catch (_) {
-      return { versionName: '1.0.13', versionCode: 24, isWebPreview: false };
+      return { versionName: '1.0.13', versionCode: 25, isWebPreview: false };
     }
   },
 
@@ -396,6 +396,7 @@ const nativeBridge = {
       for (let i = start; i < end; i++) {
         const t = queue[i];
         if (!t || !t.id) continue;
+        if (typeof applyUserPinToTrack === 'function') applyUserPinToTrack(t);
         const durSec = Number(t.duration || t.originDuration || 210);
         slice.push({
           id: String(t.id),
@@ -1088,6 +1089,8 @@ const state = {
   importedPlaylists: [],
   accountSyncedPlaylists: {},
   accountSyncedTrackCache: {},
+  /* 单曲专属音源锁定字典：用户手动切换音源后永久绑定（跨列表/收藏/重启/升级均不回默认） */
+  userPinnedSources: {},
 
   plugins: [
     { id: 'netease-direct', provider: 'netease', name: '网易云官方', desc: '几千万全曲风直连检索 · 320K 完整版', version: 'v3.0', enabled: true, url: 'https://music.163.com' },
@@ -1126,6 +1129,8 @@ function serializeTrackForVault(t) {
     providerTrackId: t.providerTrackId || '',
     pinnedProvider: t.pinnedProvider || '',
     pinnedTrackId: t.pinnedTrackId || '',
+    manualPinned: !!t.manualPinned,
+    customPluginId: t.customPluginId || '',
     neteaseId: t.neteaseId || '',
     jooxId: t.jooxId || '',
     tencentId: t.tencentId || '',
@@ -1187,6 +1192,7 @@ function buildVaultSnapshotJson() {
     playlistOrder: (state.playlistOrder || []).slice(0, 100),
     accounts: accMap,
     searchHistory: (state.searchHistory || []).slice(0, 12),
+    userPinnedSources: state.userPinnedSources || {},
     tasteProfile: state.tasteProfile,
     listeningStats: {
       epochKey: FOOTPRINT_EPOCH_KEY,
@@ -1208,6 +1214,9 @@ function persistUserVault() {
     ensureListeningStatsSchema();
     const jsonStr = buildVaultSnapshotJson();
     localStorage.setItem('joefree_user_vault_v2', jsonStr);
+    try {
+      localStorage.setItem('joefree_user_source_pins_v1', JSON.stringify(state.userPinnedSources || {}));
+    } catch (_) {}
     // 写门禁：在冷启动完成 Android 原生双保险恢复与单调合并前，严禁拿空内存覆盖手机原生备份！
     if (nativeBridge.isNativeAndroid()) {
       if (!nativeVaultReady) {
@@ -1316,6 +1325,9 @@ function applyVaultSnapshot(rawJson) {
         }
       });
     }
+    if (vault.userPinnedSources && typeof vault.userPinnedSources === 'object') {
+      mergeUserPinnedSources(vault.userPinnedSources);
+    }
     if (vault.tasteProfile && vault.tasteProfile.artists) {
       if (!state.tasteProfile || Number(vault.tasteProfile.lastUpdated || 0) >= Number(state.tasteProfile.lastUpdated || 0)) {
         state.tasteProfile = vault.tasteProfile;
@@ -1408,6 +1420,13 @@ function syncLikedFlagsAcrossLists() {
     const savedVault = localStorage.getItem('joefree_user_vault_v2');
     if (savedVault) {
       applyVaultSnapshot(savedVault);
+    }
+    const savedPins = localStorage.getItem('joefree_user_source_pins_v1');
+    if (savedPins) {
+      try {
+        const parsedPins = JSON.parse(savedPins);
+        if (parsedPins && typeof parsedPins === 'object') mergeUserPinnedSources(parsedPins);
+      } catch (_) {}
     }
 
     const savedSearchHist = localStorage.getItem('joefree_search_history_v1');
@@ -4885,12 +4904,13 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
   const primaryArtist = String(artist || '').split(/[/,&、]/)[0].trim();
   const album = (track && track.album) || (metaHint && metaHint.album) || '';
 
-  // 若仅有数字 songid 或歌名，先通过 QQ 官方搜索拿到标准 14 位 songmid
+  // 若仅有数字 songid 或歌名，先通过实测可用的 vkeys QQ 通道拿到标准 14 位 songmid（避免 c.y.qq.com 500 拖慢 6 秒）
   if (!songMid && title) {
     try {
       const q = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
-      const found = await searchTencentOfficial(q, 8, '');
-      const best = pickBestOriginalMatch(found, title, primaryArtist);
+      let found = await searchVkeysTencent(q, 8, '');
+      if (!found.length) found = await searchTencentOfficial(q, 8, '');
+      const best = pickBestOriginalMatch(found, title, primaryArtist, album, track ? track.duration : 0);
       if (best && best.tencentMid) {
         songMid = best.tencentMid;
         if (track) {
@@ -5104,45 +5124,264 @@ async function resolveGdTrackUrl(source, trackId, overrideBr) {
   return null;
 }
 
-/* 曲目原唱指纹锁定：成功解析出原版完整流后，把精准 provider + id 回写进收藏库与全部同步/自建歌单，以后回去听永不变翻唱、不再重复切源！ */
-function pinResolvedSourceToTrack(track, prov, provId, br, sizeBytes) {
-  if (!track || !prov || !provId) return;
-  track.pinnedProvider = prov;
-  track.pinnedTrackId = String(provId);
-  track.provider = prov;
-  track.providerTrackId = String(provId);
-  if (prov === 'netease') track.neteaseId = String(provId);
-  if (prov === 'joox') track.jooxId = String(provId);
-  if (prov === 'tencent') track.tencentId = String(provId);
-  if (prov === 'bilibili' && /^BV/i.test(String(provId))) track.bvid = String(provId);
-  track.actualBr = Number(br || 0);
-  track.actualSizeBytes = Number(sizeBytes || 0);
-  track.qualityTag = formatQualityBadge(br, sizeBytes, '');
+/* =========================================================================
+   永久单曲音源锁定与跨表同步（用户手动切源后永久记住，切歌/收藏/搜索/重启/升级绝不回默认！）
+   ========================================================================= */
+const ARTIST_ALIAS_MAP = {
+  jaychou: '周杰伦',
+  leehomwang: '王力宏',
+  jjlin: '林俊杰',
+  easonchan: '陈奕迅',
+  gem: '邓紫棋',
+  gemtang: '邓紫棋',
+  davidtao: '陶喆',
+  khalilfong: '方大同',
+  stefaniesun: '孙燕姿',
+  jolintsai: '蔡依林',
+  mayday: '五月天',
+  jokerxue: '薛之谦',
+  jackycheung: '张学友',
+  lesliecheung: '张国荣',
+  fayewong: '王菲',
+  charliezhou: '周深',
+  ericchou: '周兴哲',
+  hebetien: '田馥甄',
+  yoga: '林宥嘉',
+  yogalin: '林宥嘉',
+  ronan: 'ronan',
+  ronghaoli: '李荣浩'
+};
 
+function canonicalizeArtistToken(raw) {
+  const norm = normalizeMusicText(raw);
+  if (!norm) return '';
+  return ARTIST_ALIAS_MAP[norm] || norm;
+}
+
+function getTrackPinKey(track) {
+  if (!track) return '';
+  const tNorm = normalizeMusicText(track.title || '');
+  const primary = String(track.artist || '').split(/[\/,&、]/)[0].trim();
+  const aNorm = canonicalizeArtistToken(primary);
+  if (tNorm) return tNorm + '|' + aNorm;
+  return track.id ? ('id:' + String(track.id)) : '';
+}
+
+function mergeUserPinnedSources(incoming) {
+  if (!incoming || typeof incoming !== 'object') return;
+  if (!state.userPinnedSources || typeof state.userPinnedSources !== 'object') {
+    state.userPinnedSources = {};
+  }
+  const keys = Object.keys(incoming);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const inc = incoming[k];
+    if (!inc || !inc.provider) continue;
+    const cur = state.userPinnedSources[k];
+    if (!cur) {
+      state.userPinnedSources[k] = Object.assign({}, inc);
+    } else if (inc.manual && !cur.manual) {
+      state.userPinnedSources[k] = Object.assign({}, inc);
+    } else if (!inc.manual && cur.manual) {
+      continue;
+    } else if (Number(inc.pinnedAt || 0) >= Number(cur.pinnedAt || 0)) {
+      state.userPinnedSources[k] = Object.assign({}, inc);
+    }
+  }
+}
+
+function getUserPinnedSource(track) {
+  if (!track || !state.userPinnedSources) return null;
+  const k = getTrackPinKey(track);
+  const byKey = k ? state.userPinnedSources[k] : null;
+  const byId = track.id ? state.userPinnedSources['id:' + String(track.id)] : null;
+  if (byKey && byKey.manual) return byKey;
+  if (byId && byId.manual) return byId;
+  return byKey || byId || null;
+}
+
+function saveUserPinnedSource(track, pinObj, isManual) {
+  if (!track || !pinObj || !pinObj.provider) return;
+  if (!state.userPinnedSources || typeof state.userPinnedSources !== 'object') {
+    state.userPinnedSources = {};
+  }
+  const k = getTrackPinKey(track);
+  const existing = getUserPinnedSource(track);
+  // 铁律：自动寻优缓存绝不覆盖用户已经手动锁定的专属音源！
+  if (!isManual && existing && existing.manual) {
+    return;
+  }
+  const record = {
+    provider: String(pinObj.provider),
+    trackId: String(pinObj.trackId || ''),
+    tencentMid: String(pinObj.tencentMid || track.tencentMid || ''),
+    bvid: String(pinObj.bvid || track.bvid || ''),
+    customPluginId: String(pinObj.customPluginId || track.customPluginId || ''),
+    sourceLabel: String(pinObj.sourceLabel || track.source || ''),
+    qualityTag: String(pinObj.qualityTag || track.qualityTag || ''),
+    br: Number(pinObj.br || track.actualBr || 0),
+    sizeBytes: Number(pinObj.sizeBytes || track.actualSizeBytes || 0),
+    manual: !!isManual,
+    pinnedAt: Date.now()
+  };
+  if (k) state.userPinnedSources[k] = record;
+  if (track.id) state.userPinnedSources['id:' + String(track.id)] = record;
+
+  // 限制字典体积在 600 条内（优先保留 manual: true 条目）
+  const allKeys = Object.keys(state.userPinnedSources);
+  if (allKeys.length > 600) {
+    allKeys
+      .sort((a, b) => {
+        const pa = state.userPinnedSources[a];
+        const pb = state.userPinnedSources[b];
+        if ((pa && pa.manual) !== (pb && pb.manual)) return (pa && pa.manual) ? 1 : -1;
+        return Number((pa && pa.pinnedAt) || 0) - Number((pb && pb.pinnedAt) || 0);
+      })
+      .slice(0, allKeys.length - 520)
+      .forEach((oldKey) => { delete state.userPinnedSources[oldKey]; });
+  }
+  try {
+    localStorage.setItem('joefree_user_source_pins_v1', JSON.stringify(state.userPinnedSources));
+  } catch (_) {}
+}
+
+function clearUserPinnedSource(track) {
+  if (!track) return;
+  const k = getTrackPinKey(track);
+  if (state.userPinnedSources) {
+    if (k) delete state.userPinnedSources[k];
+    if (track.id) delete state.userPinnedSources['id:' + String(track.id)];
+  }
+  const clearOne = (t) => {
+    if (!t) return;
+    if (t === track || t.id === track.id || (k && getTrackPinKey(t) === k)) {
+      t.manualPinned = false;
+      t.pinnedProvider = '';
+      t.pinnedTrackId = '';
+      t.audioUrl = '';
+      t._resolvedByProvider = '';
+    }
+  };
+  clearOne(track);
+  [state.queue, state.likedTracks, state.recentTracks, state.discoverList, state.searchResults].forEach((arr) => {
+    if (Array.isArray(arr)) arr.forEach(clearOne);
+  });
+  (state.importedPlaylists || []).forEach((pl) => { if (pl && Array.isArray(pl.tracks)) pl.tracks.forEach(clearOne); });
+  (state.customPlaylists || []).forEach((pl) => { if (pl && Array.isArray(pl.tracks)) pl.tracks.forEach(clearOne); });
+  persistUserVault();
+}
+
+function applyUserPinToTrack(track) {
+  if (!track || track.isLocal) return null;
+  const pin = getUserPinnedSource(track);
+  if (!pin || !pin.provider) return null;
+  // 手动锁定的音源拥有绝对最高优先级；若是自动缓存且曲目本身已切过其他源，则仅在曲目未手锁时补齐
+  if (!pin.manual && track.manualPinned) return null;
+  const prevProv = track._resolvedByProvider || track.provider || '';
+  if (pin.manual && track.audioUrl && prevProv && prevProv !== pin.provider) {
+    track.audioUrl = '';
+  }
+  track.pinnedProvider = pin.provider;
+  track.pinnedTrackId = pin.trackId || track.pinnedTrackId || '';
+  track.provider = pin.provider;
+  if (pin.trackId) track.providerTrackId = pin.trackId;
+  if (pin.provider === 'netease' && pin.trackId) track.neteaseId = pin.trackId;
+  if (pin.provider === 'joox' && pin.trackId) track.jooxId = pin.trackId;
+  if (pin.provider === 'tencent') {
+    if (pin.tencentMid) track.tencentMid = pin.tencentMid;
+    if (pin.trackId) track.tencentId = pin.trackId;
+  }
+  if (pin.provider === 'bilibili' && (pin.bvid || /^BV/i.test(pin.trackId || ''))) {
+    track.bvid = pin.bvid || pin.trackId;
+  }
+  if (pin.provider === 'custom-plugin' && pin.customPluginId) {
+    track.customPluginId = pin.customPluginId;
+  }
+  if (pin.sourceLabel) track.source = pin.sourceLabel;
+  if (pin.qualityTag) track.qualityTag = pin.qualityTag;
+  track.manualPinned = !!pin.manual;
+  return pin;
+}
+
+/* 曲目原唱指纹锁定：成功解析或手动切源后，按 ID + 规范化歌名歌手同步回写进全局字典、收藏库、最近播放与全部歌单，永不回默认！ */
+function pinResolvedSourceToTrack(track, prov, provId, br, sizeBytes, isManual) {
+  if (!track || !prov) return;
+  const existingPin = getUserPinnedSource(track);
+  const manualFlag = !!(isManual || track.manualPinned || (existingPin && existingPin.manual && existingPin.provider === prov));
+  const safeId = String(provId || track.providerTrackId || track.bvid || track.tencentMid || track.id || '');
+  track.pinnedProvider = prov;
+  track.pinnedTrackId = safeId;
+  track.provider = prov;
+  if (safeId) track.providerTrackId = safeId;
+  track._resolvedByProvider = prov;
+  track.manualPinned = manualFlag;
+  if (prov === 'netease' && safeId) track.neteaseId = safeId;
+  if (prov === 'joox' && safeId) track.jooxId = safeId;
+  if (prov === 'tencent' && safeId) {
+    track.tencentId = safeId;
+    if (/^[0-9A-Za-z]{12,18}$/.test(safeId) && !track.tencentMid) track.tencentMid = safeId;
+  }
+  if (prov === 'bilibili' && /^BV/i.test(safeId)) track.bvid = safeId;
+  if (Number(br || 0) > 0) track.actualBr = Number(br);
+  if (Number(sizeBytes || 0) > 0) track.actualSizeBytes = Number(sizeBytes);
+  if (Number(br || 0) > 0 || Number(sizeBytes || 0) > 0) {
+    track.qualityTag = formatQualityBadge(br, sizeBytes, '');
+  }
+
+  saveUserPinnedSource(track, {
+    provider: prov,
+    trackId: safeId,
+    tencentMid: track.tencentMid || '',
+    bvid: track.bvid || '',
+    customPluginId: track.customPluginId || '',
+    sourceLabel: track.source || '',
+    qualityTag: track.qualityTag || '',
+    br: br || track.actualBr || 0,
+    sizeBytes: sizeBytes || track.actualSizeBytes || 0
+  }, manualFlag);
+
+  const pinKey = getTrackPinKey(track);
   const patchList = (arr) => {
     if (!Array.isArray(arr)) return false;
     let changed = false;
     arr.forEach((t) => {
-      if (!t || t.id !== track.id) return;
+      if (!t || t === track) return;
+      const sameSong = (t.id === track.id) || (pinKey && getTrackPinKey(t) === pinKey);
+      if (!sameSong) return;
+      const oldProv = t.pinnedProvider || t.provider || '';
       t.pinnedProvider = prov;
-      t.pinnedTrackId = String(provId);
+      t.pinnedTrackId = safeId;
       t.provider = prov;
-      t.providerTrackId = String(provId);
-      if (prov === 'netease') t.neteaseId = String(provId);
-      if (prov === 'joox') t.jooxId = String(provId);
-      if (prov === 'tencent') t.tencentId = String(provId);
-      if (prov === 'bilibili' && /^BV/i.test(String(provId))) t.bvid = String(provId);
-      t.qualityTag = track.qualityTag;
+      if (safeId) t.providerTrackId = safeId;
+      t.manualPinned = manualFlag;
+      if (oldProv && oldProv !== prov) t.audioUrl = '';
+      if (prov === 'netease' && safeId) t.neteaseId = safeId;
+      if (prov === 'joox' && safeId) t.jooxId = safeId;
+      if (prov === 'tencent') {
+        if (safeId) t.tencentId = safeId;
+        if (track.tencentMid) t.tencentMid = track.tencentMid;
+      }
+      if (prov === 'bilibili' && track.bvid) t.bvid = track.bvid;
+      if (prov === 'custom-plugin' && track.customPluginId) t.customPluginId = track.customPluginId;
+      if (track.qualityTag) t.qualityTag = track.qualityTag;
       if (track.source) t.source = track.source;
       changed = true;
     });
     return changed;
   };
 
-  let touched = patchList(state.likedTracks);
+  let touched = false;
+  if (patchList(state.likedTracks)) touched = true;
+  if (patchList(state.recentTracks)) touched = true;
+  if (patchList(state.queue)) touched = true;
+  patchList(state.discoverList);
+  patchList(state.searchResults);
+  if (state.activePlaylistDetail && Array.isArray(state.activePlaylistDetail.tracks)) {
+    patchList(state.activePlaylistDetail.tracks);
+  }
   (state.importedPlaylists || []).forEach((pl) => { if (patchList(pl && pl.tracks)) touched = true; });
   (state.customPlaylists || []).forEach((pl) => { if (patchList(pl && pl.tracks)) touched = true; });
-  if (touched) persistUserVault();
+  if (touched || manualFlag) persistUserVault();
 }
 
 async function resolveGdTrackPic(source, picId) {
@@ -5952,9 +6191,17 @@ async function resolveBilibiliDirectAudio(title, artist, skipUrls) {
 
 async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   if (!track || track.isLocal) return track ? track.audioUrl : '';
-  if (!forceRetry && track.audioUrl && !track.isPreview) return track.audioUrl;
-
   const strictProv = String(track._strictSingleProvider || '').trim();
+  const forceAutoOpt = !!track._forceAutoOptimize;
+  // 绝对铁律：只要不是手动强制切新源或点击「智能自动寻优」，一律先读取并套用用户为此曲锁定的专属音源！
+  const activeUserPin = (!strictProv && !forceAutoOpt) ? applyUserPinToTrack(track) : null;
+  if (!forceRetry && !forceAutoOpt && track.audioUrl && !track.isPreview) {
+    if (!activeUserPin || !activeUserPin.manual || track._resolvedByProvider === activeUserPin.provider) {
+      return track.audioUrl;
+    }
+    track.audioUrl = '';
+  }
+
   const failedProviders = track._failedProviders || {};
   track._failedProviders = failedProviders;
   const primaryArtist = (track.artist || '').split(/[\/,&、]/)[0].trim();
@@ -5963,6 +6210,42 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   const altSearchTerm = (baseCleanTitle && baseCleanTitle !== String(track.title || '').trim())
     ? (baseCleanTitle + ' ' + primaryArtist).trim()
     : '';
+  const pinManualFlag = !!track._pinManualOnSuccess;
+
+  // 若用户已手动锁定此曲到 B站 / 自定义插件 / LX / Audius / QQ / JOOX / 网易云，在非定向探测模式下也优先精确走锁定源！
+  if (!strictProv && !forceAutoOpt && activeUserPin && activeUserPin.manual && activeUserPin.provider) {
+    const pinnedProbe = Object.assign({}, track, {
+      audioUrl: '',
+      _failedProviders: Object.assign({}, failedProviders),
+      _strictSingleProvider: activeUserPin.provider === 'custom-plugin' && activeUserPin.customPluginId
+        ? ('custom:' + activeUserPin.customPluginId)
+        : activeUserPin.provider,
+      _pinManualOnSuccess: true
+    });
+    const pinnedUrl = await hydrateTrackAudioIfNeeded(pinnedProbe, true);
+    if (pinnedUrl && !(track._deadUrls && track._deadUrls[pinnedUrl])) {
+      track.audioUrl = pinnedUrl;
+      track.audioReferer = pinnedProbe.audioReferer || '';
+      track.audioUserAgent = pinnedProbe.audioUserAgent || '';
+      track.isPreview = false;
+      track.provider = pinnedProbe.provider || activeUserPin.provider;
+      track.providerTrackId = pinnedProbe.providerTrackId || activeUserPin.trackId || '';
+      track.pinnedProvider = track.provider;
+      track.pinnedTrackId = track.providerTrackId;
+      track._resolvedByProvider = track.provider;
+      track.manualPinned = true;
+      track.customPluginId = pinnedProbe.customPluginId || activeUserPin.customPluginId || '';
+      track.source = pinnedProbe.source || activeUserPin.sourceLabel || track.source;
+      track.qualityTag = pinnedProbe.qualityTag || activeUserPin.qualityTag || track.qualityTag;
+      if (pinnedProbe.bvid) track.bvid = pinnedProbe.bvid;
+      if (pinnedProbe.tencentMid) track.tencentMid = pinnedProbe.tencentMid;
+      if (pinnedProbe.neteaseId) track.neteaseId = pinnedProbe.neteaseId;
+      if (pinnedProbe.jooxId) track.jooxId = pinnedProbe.jooxId;
+      if (pinnedProbe.duration > 35) { track.duration = pinnedProbe.duration; track.originDuration = pinnedProbe.duration; }
+      return track.audioUrl;
+    }
+    failedProviders[activeUserPin.provider] = true;
+  }
 
   // 严格单通道定向探测模式（点击顶栏切换音源 / 手动指定通道专用：绝不串台、绝不偷偷回退 30s 试听、绝不保留旧源名）
   if (strictProv) {
@@ -5990,6 +6273,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
               track.customRawItem = hit.customRawItem || hit;
               track.source = (pMeta ? pMeta.name : '自定义插件') + ' 插件源';
               track.qualityTag = '插件直链';
+              pinResolvedSourceToTrack(track, 'custom-plugin', String(hit.id || pluginId), 320, 0, pinManualFlag);
               return track.audioUrl;
             }
           }
@@ -6008,6 +6292,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
           track.customPluginId = '';
           track.source = lxUrl.sourceName || 'LX 第三方音源';
           track.qualityTag = lxUrl.qualityTag || 'LX 高品';
+          pinResolvedSourceToTrack(track, 'lx-custom', track.id || 'lx', 320, 0, pinManualFlag);
           return track.audioUrl;
         }
         return '';
@@ -6023,7 +6308,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
             track.isPreview = false;
             track.customPluginId = '';
             track.source = direct.source === 'netease-official' ? '网易云官方直连' : ('网易云 ' + formatQualityBadge(direct.br));
-            pinResolvedSourceToTrack(track, 'netease', track.neteaseId, direct.br, direct.size);
+            pinResolvedSourceToTrack(track, 'netease', track.neteaseId, direct.br, direct.size, pinManualFlag);
             return track.audioUrl;
           }
         }
@@ -6042,8 +6327,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
           duration: c.duration,
           provider: 'netease'
         }));
-        const best = pickBestOriginalMatch(mapped, track.title, primaryArtist);
-        const bestScore = best ? scoreOriginalMatchPair(best, track.title, primaryArtist) : -999;
+        const best = pickBestOriginalMatch(mapped, track.title, primaryArtist, track.album, track.duration);
+        const bestScore = best ? scoreOriginalMatchPair(best, track.title, primaryArtist, track.album, track.duration) : -999;
         if (best && best.id && bestScore >= 20 && !isLikelyAiOrCover(best)) {
           const resolved = await resolveGdTrackUrl('netease', best.id);
           if (resolved && resolved.url) {
@@ -6056,7 +6341,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
             track.source = resolved.source === 'netease-official' ? '网易云官方直连' : ('网易云 ' + formatQualityBadge(resolved.br));
             if (best.duration > 35) { track.duration = best.duration; track.originDuration = best.duration; }
             if (best.cover && isPlaceholderCover(track.cover)) track.cover = best.cover;
-            pinResolvedSourceToTrack(track, 'netease', best.id, resolved.br, resolved.size);
+            pinResolvedSourceToTrack(track, 'netease', best.id, resolved.br, resolved.size, pinManualFlag);
             return track.audioUrl;
           }
         }
@@ -6072,8 +6357,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
             track.audioUserAgent = '';
             track.isPreview = false;
             track.customPluginId = '';
-            track.source = 'JOOX ' + formatQualityBadge(direct.br);
-            pinResolvedSourceToTrack(track, 'joox', track.jooxId, direct.br, direct.size);
+            track.source = 'JOOX 腾讯母带 ' + formatQualityBadge(direct.br);
+            pinResolvedSourceToTrack(track, 'joox', track.jooxId, direct.br, direct.size, pinManualFlag);
             return track.audioUrl;
           }
         }
@@ -6092,8 +6377,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
             provider: 'joox'
           }));
           const sorted = mapped
-            .filter((c) => scoreOriginalMatchPair(c, track.title, primaryArtist, track.album) >= 20 && !isLikelyAiOrCover(c))
-            .sort((a, b) => scoreOriginalMatchPair(b, track.title, primaryArtist, track.album) - scoreOriginalMatchPair(a, track.title, primaryArtist, track.album));
+            .filter((c) => scoreOriginalMatchPair(c, track.title, primaryArtist, track.album, track.duration) >= 20 && !isLikelyAiOrCover(c))
+            .sort((a, b) => scoreOriginalMatchPair(b, track.title, primaryArtist, track.album, track.duration) - scoreOriginalMatchPair(a, track.title, primaryArtist, track.album, track.duration));
           for (let j = 0; j < Math.min(2, sorted.length); j++) {
             const item = sorted[j];
             const resolved = await resolveGdTrackUrl('joox', item.id);
@@ -6105,8 +6390,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
               track.audioUserAgent = '';
               track.isPreview = false;
               track.customPluginId = '';
-              track.source = 'JOOX ' + formatQualityBadge(resolved.br);
-              pinResolvedSourceToTrack(track, 'joox', item.id, resolved.br, resolved.size);
+              track.source = 'JOOX 腾讯母带 ' + formatQualityBadge(resolved.br);
+              pinResolvedSourceToTrack(track, 'joox', item.id, resolved.br, resolved.size, pinManualFlag);
               return track.audioUrl;
             }
           }
@@ -6123,9 +6408,9 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
           track.isPreview = false;
           track.customPluginId = '';
           track.source = resolved.source === 'tencent-joox-bridge'
-            ? ('QQ曲库 · 腾讯无损 ' + formatQualityBadge(resolved.br))
-            : ('QQ音乐 ' + formatQualityBadge(resolved.br));
-          pinResolvedSourceToTrack(track, 'tencent', track.tencentMid || track.tencentId || resolved.mid || track.id, resolved.br, resolved.size);
+            ? ('QQ/JOOX 腾讯母带 ' + formatQualityBadge(resolved.br))
+            : ('QQ音乐官方 ' + formatQualityBadge(resolved.br));
+          pinResolvedSourceToTrack(track, 'tencent', track.tencentMid || track.tencentId || resolved.mid || track.id, resolved.br, resolved.size, pinManualFlag);
           return track.audioUrl;
         }
         return '';
@@ -6144,6 +6429,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
             track.source = 'B站高品音频流';
             track.qualityTag = formatQualityBadge(bRes.br || 192, 0, 'audio/mp4');
             if (bRes.duration > 35) { track.duration = bRes.duration; track.originDuration = bRes.duration; }
+            pinResolvedSourceToTrack(track, 'bilibili', track.bvid, bRes.br || 192, 0, pinManualFlag);
             return track.audioUrl;
           }
         }
@@ -6159,6 +6445,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
             track.source = 'B站高品完整流';
             track.qualityTag = formatQualityBadge(biliRes.br || 192, 0, 'audio/mp4');
             if (biliRes.duration > 35) { track.duration = biliRes.duration; track.originDuration = biliRes.duration; }
+            if (biliRes.bvid) track.bvid = biliRes.bvid;
+            pinResolvedSourceToTrack(track, 'bilibili', biliRes.bvid || track.bvid || track.id, biliRes.br || 192, 0, pinManualFlag);
             return track.audioUrl;
           }
         }
@@ -6183,6 +6471,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
               track.customPluginId = '';
               track.source = 'B站音乐 ' + formatQualityBadge(resolved.br);
               track.qualityTag = formatQualityBadge(resolved.br);
+              pinResolvedSourceToTrack(track, 'bilibili', best.id, resolved.br, resolved.size, pinManualFlag);
               return track.audioUrl;
             }
           }
@@ -6260,8 +6549,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
     }
   };
 
-  // 0. 若该曲目来自用户导入的真实 MusicFree 插件，优先调用插件自带的 getMediaSource
-  if (track.provider === 'custom-plugin' && track.customPluginId && runtimePlugins.has(track.customPluginId) && !failedProviders['custom-plugin']) {
+  // 0. 若该曲目来自用户导入的真实 MusicFree 插件，优先调用插件自带的 getMediaSource（显式点「智能自动寻优」时跳过旧快车道，重新多池比选）
+  if (!forceAutoOpt && track.provider === 'custom-plugin' && track.customPluginId && runtimePlugins.has(track.customPluginId) && !failedProviders['custom-plugin']) {
     try {
       const mod = runtimePlugins.get(track.customPluginId);
       if (mod && typeof mod.getMediaSource === 'function') {
@@ -6283,7 +6572,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   }
 
   // 0.5 只要曲目携带 B 站 BV 号（含内置 B 站搜索 与 第三方 B 站插件失效救援！），直接走多镜像探活 + HTML5 渐进流秒播！
-  const trackBvid = extractBvidFromTrack(track);
+  const trackBvid = !forceAutoOpt ? extractBvidFromTrack(track) : '';
   if (trackBvid && !failedProviders.bilibili) {
     try {
       track.bvid = trackBvid;
@@ -6305,7 +6594,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   }
 
   // 1. 零切换原版快车道：若曲目自带的官方源 / 已锁定原唱指纹通道本身有完整版，直接原源播放绝不乱切换！
-  if (track.provider === 'audius' && track.providerTrackId && !failedProviders.audius && isProviderEnabled('audius')) {
+  if (!forceAutoOpt && track.provider === 'audius' && track.providerTrackId && !failedProviders.audius && isProviderEnabled('audius')) {
     track.audioUrl = AUDIUS_BASE + '/tracks/' + encodeURIComponent(track.providerTrackId) + '/stream?app_name=JoeFree';
     track.isPreview = false;
     track.qualityTag = '全球全曲流';
@@ -6313,18 +6602,20 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   }
 
   const directCandidates = [];
-  if (track.pinnedProvider && track.pinnedTrackId) {
-    directCandidates.push({ prov: track.pinnedProvider, id: track.pinnedTrackId });
+  if (!forceAutoOpt) {
+    if (track.pinnedProvider && track.pinnedTrackId) {
+      directCandidates.push({ prov: track.pinnedProvider, id: track.pinnedTrackId });
+    }
+    if (track.provider === 'netease' && track.providerTrackId) directCandidates.push({ prov: 'netease', id: track.providerTrackId });
+    if (track.provider === 'joox' && track.providerTrackId) directCandidates.push({ prov: 'joox', id: track.providerTrackId });
+    if (track.provider === 'tencent' && track.providerTrackId) directCandidates.push({ prov: 'tencent', id: track.providerTrackId });
+    if (track.provider === 'kugou' && track.providerTrackId) directCandidates.push({ prov: 'kugou', id: track.providerTrackId });
+    if (track.provider === 'kuwo' && track.providerTrackId) directCandidates.push({ prov: 'kuwo', id: track.providerTrackId });
+    if (track.neteaseId && (!track.providerTrackId || track.provider !== 'netease')) directCandidates.push({ prov: 'netease', id: track.neteaseId });
+    if (track.jooxId && (!track.providerTrackId || track.provider !== 'joox')) directCandidates.push({ prov: 'joox', id: track.jooxId });
+    if (track.tencentId && (!track.providerTrackId || track.provider !== 'tencent')) directCandidates.push({ prov: 'tencent', id: track.tencentId });
+    if (track.provider === 'bilibili' && track.providerTrackId) directCandidates.push({ prov: 'bilibili', id: track.providerTrackId });
   }
-  if (track.provider === 'netease' && track.providerTrackId) directCandidates.push({ prov: 'netease', id: track.providerTrackId });
-  if (track.provider === 'joox' && track.providerTrackId) directCandidates.push({ prov: 'joox', id: track.providerTrackId });
-  if (track.provider === 'tencent' && track.providerTrackId) directCandidates.push({ prov: 'tencent', id: track.providerTrackId });
-  if (track.provider === 'kugou' && track.providerTrackId) directCandidates.push({ prov: 'kugou', id: track.providerTrackId });
-  if (track.provider === 'kuwo' && track.providerTrackId) directCandidates.push({ prov: 'kuwo', id: track.providerTrackId });
-  if (track.neteaseId && (!track.providerTrackId || track.provider !== 'netease')) directCandidates.push({ prov: 'netease', id: track.neteaseId });
-  if (track.jooxId && (!track.providerTrackId || track.provider !== 'joox')) directCandidates.push({ prov: 'joox', id: track.jooxId });
-  if (track.tencentId && (!track.providerTrackId || track.provider !== 'tencent')) directCandidates.push({ prov: 'tencent', id: track.tencentId });
-  if (track.provider === 'bilibili' && track.providerTrackId) directCandidates.push({ prov: 'bilibili', id: track.providerTrackId });
 
   const triedDirect = new Set();
   for (let d = 0; d < directCandidates.length; d++) {
@@ -6340,13 +6631,13 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
       track.audioUrl = resolved.url;
       if (resolved.referer) track.audioReferer = resolved.referer;
       track.isPreview = false;
-      const provNames = { netease: '网易云', joox: 'JOOX', tencent: 'QQ音乐', kugou: '酷狗', kuwo: '酷我', bilibili: 'B站音乐' };
+      const provNames = { netease: '网易云', joox: 'JOOX 腾讯母带', tencent: 'QQ音乐', kugou: '酷狗', kuwo: '酷我', bilibili: 'B站音乐' };
       track.source = resolved.source === 'netease-official'
         ? '网易云官方直连'
         : (resolved.source === 'tencent-joox-bridge'
-            ? ('QQ曲库 · 腾讯无损 ' + formatQualityBadge(resolved.br))
+            ? ('QQ/JOOX 腾讯母带 ' + formatQualityBadge(resolved.br))
             : ((provNames[cand.prov] || cand.prov) + ' ' + formatQualityBadge(resolved.br)));
-      pinResolvedSourceToTrack(track, cand.prov, cand.id, resolved.br, resolved.size);
+      pinResolvedSourceToTrack(track, cand.prov, cand.id, resolved.br, resolved.size, false);
       ensureTrackRealCover(track);
       markHealedIfSwitched(cand.prov);
       return track.audioUrl;
@@ -6398,106 +6689,146 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
     failedProviders['custom-heal'] = true;
   }
 
-  // 2. 跨源全自动真原唱纠偏引擎：严格原唱歌手+歌名双验证（>= 25 且排除翻唱/AI，周杰伦等 VIP 灰歌自动切到 QQ官方/JOOX/网易云 真原唱并永久锁定！）
-  const preferChinese = /[\u4e00-\u9fa5]/.test(searchTerm) || track.genre === 'chinese';
-  const fallbackOrder = preferChinese
-    ? ['netease', 'tencent', 'joox']
-    : ['joox', 'netease', 'tencent'];
-
-  for (let i = 0; i < fallbackOrder.length; i++) {
-    const prov = fallbackOrder[i];
-    if (failedProviders[prov]) continue;
-    if ((prov === 'netease' || prov === 'joox' || prov === 'tencent') && !isProviderEnabled(prov)) continue;
-
-    if (prov === 'tencent') {
-      const qqRes = await resolveTencentTrackUrl(track);
-      if (qqRes && qqRes.url && !deadUrlSet[qqRes.url]) {
-        track.audioUrl = qqRes.url;
-        if (qqRes.referer) track.audioReferer = qqRes.referer;
-        track.isPreview = false;
-        track.source = qqRes.source === 'tencent-joox-bridge'
-          ? ('QQ曲库 · 腾讯无损 ' + formatQualityBadge(qqRes.br))
-          : ('QQ音乐 ' + formatQualityBadge(qqRes.br));
-        pinResolvedSourceToTrack(track, 'tencent', track.tencentMid || track.tencentId || qqRes.mid || track.id, qqRes.br, qqRes.size);
-        markHealedIfSwitched('tencent');
-        return track.audioUrl;
-      }
-      failedProviders.tencent = true;
-    } else if (prov === 'netease') {
-      let candidates = await searchNeteaseDirect(searchTerm, 10, '');
-      if (!candidates.length) candidates = await searchVkeysNetease(searchTerm, 10, '');
-      if (!candidates.length && altSearchTerm) {
-        candidates = await searchNeteaseDirect(altSearchTerm, 10, '');
-      }
-      const mapped = candidates.map((c) => ({
-        id: String(c.neteaseId || c.providerTrackId || ''),
-        title: c.title,
-        artist: c.artist,
-        album: c.album,
-        cover: c.cover,
-        duration: c.duration,
-        provider: 'netease'
-      }));
-      const best = pickBestOriginalMatch(mapped, track.title, primaryArtist);
-      const bestScore = best ? scoreOriginalMatchPair(best, track.title, primaryArtist, track.album) : -999;
-      if (best && best.id && bestScore >= 25 && !isLikelyAiOrCover(best)) {
-        const resolved = await resolveGdTrackUrl('netease', best.id);
-        if (resolved && resolved.url && !deadUrlSet[resolved.url]) {
-          track.lyricId = best.id;
-          track.audioUrl = resolved.url;
-          track.isPreview = false;
-          track.source = resolved.source === 'netease-official' ? '网易云官方直连' : ('网易云 ' + formatQualityBadge(resolved.br));
-          if (best.duration > 35) { track.duration = best.duration; track.originDuration = best.duration; }
-          if (best.cover && isPlaceholderCover(track.cover)) track.cover = best.cover;
-          pinResolvedSourceToTrack(track, 'netease', best.id, resolved.br, resolved.size);
-          markHealedIfSwitched('netease');
-          return track.audioUrl;
+  // 2. 智能自动寻优 V2（并发多池比选引擎）：同时检索网易云 + JOOX 腾讯母带 + QQ（已登录绿钻直连），
+  //    按「原唱精确度 + 录音室专辑 + 时长一致度 + 防翻唱硬门禁」统一打分排序，优先命中最高质量真实原唱完整版，减少用户手动切源！
+  const qqConnected = state.accounts.some((a) => a.id === 'qqmusic' && a.connected && a.localToken);
+  const raceTasks = [];
+  if (isProviderEnabled('netease') && !failedProviders.netease) {
+    raceTasks.push((async () => {
+      try {
+        let candidates = await searchNeteaseDirect(searchTerm, 10, '');
+        if (!candidates.length) candidates = await searchVkeysNetease(searchTerm, 10, '');
+        if (!candidates.length && altSearchTerm) {
+          candidates = await searchNeteaseDirect(altSearchTerm, 10, '');
         }
-      }
-      failedProviders.netease = true;
-    } else {
-      let gdList = await gdApiRequest({ types: 'search', source: prov, name: searchTerm, count: '18', pages: '1' });
-      if ((!Array.isArray(gdList) || !gdList.length) && altSearchTerm) {
-        gdList = await gdApiRequest({ types: 'search', source: prov, name: altSearchTerm, count: '18', pages: '1' });
-      }
-      if (Array.isArray(gdList) && gdList.length > 0) {
-        const mapped = gdList.map((item) => ({
+        return candidates.map((c) => ({
+          id: String(c.neteaseId || c.providerTrackId || ''),
+          title: c.title,
+          artist: c.artist,
+          album: c.album,
+          cover: c.cover,
+          duration: c.duration,
+          provider: 'netease'
+        }));
+      } catch (_) { return []; }
+    })());
+  }
+  if (isProviderEnabled('joox') && !failedProviders.joox) {
+    raceTasks.push((async () => {
+      try {
+        let gdList = await gdApiRequest({ types: 'search', source: 'joox', name: searchTerm, count: '18', pages: '1' });
+        if ((!Array.isArray(gdList) || !gdList.length) && altSearchTerm) {
+          gdList = await gdApiRequest({ types: 'search', source: 'joox', name: altSearchTerm, count: '18', pages: '1' });
+        }
+        if (!Array.isArray(gdList)) return [];
+        return gdList.map((item) => ({
           id: String(item.id || ''),
           title: item.name || '',
           artist: Array.isArray(item.artist) ? item.artist.join('/') : (item.artist || ''),
           album: item.album || '',
           picId: item.pic_id || '',
           lyricId: item.lyric_id || item.id,
-          provider: prov
+          provider: 'joox'
         }));
-        const sorted = mapped
-          .filter((c) => scoreOriginalMatchPair(c, track.title, primaryArtist, track.album) >= 25 && !isLikelyAiOrCover(c))
-          .sort((a, b) => scoreOriginalMatchPair(b, track.title, primaryArtist, track.album) - scoreOriginalMatchPair(a, track.title, primaryArtist, track.album));
-        const provLabelMap = { joox: 'JOOX', tencent: 'QQ音乐', kuwo: '酷我', kugou: '酷狗' };
-        for (let j = 0; j < Math.min(2, sorted.length); j++) {
-          const item = sorted[j];
-          const resolved = await resolveGdTrackUrl(prov, item.id);
-          if (resolved && resolved.url && !deadUrlSet[resolved.url]) {
-            if (prov === 'joox') {
-              track.lyricId = String(item.lyricId || item.id);
-              track.picId = item.picId || '';
-              const jooxCover = item.picId ? buildJooxDirectCover(item.picId) : '';
-              if (jooxCover && isPlaceholderCover(track.cover)) track.cover = jooxCover;
-            }
-            track.audioUrl = resolved.url;
-            track.audioReferer = '';
-            track.audioUserAgent = '';
-            track.isPreview = false;
-            track.source = (provLabelMap[prov] || prov) + ' ' + formatQualityBadge(resolved.br);
-            pinResolvedSourceToTrack(track, prov, item.id, resolved.br, resolved.size);
-            markHealedIfSwitched(prov);
-            return track.audioUrl;
-          }
-        }
-      }
-      failedProviders[prov] = true;
+      } catch (_) { return []; }
+    })());
+  }
+  if (isProviderEnabled('tencent') && !failedProviders.tencent && qqConnected) {
+    raceTasks.push((async () => {
+      try {
+        const list = await searchVkeysTencent(searchTerm, 8, '');
+        return list.map((c) => ({
+          id: String(c.tencentMid || c.tencentId || ''),
+          tencentMid: String(c.tencentMid || ''),
+          tencentId: String(c.tencentId || ''),
+          title: c.title,
+          artist: c.artist,
+          album: c.album,
+          cover: c.cover,
+          duration: c.duration,
+          provider: 'tencent'
+        }));
+      } catch (_) { return []; }
+    })());
+  }
+
+  const racedBuckets = await Promise.all(raceTasks);
+  const scoredPool = [];
+  for (let b = 0; b < racedBuckets.length; b++) {
+    const arr = racedBuckets[b];
+    if (!Array.isArray(arr)) continue;
+    for (let j = 0; j < arr.length; j++) {
+      const c = arr[j];
+      if (!c || !c.id || isLikelyAiOrCover(c)) continue;
+      let sc = scoreOriginalMatchPair(c, track.title, primaryArtist, track.album, track.duration);
+      if (sc < 24) continue;
+      // 已登录网易云/QQ时官方直连小幅加分，免登录时 JOOX 腾讯母带对华语正版无VIP试听截断更有优势
+      const neConnected = state.accounts.some((a) => a.id === 'netease' && a.connected && a.localToken);
+      if (c.provider === 'netease' && neConnected) sc += 12;
+      else if (c.provider === 'tencent' && qqConnected) sc += 14;
+      else if (c.provider === 'joox') sc += 8;
+      scoredPool.push({ cand: c, score: sc });
     }
   }
+  scoredPool.sort((a, b) => b.score - a.score);
+
+  const triedRaceKeys = new Set();
+  for (let r = 0; r < Math.min(6, scoredPool.length); r++) {
+    const item = scoredPool[r].cand;
+    const rk = item.provider + ':' + item.id;
+    if (triedRaceKeys.has(rk)) continue;
+    triedRaceKeys.add(rk);
+
+    if (item.provider === 'tencent') {
+      const qqRes = await resolveTencentTrackUrl(Object.assign({}, track, { tencentMid: item.tencentMid, tencentId: item.tencentId }));
+      if (qqRes && qqRes.url && !deadUrlSet[qqRes.url]) {
+        track.tencentMid = item.tencentMid || qqRes.mid || track.tencentMid;
+        track.audioUrl = qqRes.url;
+        if (qqRes.referer) track.audioReferer = qqRes.referer;
+        track.isPreview = false;
+        track.source = qqRes.source === 'tencent-joox-bridge'
+          ? ('QQ/JOOX 腾讯母带 ' + formatQualityBadge(qqRes.br))
+          : ('QQ音乐官方 ' + formatQualityBadge(qqRes.br));
+        pinResolvedSourceToTrack(track, 'tencent', item.tencentMid || item.id, qqRes.br, qqRes.size, false);
+        markHealedIfSwitched('tencent');
+        return track.audioUrl;
+      }
+    } else if (item.provider === 'netease') {
+      const resolved = await resolveGdTrackUrl('netease', item.id);
+      if (resolved && resolved.url && !deadUrlSet[resolved.url]) {
+        track.lyricId = item.id;
+        track.audioUrl = resolved.url;
+        track.audioReferer = '';
+        track.audioUserAgent = '';
+        track.isPreview = false;
+        track.source = resolved.source === 'netease-official' ? '网易云官方直连' : ('网易云 ' + formatQualityBadge(resolved.br));
+        if (item.duration > 35) { track.duration = item.duration; track.originDuration = item.duration; }
+        if (item.cover && isPlaceholderCover(track.cover)) track.cover = item.cover;
+        pinResolvedSourceToTrack(track, 'netease', item.id, resolved.br, resolved.size, false);
+        markHealedIfSwitched('netease');
+        return track.audioUrl;
+      }
+    } else if (item.provider === 'joox') {
+      const resolved = await resolveGdTrackUrl('joox', item.id);
+      if (resolved && resolved.url && !deadUrlSet[resolved.url]) {
+        track.lyricId = String(item.lyricId || item.id);
+        track.picId = item.picId || '';
+        const jooxCover = item.picId ? buildJooxDirectCover(item.picId) : '';
+        if (jooxCover && isPlaceholderCover(track.cover)) track.cover = jooxCover;
+        track.audioUrl = resolved.url;
+        track.audioReferer = '';
+        track.audioUserAgent = '';
+        track.isPreview = false;
+        track.source = 'JOOX 腾讯母带 ' + formatQualityBadge(resolved.br);
+        pinResolvedSourceToTrack(track, 'joox', item.id, resolved.br, resolved.size, false);
+        markHealedIfSwitched('joox');
+        return track.audioUrl;
+      }
+    }
+  }
+  failedProviders.netease = true;
+  failedProviders.joox = true;
+  if (qqConnected) failedProviders.tencent = true;
 
   // 2.5 零登录完整曲目强力兜底：B 站官方纯音频流（严格核对原唱歌手名 + 多镜像探活 + HTML5 渐进兜底！）
   if (!track.audioUrl && nativeBridge.isNativeAndroid() && isProviderEnabled('bilibili') && !failedProviders.bilibili) {
@@ -6691,7 +7022,8 @@ function syncTrackMetaToUI(slideDir) {
   document.getElementById('fullArtistText').textContent = track.artist + (track.album ? ' · ' + track.album : '');
   document.getElementById('compactTitleText').textContent = track.title;
   document.getElementById('compactArtistText').textContent = track.artist;
-  document.getElementById('fullSourceBadge').textContent = track.source || '聚合音源';
+  const badgeSrc = track.source || '聚合音源';
+  document.getElementById('fullSourceBadge').textContent = track.manualPinned ? ('已锁 · ' + badgeSrc) : badgeSrc;
 
   const applyHeart = (svgEl) => {
     if (!svgEl) return;
@@ -7031,6 +7363,7 @@ function scrollChildToCenter(container, row, smooth) {
 async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
   const track = state.queue[state.currentIndex];
   if (!track) return;
+  applyUserPinToTrack(track);
 
   const myToken = ++loadTrackToken;
   recordPlayTransitionSignal();
@@ -10118,10 +10451,21 @@ function openQualitySourceDrawer() {
   closeUtilityPopovers();
   closeAllDrawers();
   const track = state.queue[state.currentIndex];
+  if (track) applyUserPinToTrack(track);
   const detailEl = document.getElementById('qualityCurrentDetail');
   if (detailEl && track) {
-    detailEl.textContent = '当前：' + (track.qualityTag || formatQualityBadge(state.preferredQuality)) + ' · ' + (track.source || '聚合源');
+    detailEl.textContent = (track.manualPinned ? '已锁定此曲音源：' : '当前：') + (track.qualityTag || formatQualityBadge(state.preferredQuality)) + ' · ' + (track.source || '聚合源');
   }
+  const lockHintEl = document.getElementById('qualitySourceLockHint');
+  if (lockHintEl && track) {
+    lockHintEl.textContent = track.manualPinned ? '已记住此曲 · 切歌/重进均保留' : '切换后自动永久记住此曲';
+  }
+  const activeProv = track ? (track.pinnedProvider || track.provider || '') : '';
+  document.querySelectorAll('.source-channel-btn').forEach((btn) => {
+    const p = btn.getAttribute('data-src-prov');
+    const isHit = !!(track && ((track.manualPinned && p === activeProv) || (!track.manualPinned && p === 'auto')));
+    btn.classList.toggle('active-locked', isHit);
+  });
   document.querySelectorAll('.quality-opt-row').forEach((row) => {
     const br = row.getAttribute('data-br');
     const chk = row.querySelector('.quality-check');
@@ -10193,27 +10537,43 @@ async function switchCurrentTrackProvider(targetProv) {
     qualityTag: track.qualityTag,
     isPreview: track.isPreview
   };
+  const isResetAuto = targetProv === 'auto';
+  if (isResetAuto) {
+    clearUserPinnedSource(track);
+  }
   const tempProbe = Object.assign({}, track, {
     audioUrl: '',
     pinnedProvider: '',
     pinnedTrackId: '',
+    manualPinned: false,
     _failedProviders: {},
-    _strictSingleProvider: targetProv !== 'auto' ? targetProv : ''
+    _strictSingleProvider: isResetAuto ? '' : targetProv,
+    _forceAutoOptimize: isResetAuto,
+    _pinManualOnSuccess: !isResetAuto
   });
-  showMiniNotice(targetProv === 'auto' ? '正在智能寻优最佳原唱源...' : '正在切换播放源道...');
+  showMiniNotice(isResetAuto ? '正在多源比选最佳原唱...' : '正在切换并锁定该曲音源...');
   const url = await hydrateTrackAudioIfNeeded(tempProbe, true);
   if (url && state.queue[state.currentIndex] === track) {
     track.audioUrl = url;
     track.audioReferer = tempProbe.audioReferer || '';
     track.audioUserAgent = tempProbe.audioUserAgent || '';
     track.source = tempProbe.source || targetProv;
-    track.provider = tempProbe.provider || (targetProv === 'auto' ? track.provider : targetProv);
+    track.provider = tempProbe.provider || (isResetAuto ? track.provider : targetProv);
     track.providerTrackId = tempProbe.providerTrackId || '';
     track.pinnedProvider = tempProbe.pinnedProvider || track.provider;
     track.pinnedTrackId = tempProbe.pinnedTrackId || track.providerTrackId;
+    track._resolvedByProvider = track.provider;
+    track.manualPinned = !isResetAuto;
     track.customPluginId = tempProbe.customPluginId || '';
     track.qualityTag = tempProbe.qualityTag || '';
     track.isPreview = !!tempProbe.isPreview;
+    if (tempProbe.neteaseId) track.neteaseId = tempProbe.neteaseId;
+    if (tempProbe.jooxId) track.jooxId = tempProbe.jooxId;
+    if (tempProbe.tencentId) track.tencentId = tempProbe.tencentId;
+    if (tempProbe.tencentMid) track.tencentMid = tempProbe.tencentMid;
+    if (tempProbe.bvid) track.bvid = tempProbe.bvid;
+    pinResolvedSourceToTrack(track, track.provider, track.pinnedTrackId || track.providerTrackId || track.id, tempProbe.actualBr || 0, tempProbe.actualSizeBytes || 0, !isResetAuto);
+    syncQueueToNativeService();
     syncTrackMetaToUI();
     if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(url)) {
       const cmdSeq = ++playbackCommandSeq;
@@ -10224,7 +10584,7 @@ async function switchCurrentTrackProvider(targetProv) {
         state.nativeExoErrored = false;
         state.nativeExoEnded = false;
         if (!wasPlaying) nativeBridge.setNativePlaying(false, ++playbackCommandSeq);
-        showMiniNotice('已切至 ' + (track.source || targetProv));
+        showMiniNotice(isResetAuto ? ('已智能寻优至 ' + (track.source || '')) : ('已锁定 ' + (track.source || targetProv) + '（切歌/重进均记住）'));
         return;
       }
     }
@@ -10234,7 +10594,7 @@ async function switchCurrentTrackProvider(targetProv) {
       await audioEl.play();
       if (resumeSec > 1) seekToTime(resumeSec);
       if (!wasPlaying) audioEl.pause();
-      showMiniNotice('已切至 ' + (track.source || targetProv));
+      showMiniNotice(isResetAuto ? ('已智能寻优至 ' + (track.source || '')) : ('已锁定 ' + (track.source || targetProv) + '（切歌/重进均记住）'));
     } catch (_) {
       Object.assign(track, prevState);
       syncTrackMetaToUI();
@@ -10374,17 +10734,29 @@ function toggleCurrentLike() {
   track.liked = nowLiked;
   nativeBridge.setTrackLiked(nowLiked);
 
-  const key = normalizeMusicText(track.title + '|' + (track.artist || '').split('/')[0]);
+  const key = getTrackPinKey(track) || normalizeMusicText(track.title + '|' + (track.artist || '').split('/')[0]);
   if (nowLiked) {
-    const exists = state.likedTracks.some((t) => t.id === track.id || normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]) === key);
-    if (!exists) {
+    const existIdx = state.likedTracks.findIndex((t) => t.id === track.id || (getTrackPinKey(t) && getTrackPinKey(t) === key));
+    if (existIdx < 0) {
       state.likedTracks.unshift(Object.assign({}, track, { liked: true }));
+    } else {
+      // 若已在喜欢列表，同步写入当前已锁定的音源与音质，防止收藏里仍残留旧默认源
+      Object.assign(state.likedTracks[existIdx], {
+        liked: true,
+        provider: track.provider || state.likedTracks[existIdx].provider,
+        providerTrackId: track.providerTrackId || state.likedTracks[existIdx].providerTrackId,
+        pinnedProvider: track.pinnedProvider || state.likedTracks[existIdx].pinnedProvider,
+        pinnedTrackId: track.pinnedTrackId || state.likedTracks[existIdx].pinnedTrackId,
+        manualPinned: !!(track.manualPinned || state.likedTracks[existIdx].manualPinned),
+        source: track.source || state.likedTracks[existIdx].source,
+        qualityTag: track.qualityTag || state.likedTracks[existIdx].qualityTag
+      });
     }
     spotifyRecordSignal(track, +5);
-    showMiniNotice('已收藏到「我喜欢的音乐」');
+    showMiniNotice(track.manualPinned ? '已收藏到「我喜欢的音乐」（同步保留当前锁定音源）' : '已收藏到「我喜欢的音乐」');
   } else {
     state.likedTracks = state.likedTracks.filter((t) =>
-      t.id !== track.id && normalizeMusicText(t.title + '|' + (t.artist || '').split('/')[0]) !== key
+      t.id !== track.id && getTrackPinKey(t) !== key
     );
   }
   syncLikedFlagsAcrossLists();
@@ -10475,10 +10847,12 @@ async function cycleTrackPluginSource() {
         audioUserAgent: '',
         pinnedProvider: '',
         pinnedTrackId: '',
+        manualPinned: false,
         source: '',
         isPreview: false,
         _failedProviders: {},
-        _strictSingleProvider: targetKey
+        _strictSingleProvider: targetKey,
+        _pinManualOnSuccess: true
       });
       const nextUrl = await hydrateTrackAudioIfNeeded(tempProbe, true);
       const isSameStream = nextUrl && prevState.audioUrl && nextUrl === prevState.audioUrl;
@@ -10505,10 +10879,18 @@ async function cycleTrackPluginSource() {
     track.providerTrackId = winnerProbe.providerTrackId || '';
     track.pinnedProvider = winnerProbe.pinnedProvider || track.provider;
     track.pinnedTrackId = winnerProbe.pinnedTrackId || winnerProbe.providerTrackId || '';
+    track._resolvedByProvider = track.provider;
+    track.manualPinned = true;
     track.customPluginId = winnerProbe.customPluginId || '';
     track.qualityTag = winnerProbe.qualityTag || '';
     track.isPreview = !!winnerProbe.isPreview;
+    if (winnerProbe.neteaseId) track.neteaseId = winnerProbe.neteaseId;
+    if (winnerProbe.jooxId) track.jooxId = winnerProbe.jooxId;
+    if (winnerProbe.tencentId) track.tencentId = winnerProbe.tencentId;
+    if (winnerProbe.tencentMid) track.tencentMid = winnerProbe.tencentMid;
     if (winnerProbe.bvid) track.bvid = winnerProbe.bvid;
+    pinResolvedSourceToTrack(track, track.provider, track.pinnedTrackId || track.providerTrackId || track.id, winnerProbe.actualBr || 0, winnerProbe.actualSizeBytes || 0, true);
+    syncQueueToNativeService();
     syncTrackMetaToUI();
 
     if (nativeBridge.canUseNativeExoPlayer() && /^https?:\/\//i.test(nextUrl)) {
@@ -10520,7 +10902,7 @@ async function cycleTrackPluginSource() {
         state.nativeExoErrored = false;
         state.nativeExoEnded = false;
         if (!wasPlaying) nativeBridge.setNativePlaying(false, ++playbackCommandSeq);
-        showMiniNotice('已切换至 ' + track.source);
+        showMiniNotice('已锁定 ' + track.source + '（切歌/收藏/重启均记住）');
         return;
       }
     }
@@ -10530,7 +10912,7 @@ async function cycleTrackPluginSource() {
       await audioEl.play();
       if (resumeSec > 1) seekToTime(resumeSec);
       if (!wasPlaying) audioEl.pause();
-      showMiniNotice('已切换至 ' + track.source);
+      showMiniNotice('已锁定 ' + track.source + '（切歌/收藏/重启均记住）');
     } catch (_) {
       Object.assign(track, prevState);
       syncTrackMetaToUI();
@@ -11150,7 +11532,7 @@ function normalizeMusicText(str) {
     .trim();
 }
 
-function scoreOriginalMatchPair(candidate, targetTitle, targetArtist, targetAlbum) {
+function scoreOriginalMatchPair(candidate, targetTitle, targetArtist, targetAlbum, expectedDurationSec) {
   if (!candidate) return -999;
   const rawTitle = String(candidate.title || '');
   const rawArtist = String(candidate.artist || '');
@@ -11159,14 +11541,14 @@ function scoreOriginalMatchPair(candidate, targetTitle, targetArtist, targetAlbu
 
   const cTitle = normalizeMusicText(rawTitle);
   const tTitle = normalizeMusicText(targetTitle);
-  const cArtist = normalizeMusicText(rawArtist);
-  const tArtist = normalizeMusicText(targetArtist);
+  const cArtist = canonicalizeArtistToken(rawArtist);
+  const tArtist = canonicalizeArtistToken(targetArtist);
 
-  // 铁血防翻唱硬门禁：当明确知道原唱歌手时，若候选歌手与目标歌手完全无交集，直接判 -999 绝不冒充原唱播放！
+  // 铁血防翻唱硬门禁：支持简繁与中英双语歌手别名映射，若完全无交集直接判 -999 绝不冒充原唱播放！
   const isUnknownArtist = !tArtist || tArtist === '未知歌手' || tArtist === 'globalartist' || tArtist === 'artist';
   if (!isUnknownArtist && cArtist) {
-    const targetTokens = String(targetArtist || '').split(/[\/,&、·\s]+/).map(normalizeMusicText).filter(Boolean);
-    const candTokens = String(rawArtist || '').split(/[\/,&、·\s]+/).map(normalizeMusicText).filter(Boolean);
+    const targetTokens = String(targetArtist || '').split(/[\/,&、·\s]+/).map(canonicalizeArtistToken).filter(Boolean);
+    const candTokens = String(rawArtist || '').split(/[\/,&、·\s]+/).map(canonicalizeArtistToken).filter(Boolean);
     const exactOrSub = cArtist === tArtist || cArtist.includes(tArtist) || tArtist.includes(cArtist);
     const tokenOverlap = targetTokens.some((tt) => candTokens.some((ct) => ct === tt || (tt.length >= 2 && ct.length >= 2 && (ct.includes(tt) || tt.includes(ct)))));
     if (!exactOrSub && !tokenOverlap) {
@@ -11205,15 +11587,23 @@ function scoreOriginalMatchPair(candidate, targetTitle, targetArtist, targetAlbu
   if (dur >= 120 && dur <= 390) score += 15;
   else if (dur > 600 || (dur > 0 && dur < 60)) score -= 35;
 
+  // 时长一致性核验：若已知原曲准确时长，±12 秒内强加分，偏差过大（如 30s 试听或慢放翻唱）重扣分
+  const expDur = Number(expectedDurationSec || 0);
+  if (dur > 35 && expDur > 60) {
+    const diff = Math.abs(dur - expDur);
+    if (diff <= 12) score += 22;
+    else if (diff > 45) score -= 28;
+  }
+
   return score;
 }
 
-function pickBestOriginalMatch(list, targetTitle, targetArtist) {
+function pickBestOriginalMatch(list, targetTitle, targetArtist, targetAlbum, expectedDurationSec) {
   if (!Array.isArray(list) || !list.length) return null;
   let best = list[0];
   let bestScore = -9999;
   for (let i = 0; i < list.length; i++) {
-    const sc = scoreOriginalMatchPair(list[i], targetTitle, targetArtist);
+    const sc = scoreOriginalMatchPair(list[i], targetTitle, targetArtist, targetAlbum, expectedDurationSec);
     if (sc > bestScore) {
       bestScore = sc;
       best = list[i];
@@ -11537,10 +11927,12 @@ async function searchVkeysNetease(query, limit, reasonTag) {
     });
 }
 
-/* QQ 音乐官方客户端搜索直连（c.y.qq.com/soso，稳定返回真实 songmid + 500px 官方专辑封面 + 准确时长） */
+/* QQ 音乐搜索（优先实测 200 OK 的 vkeys QQ 索引，c.y.qq.com 已经常 500 仅作极短超时兜底） */
 async function searchTencentOfficial(query, limit, reasonTag) {
+  const vk = await searchVkeysTencent(query, limit || 16, reasonTag);
+  if (vk && vk.length > 0) return vk;
   const url = 'https://c.y.qq.com/soso/fcgi-bin/client_search_cp?w=' + encodeURIComponent(query) + '&p=1&n=' + (limit || 20) + '&format=json&aggr=1&cr=1&lossless=1';
-  const res = await smartFetchJson(url, 6500, { Referer: 'https://y.qq.com/' });
+  const res = await smartFetchJson(url, 2600, { Referer: 'https://y.qq.com/' });
   const list = res && res.ok && res.data && res.data.data && res.data.data.song && Array.isArray(res.data.data.song.list)
     ? res.data.data.song.list
     : [];

@@ -2310,7 +2310,18 @@ html.ime-open .apple-collapsed-dock {
   transform: translate3d(0, 0, 0) scale(1);
 }
 .full-player-overlay.open.recessed {
-  transform: translate3d(0, 10px, 0) scale(0.95);
+  /* 保持全屏满幅贴边，由遮罩层呈现层次，彻底避免顶部露底页与左右黑缝 */
+  transform: translate3d(0, 0, 0) scale(1);
+}
+.source-channel-btn.active-locked {
+  border-color: rgba(250, 35, 59, 0.55) !important;
+  background: rgba(250, 35, 59, 0.14) !important;
+  color: var(--text-main) !important;
+}
+.android-frame[data-theme="light"] .source-channel-btn.active-locked {
+  border-color: rgba(225, 29, 72, 0.45) !important;
+  background: rgba(225, 29, 72, 0.1) !important;
+  color: #be123c !important;
 }
 
 /* Apple Music / iOS 原生滑动拨动开关 (UISwitch) */
