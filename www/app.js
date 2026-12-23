@@ -4358,6 +4358,26 @@ var state = {
   accountSyncedTrackCache: {},
   /* 单曲专属音源锁定字典：用户手动切换音源后永久绑定（跨列表/收藏/重启/升级均不回默认） */
   userPinnedSources: {},
+  /* 自定义歌单专属封面（如「我喜欢的音乐」「最近播放」1:1 裁剪封面，本地 + 原生双写持久化） */
+  customPlaylistCovers: function () {
+    try {
+      var raw = localStorage.getItem('joefree_custom_pl_covers_v1');
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }(),
+  /* 收藏艺人列表（本地 + 原生双写持久化） */
+  favoriteArtists: function () {
+    try {
+      var raw = localStorage.getItem('joefree_fav_artists_v1');
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }(),
   plugins: [{
     id: 'netease-direct',
     provider: 'netease',
@@ -4521,6 +4541,8 @@ function buildVaultSnapshotJson() {
     accounts: accMap,
     searchHistory: (state.searchHistory || []).slice(0, 12),
     userPinnedSources: state.userPinnedSources || {},
+    customPlaylistCovers: state.customPlaylistCovers || {},
+    favoriteArtists: (state.favoriteArtists || []).slice(0, 200),
     tasteProfile: state.tasteProfile,
     listeningStats: {
       epochKey: FOOTPRINT_EPOCH_KEY,
@@ -4540,6 +4562,12 @@ function persistUserVault() {
     localStorage.setItem('joefree_user_vault_v2', jsonStr);
     try {
       localStorage.setItem('joefree_user_source_pins_v1', JSON.stringify(state.userPinnedSources || {}));
+    } catch (_) {}
+    try {
+      localStorage.setItem('joefree_custom_pl_covers_v1', JSON.stringify(state.customPlaylistCovers || {}));
+    } catch (_) {}
+    try {
+      localStorage.setItem('joefree_fav_artists_v1', JSON.stringify(state.favoriteArtists || []));
     } catch (_) {}
     // 写门禁：在冷启动完成 Android 原生双保险恢复与单调合并前，严禁拿空内存覆盖手机原生备份！
     if (nativeBridge.isNativeAndroid()) {
@@ -4659,6 +4687,36 @@ function applyVaultSnapshot(rawJson) {
     }
     if (vault.userPinnedSources && typeof vault.userPinnedSources === 'object') {
       mergeUserPinnedSources(vault.userPinnedSources);
+    }
+    if (vault.customPlaylistCovers && typeof vault.customPlaylistCovers === 'object') {
+      if (!state.customPlaylistCovers || typeof state.customPlaylistCovers !== 'object') {
+        state.customPlaylistCovers = {};
+      }
+      Object.keys(vault.customPlaylistCovers).forEach(function (k) {
+        if (!state.customPlaylistCovers[k] && typeof vault.customPlaylistCovers[k] === 'string' && vault.customPlaylistCovers[k]) {
+          state.customPlaylistCovers[k] = vault.customPlaylistCovers[k];
+        }
+      });
+      try {
+        localStorage.setItem('joefree_custom_pl_covers_v1', JSON.stringify(state.customPlaylistCovers));
+      } catch (_) {}
+    }
+    if (Array.isArray(vault.favoriteArtists) && vault.favoriteArtists.length > 0) {
+      var mergedFav = [];
+      var seenFav = {};
+      var pushFav = function pushFav(name) {
+        var s = String(name || '').trim();
+        var nk = normalizeMusicText(s);
+        if (!s || !nk || seenFav[nk]) return;
+        seenFav[nk] = true;
+        mergedFav.push(s);
+      };
+      (state.favoriteArtists || []).forEach(pushFav);
+      vault.favoriteArtists.forEach(pushFav);
+      state.favoriteArtists = mergedFav.slice(0, 200);
+      try {
+        localStorage.setItem('joefree_fav_artists_v1', JSON.stringify(state.favoriteArtists));
+      } catch (_) {}
     }
     if (vault.tasteProfile && vault.tasteProfile.artists) {
       if (!state.tasteProfile || Number(vault.tasteProfile.lastUpdated || 0) >= Number(state.tasteProfile.lastUpdated || 0)) {
@@ -5853,12 +5911,12 @@ function createTrackRowHTML(track, listType, idx) {
     return !!(lk && tk && lk === tk);
   });
 
-  // 歌单详情 / 我喜欢的音乐 / 专辑详情页：极简苹果风行布局（64px 高、48×48 圆角封面或专辑序号、零灰底零红字，当前曲目加粗配 3 柱单色律动图标，红心为唯一红色元素）
+  // 歌单详情 / 我喜欢的音乐 / 专辑详情 / 艺人热门曲：极简苹果风行布局（红心位在封面左侧，点击可快捷收藏/取消，零重复红心）
   if (listType === 'playlist') {
     var isAlbumRow = !!(state.activePlaylistDetail && state.activePlaylistDetail.mode === 'album');
-    var plHeartHtml = isLikedRow ? '<svg class="pl-track-heart row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-label="已收藏"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>' : '';
+    var leftHeartSlot = '<button type="button" onclick="toggleTrackLikeFromRow(\'' + escapeHTML(track.id) + '\', event)" class="pl-track-left-heart-slot' + (isLikedRow ? ' is-liked' : '') + '" aria-label="' + (isLikedRow ? '取消喜欢' : '喜欢') + '">' + (isLikedRow ? '<svg class="pl-track-left-heart row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>' : '') + '</button>';
     var leadingVisual = isAlbumRow ? '<span class="album-track-num">' + (idx + 1) + '</span>' : '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover w-12 h-12 rounded-lg object-cover shrink-0 bg-white/5" loading="lazy" decoding="async" width="48" height="48" />';
-    return '<div data-track-id="' + escapeHTML(track.id) + '" onclick="playTrackFromList(\'playlist\', ' + idx + ')" class="pl-track-row' + (isCurrent ? ' pl-track-row-active' : '') + '">' + leadingVisual + '<div class="pl-track-meta min-w-0 flex-1">' + '<div class="pl-track-title truncate">' + escapeHTML(track.title) + '</div>' + '<div class="pl-track-artist truncate">' + escapeHTML(isAlbumRow ? track.artist || '未知歌手' : subParts.join(' · ')) + '</div>' + '</div>' + '<div class="pl-track-right flex items-center shrink-0">' + (isCurrent ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>' : '') + plHeartHtml + '<span class="pl-track-duration tabular-nums">' + durLabel + '</span>' + '</div>' + '</div>';
+    return '<div data-track-id="' + escapeHTML(track.id) + '" onclick="playTrackFromList(\'playlist\', ' + idx + ')" class="pl-track-row' + (isCurrent ? ' pl-track-row-active' : '') + '">' + leftHeartSlot + leadingVisual + '<div class="pl-track-meta min-w-0 flex-1">' + '<div class="pl-track-title truncate">' + escapeHTML(track.title) + '</div>' + '<div class="pl-track-artist truncate">' + escapeHTML(isAlbumRow ? track.artist || '未知歌手' : subParts.join(' · ')) + '</div>' + '</div>' + '<div class="pl-track-right flex items-center shrink-0">' + (isCurrent ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>' : '') + '<span class="pl-track-duration tabular-nums">' + durLabel + '</span>' + '</div>' + '</div>';
   }
   var likedHeartHtml = isLikedRow ? '<svg class="row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-label="已收藏"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>' : '';
   return '<div data-track-id="' + escapeHTML(track.id) + '" onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" class="am-track-row">' + '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="w-12 h-12 rounded-[10px] object-cover shrink-0 shadow-sm bg-white/5" loading="lazy" decoding="async" width="48" height="48" />' + '<div class="min-w-0 flex-1">' + '<div class="text-[14.5px] font-semibold leading-snug truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' + '<div class="text-[12px] truncate mt-0.5" style="color: var(--text-sub);">' + escapeHTML(subParts.join(' · ')) + '</div>' + '</div>' + '<div class="flex items-center gap-1.5 shrink-0 pl-1">' + likedHeartHtml + '<span class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">' + durLabel + '</span>' + (isCurrent && state.isPlaying ? '<div class="flex items-end gap-[2px] h-3.5 playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' : '') + dislikeBtn + '</div>' + '</div>';
@@ -6354,7 +6412,27 @@ document.addEventListener('click', function (e) {
     pop.classList.remove('open');
   }
 });
+function syncLibraryCustomCoverIcons() {
+  var keys = ['liked', 'recent'];
+  for (var i = 0; i < keys.length; i++) {
+    var k = keys[i];
+    var btn = document.querySelector('button[onclick="openPlaylistDetail(\'' + k + '\')"]');
+    if (!btn) continue;
+    var iconBox = btn.querySelector('.am-lib-icon');
+    if (!iconBox) continue;
+    if (!iconBox.dataset.origIconHtml) {
+      iconBox.dataset.origIconHtml = iconBox.innerHTML;
+    }
+    var customUrl = state.customPlaylistCovers && state.customPlaylistCovers[k];
+    if (customUrl) {
+      iconBox.innerHTML = '<img src="' + escapeHTML(customUrl) + '" alt="" class="w-7 h-7 rounded-[7px] object-cover shadow-sm" />';
+    } else if (iconBox.dataset.origIconHtml) {
+      iconBox.innerHTML = iconBox.dataset.origIconHtml;
+    }
+  }
+}
 function renderLibraryPlaylists() {
+  syncLibraryCustomCoverIcons();
   document.querySelectorAll('.pl-drag-floating-clone').forEach(function (n) {
     return n.remove();
   });
@@ -7504,7 +7582,7 @@ function openPlaylistDetail(_x10) {
 }
 function _openPlaylistDetail() {
   _openPlaylistDetail = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee49(playlistId) {
-    var sw, si, detail, tracks, firstRealCover, _tracks, _firstRealCover, _tracks2, _firstRealCover2, parts, accId, plId, arr, pl, acc, cookieStr, authObj, gcid, customId, _pl2, impId, _pl3, _accId, _acc, syncedList, _tracks3, _pl4, cached;
+    var sw, si, detail, tracks, firstRealCover, _tracks, _firstRealCover, _tracks2, _firstRealCover2, parts, accId, plId, arr, pl, acc, cookieStr, authObj, gcid, customId, _pl2, impId, _pl3, _accId, _acc, syncedList, _tracks3, _pl4, cached, scOpen, pageElOpen;
     return _regenerator().w(function (_context49) {
       while (1) switch (_context49.n) {
         case 0:
@@ -7524,10 +7602,11 @@ function _openPlaylistDetail() {
           });
           detail = {
             id: 'liked',
+            mode: 'editorial',
             title: '我喜欢的音乐',
             desc: '点亮红心的跨音源单曲都会永久收藏于此',
             badge: '红心收藏',
-            cover: firstRealCover && firstRealCover.cover || makeAppleSystemCover('liked'),
+            cover: state.customPlaylistCovers && state.customPlaylistCovers.liked || firstRealCover && firstRealCover.cover || makeAppleSystemCover('liked'),
             tint: '#e11d48',
             secondary: '#4c0519',
             tracks: tracks
@@ -7545,10 +7624,11 @@ function _openPlaylistDetail() {
           });
           detail = {
             id: 'recent',
+            mode: 'editorial',
             title: '最近播放',
             desc: '按聆听时间倒序记录你最近播放过的曲目',
             badge: '播放足迹',
-            cover: _firstRealCover && _firstRealCover.cover || makeAppleSystemCover('recent'),
+            cover: state.customPlaylistCovers && state.customPlaylistCovers.recent || _firstRealCover && _firstRealCover.cover || makeAppleSystemCover('recent'),
             tint: '#9333ea',
             secondary: '#2e1065',
             tracks: _tracks
@@ -7852,9 +7932,13 @@ function _openPlaylistDetail() {
           document.getElementById('plDetailTitle').textContent = detail.title;
           document.getElementById('plDetailDesc').textContent = detail.desc;
           detailPageStack = [];
+          scOpen = document.querySelector('#playlistDetailPage .playlist-detail-scroll');
+          if (scOpen) scOpen.scrollTop = 0;
+          pageElOpen = document.getElementById('playlistDetailPage');
+          if (pageElOpen) pageElOpen.classList.remove('artist-scrolled', 'hero-scrolled');
           applyDetailPageModeUI(detail);
           refreshActivePlaylistDetailRows();
-          document.getElementById('playlistDetailPage').classList.add('open');
+          if (pageElOpen) pageElOpen.classList.add('open');
           syncFloatingGearVisibility();
           syncSearchStageMode();
         case 15:
@@ -7907,6 +7991,12 @@ function refreshActivePlaylistDetailRows() {
   if (detail.id === 'liked') detail.tracks = getLikedTracks();else if (detail.id === 'recent') detail.tracks = state.recentTracks.slice();else if (detail.id === 'local') detail.tracks = getLocalAndDownloadedTracks();
   var metaEl = document.getElementById('plDetailMeta');
   if (metaEl) metaEl.textContent = detail.loading ? '正在实时拉取完整原唱歌单...' : '共 ' + detail.tracks.length + ' 首歌曲';
+  if (detail.id === 'liked' || detail.id === 'recent') {
+    var edSub = document.getElementById('editorialHeroSub');
+    if (edSub) {
+      edSub.textContent = detail.id === 'liked' ? '共 ' + detail.tracks.length + ' 首歌曲 · 跨音源永久收藏' : '共 ' + detail.tracks.length + ' 首最近听过的曲目';
+    }
+  }
   var box = document.getElementById('plDetailTrackList');
   if (!box) return;
   if (detail.loading && !detail.tracks.length) {
@@ -7964,18 +8054,59 @@ function formatAlbumReleaseYear(msOrStr) {
   var m = String(msOrStr).match(/(19|20)\d{2}/);
   return m ? m[0] : '';
 }
+function isArtistFavorited(artistName) {
+  var nk = normalizeMusicText(artistName || '');
+  if (!nk || !Array.isArray(state.favoriteArtists)) return false;
+  return state.favoriteArtists.some(function (a) {
+    return normalizeMusicText(a) === nk;
+  });
+}
+function syncArtistFavHeartUI(artistName) {
+  var btn = document.getElementById('artistFavHeartBtn');
+  if (!btn) return;
+  var liked = isArtistFavorited(artistName);
+  btn.classList.toggle('is-liked', liked);
+  btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+}
+function toggleFavoriteCurrentArtist() {
+  var detail = state.activePlaylistDetail;
+  if (!detail || detail.mode !== 'artist') return;
+  var name = String(detail.artistName || detail.title || '').trim();
+  var nk = normalizeMusicText(name);
+  if (!name || !nk) return;
+  nativeBridge.haptic('click');
+  if (!Array.isArray(state.favoriteArtists)) state.favoriteArtists = [];
+  var existIdx = state.favoriteArtists.findIndex(function (a) {
+    return normalizeMusicText(a) === nk;
+  });
+  if (existIdx >= 0) {
+    state.favoriteArtists.splice(existIdx, 1);
+    syncArtistFavHeartUI(name);
+    showMiniNotice('已取消收藏艺人');
+  } else {
+    state.favoriteArtists.unshift(name);
+    if (state.favoriteArtists.length > 200) state.favoriteArtists = state.favoriteArtists.slice(0, 200);
+    syncArtistFavHeartUI(name);
+    showMiniNotice('已收藏艺人 · ' + name);
+  }
+  persistUserVault();
+}
 function applyDetailPageModeUI(detail) {
   var page = document.getElementById('playlistDetailPage');
   var heroStage = document.getElementById('artistHeroStage');
+  var editorialHero = document.getElementById('editorialListHero');
   var sectionsWrap = document.getElementById('artistSectionsWrap');
   var artistLink = document.getElementById('plDetailArtistLink');
   if (!page) return;
   var mode = detail && detail.mode ? detail.mode : 'playlist';
   var isArtist = mode === 'artist';
   var isAlbum = mode === 'album';
+  var isEditorial = !isArtist && !isAlbum && !!(detail && (mode === 'editorial' || detail.id === 'liked' || detail.id === 'recent'));
   page.classList.toggle('is-artist-mode', isArtist);
   page.classList.toggle('is-album-mode', isAlbum);
+  page.classList.toggle('is-editorial-list-mode', isEditorial);
   if (heroStage) heroStage.classList.toggle('hidden', !isArtist);
+  if (editorialHero) editorialHero.classList.toggle('hidden', !isEditorial);
   if (sectionsWrap) sectionsWrap.classList.toggle('hidden', !isArtist);
   if (artistLink) {
     if (isAlbum && detail.artistName) {
@@ -7986,7 +8117,54 @@ function applyDetailPageModeUI(detail) {
       artistLink.classList.add('hidden');
     }
   }
+  if (isEditorial && detail) {
+    var edImg = document.getElementById('editorialHeroCoverImg');
+    var edHeart = document.getElementById('editorialHeroHeartArt');
+    var edTitle = document.getElementById('editorialHeroTitle');
+    var edSub = document.getElementById('editorialHeroSub');
+    var trackCount = Array.isArray(detail.tracks) ? detail.tracks.length : 0;
+    if (edTitle) edTitle.textContent = detail.title || (detail.id === 'liked' ? '我喜欢的音乐' : '最近播放');
+    if (edSub) {
+      edSub.textContent = detail.id === 'liked' ? '共 ' + trackCount + ' 首歌曲 · 跨音源永久收藏' : '共 ' + trackCount + ' 首最近听过的曲目';
+    }
+    var customCover = state.customPlaylistCovers && state.customPlaylistCovers[detail.id] ? state.customPlaylistCovers[detail.id] : '';
+    if (customCover) {
+      if (edImg) {
+        edImg.src = customCover;
+        edImg.classList.remove('hidden');
+      }
+      if (edHeart) edHeart.classList.add('hidden');
+      extractPlaylistCoverTint(customCover, detail.tint || '#e11d48');
+    } else if (detail.id === 'liked') {
+      if (edImg) {
+        edImg.removeAttribute('src');
+        edImg.classList.add('hidden');
+      }
+      if (edHeart) edHeart.classList.remove('hidden');
+      document.documentElement.style.setProperty('--pl-tint', '#e11d48');
+      document.documentElement.style.setProperty('--pl-secondary', '#4c0519');
+    } else {
+      var firstReal = (detail.tracks || []).find(function (t) {
+        return t && t.cover && !isPlaceholderCover(t.cover);
+      });
+      if (firstReal && firstReal.cover) {
+        if (edImg) {
+          edImg.src = firstReal.cover;
+          edImg.classList.remove('hidden');
+        }
+        if (edHeart) edHeart.classList.add('hidden');
+        extractPlaylistCoverTint(firstReal.cover, detail.tint || '#9333ea');
+      } else {
+        if (edImg) {
+          edImg.removeAttribute('src');
+          edImg.classList.add('hidden');
+        }
+        if (edHeart) edHeart.classList.remove('hidden');
+      }
+    }
+  }
   if (isArtist && detail) {
+    syncArtistFavHeartUI(detail.artistName || detail.title);
     var heroImg = document.getElementById('artistHeroBgImg');
     var heroBadge = document.getElementById('artistHeroBadge');
     var heroName = document.getElementById('artistHeroName');
@@ -8102,6 +8280,33 @@ function renderActiveArtistSections() {
   }
   var albums = detail.albums || [];
   var singles = detail.singles || [];
+
+  // 最新精选专辑玻璃卡片（有专辑或单曲时置顶显示，无虚假按钮）
+  var latestCard = document.getElementById('artistLatestAlbumCard');
+  var latestAlb = albums.length > 0 ? albums[0] : singles.length > 0 ? singles[0] : null;
+  detail._latestAlbum = latestAlb || null;
+  if (latestCard) {
+    if (latestAlb) {
+      var lCov = document.getElementById('artistLatestAlbumCover');
+      var lYear = document.getElementById('artistLatestAlbumYear');
+      var lTitle = document.getElementById('artistLatestAlbumTitle');
+      var lMeta = document.getElementById('artistLatestAlbumMeta');
+      if (lCov) lCov.src = latestAlb.cover || DEFAULT_TRACKS[0].cover;
+      if (lYear) lYear.textContent = latestAlb.year ? latestAlb.year + ' 年发行' : '精选发行';
+      if (lTitle) lTitle.textContent = latestAlb.title || '未知专辑';
+      if (lMeta) {
+        var mParts = [latestAlb.typeLabel || '专辑'];
+        if (latestAlb.trackCount > 0) mParts.push(latestAlb.trackCount + ' 首歌曲');
+        lMeta.textContent = mParts.join(' · ');
+      }
+      latestCard.onclick = function () {
+        if (detail._latestAlbum) openAlbumDetailPage(detail._latestAlbum, true);
+      };
+      latestCard.classList.remove('hidden');
+    } else {
+      latestCard.classList.add('hidden');
+    }
+  }
   if (albumsSec && albumsGrid) {
     if (albums.length > 0) {
       albumsSec.classList.remove('hidden');
@@ -8183,7 +8388,7 @@ function fetchNeteaseArtistBundle(_x11) {
 }
 function _fetchNeteaseArtistBundle() {
   _fetchNeteaseArtistBundle = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee50(artistName) {
-    var searchUrl, sr, artists, normTarget, picked, i, a, artistId, detailRes, albumsRes, artistObj, rawPic, heroCover, hotSongsRaw, topSongs, _i15, nt, rawAlbums, albums, singles, _i16, al, alPic, trackCnt, typeStr, isSingleOrEp, item, _t40;
+    var searchUrl, sr, artists, normTarget, picked, i, a, artistId, detailRes, albumsRes, artistObj, rawPic, heroCover, hotSongsRaw, topSongs, _i14, nt, rawAlbums, albums, singles, _i15, al, alPic, trackCnt, typeStr, isSingleOrEp, item, _t40;
     return _regenerator().w(function (_context50) {
       while (1) switch (_context50.p = _context50.n) {
         case 0:
@@ -8261,20 +8466,20 @@ function _fetchNeteaseArtistBundle() {
           heroCover = rawPic ? rawPic + (rawPic.indexOf('?') === -1 ? '?param=900y900' : '') : '';
           hotSongsRaw = detailRes.ok && detailRes.data && Array.isArray(detailRes.data.hotSongs) ? detailRes.data.hotSongs : [];
           topSongs = [];
-          for (_i15 = 0; _i15 < hotSongsRaw.length && topSongs.length < 50; _i15++) {
-            nt = normalizeNeteaseArtistSong(hotSongsRaw[_i15], artistObj.name || artistName);
+          for (_i14 = 0; _i14 < hotSongsRaw.length && topSongs.length < 50; _i14++) {
+            nt = normalizeNeteaseArtistSong(hotSongsRaw[_i14], artistObj.name || artistName);
             if (nt) topSongs.push(nt);
           }
           rawAlbums = albumsRes.ok && albumsRes.data && Array.isArray(albumsRes.data.hotAlbums) ? albumsRes.data.hotAlbums : [];
           albums = [];
           singles = [];
-          _i16 = 0;
+          _i15 = 0;
         case 11:
-          if (!(_i16 < rawAlbums.length)) {
+          if (!(_i15 < rawAlbums.length)) {
             _context50.n = 14;
             break;
           }
-          al = rawAlbums[_i16];
+          al = rawAlbums[_i15];
           if (!(!al || !al.id)) {
             _context50.n = 12;
             break;
@@ -8299,7 +8504,7 @@ function _fetchNeteaseArtistBundle() {
           };
           if (isSingleOrEp) singles.push(item);else albums.push(item);
         case 13:
-          _i16++;
+          _i15++;
           _context50.n = 11;
           break;
         case 14:
@@ -8325,7 +8530,7 @@ function fetchDeezerArtistBundle(_x12) {
 }
 function _fetchDeezerArtistBundle() {
   _fetchDeezerArtistBundle = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee51(artistName) {
-    var sr, list, normTarget, picked, i, artistId, topRes, albRes, topRaw, topSongs, _i17, dt, albRaw, albums, singles, seenAlb, _i18, al, dedupKey, recType, isSingleOrEp, item, _t41;
+    var sr, list, normTarget, picked, i, artistId, topRes, albRes, topRaw, topSongs, _i16, dt, albRaw, albums, singles, seenAlb, _i17, al, dedupKey, recType, isSingleOrEp, item, _t41;
     return _regenerator().w(function (_context51) {
       while (1) switch (_context51.p = _context51.n) {
         case 0:
@@ -8377,21 +8582,21 @@ function _fetchDeezerArtistBundle() {
           albRes = _context51.v;
           topRaw = topRes.ok && topRes.data && Array.isArray(topRes.data.data) ? topRes.data.data : [];
           topSongs = [];
-          for (_i17 = 0; _i17 < topRaw.length; _i17++) {
-            dt = normalizeDeezerArtistSong(topRaw[_i17], picked.name || artistName);
+          for (_i16 = 0; _i16 < topRaw.length; _i16++) {
+            dt = normalizeDeezerArtistSong(topRaw[_i16], picked.name || artistName);
             if (dt) topSongs.push(dt);
           }
           albRaw = albRes.ok && albRes.data && Array.isArray(albRes.data.data) ? albRes.data.data : [];
           albums = [];
           singles = [];
           seenAlb = {};
-          _i18 = 0;
+          _i17 = 0;
         case 9:
-          if (!(_i18 < albRaw.length)) {
+          if (!(_i17 < albRaw.length)) {
             _context51.n = 13;
             break;
           }
-          al = albRaw[_i18];
+          al = albRaw[_i17];
           if (!(!al || !al.id)) {
             _context51.n = 10;
             break;
@@ -8422,7 +8627,7 @@ function _fetchDeezerArtistBundle() {
           };
           if (isSingleOrEp) singles.push(item);else albums.push(item);
         case 12:
-          _i18++;
+          _i17++;
           _context51.n = 9;
           break;
         case 13:
@@ -8508,7 +8713,7 @@ function _openArtistPageByName() {
           topTitleEl = document.getElementById('plDetailTopTitle');
           if (topTitleEl) topTitleEl.textContent = detail.title;
           pageEl = document.getElementById('playlistDetailPage');
-          if (pageEl) pageEl.classList.remove('artist-scrolled');
+          if (pageEl) pageEl.classList.remove('artist-scrolled', 'hero-scrolled');
           applyDetailPageModeUI(detail);
           renderActiveArtistSections();
           if (sc) sc.scrollTop = 0;
@@ -8648,7 +8853,7 @@ function fetchAlbumTracksBundle(_x16) {
 }
 function _fetchAlbumTracksBundle() {
   _fetchAlbumTracksBundle = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee54(albumInfo) {
-    var r, albObj, songsRaw, cover, coverHd, tracks, i, nt, _r4, rawList, _tracks4, _i19, item, dt, _t42;
+    var r, albObj, songsRaw, cover, coverHd, tracks, i, nt, _r4, rawList, _tracks4, _i18, item, dt, _t42;
     return _regenerator().w(function (_context54) {
       while (1) switch (_context54.p = _context54.n) {
         case 0:
@@ -8700,13 +8905,13 @@ function _fetchAlbumTracksBundle() {
           _r4 = _context54.v;
           rawList = _r4.ok && _r4.data && Array.isArray(_r4.data.data) ? _r4.data.data : [];
           _tracks4 = [];
-          _i19 = 0;
+          _i18 = 0;
         case 5:
-          if (!(_i19 < rawList.length)) {
+          if (!(_i18 < rawList.length)) {
             _context54.n = 8;
             break;
           }
-          item = rawList[_i19];
+          item = rawList[_i18];
           if (!(!item || !item.id)) {
             _context54.n = 6;
             break;
@@ -8720,7 +8925,7 @@ function _fetchAlbumTracksBundle() {
             _tracks4.push(dt);
           }
         case 7:
-          _i19++;
+          _i18++;
           _context54.n = 5;
           break;
         case 8:
@@ -8888,6 +9093,14 @@ function closePlaylistDetail() {
         refreshActivePlaylistDetailRows();
       }
       if (sc) sc.scrollTop = prevEntry.scrollTop || 0;
+      var plPagePop = document.getElementById('playlistDetailPage');
+      if (plPagePop) {
+        var topNow = prevEntry.scrollTop || 0;
+        var isArtPop = d.mode === 'artist';
+        var isEdPop = d.mode === 'editorial' || d.id === 'liked' || d.id === 'recent';
+        plPagePop.classList.toggle('artist-scrolled', isArtPop && topNow > 220);
+        plPagePop.classList.toggle('hero-scrolled', (isArtPop || isEdPop) && topNow > 220);
+      }
       if (typeof window.__syncAdaptiveGlassShadow === 'function') {
         window.__syncAdaptiveGlassShadow();
       }
@@ -8896,8 +9109,9 @@ function closePlaylistDetail() {
   }
   var page = document.getElementById('playlistDetailPage');
   if (page) {
-    page.classList.remove('open', 'is-artist-mode', 'is-album-mode');
+    page.classList.remove('open', 'is-artist-mode', 'is-album-mode', 'is-editorial-list-mode', 'artist-scrolled', 'hero-scrolled');
   }
+  closePlaylistCoverMenu();
   state.activePlaylistDetail = null;
   detailPageStack = [];
   var appRootClose = document.getElementById('appRoot');
@@ -9937,7 +10151,7 @@ function resolveTencentTrackUrl(_x25, _x26, _x27, _x28) {
 }
 function _resolveTencentTrackUrl() {
   _resolveTencentTrackUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee59(trackOrMid, overrideBr, metaHint, allowTrialFallback) {
-    var pref, isObj, track, songMid, title, artist, primaryArtist, album, searchQuery, found, best, cacheKey, cached, inferBrFromQqUrl, qqTrialFallback, qqAcc, ck, uinMatch, uin, headers, mediaMid, probeBody, pr, pj, pData, pInfo, mMatch, pSip, pUrl, res0, wantLossless, specs, bodyStr, nr, respJson, data, sip, infos, i, purl, fullUrl, result, prefQ, qCascade, parseVkeysCandidate, qi, qVal, vr, parsed, vrWord, parsedW, jList, mapped, sorted, _i20, resolved, bridged, _t46, _t47, _t48, _t49, _t50, _t51;
+    var pref, isObj, track, songMid, title, artist, primaryArtist, album, searchQuery, found, best, cacheKey, cached, inferBrFromQqUrl, qqTrialFallback, qqAcc, ck, uinMatch, uin, headers, mediaMid, probeBody, pr, pj, pData, pInfo, mMatch, pSip, pUrl, res0, wantLossless, specs, bodyStr, nr, respJson, data, sip, infos, i, purl, fullUrl, result, prefQ, qCascade, parseVkeysCandidate, qi, qVal, vr, parsed, vrWord, parsedW, jList, mapped, sorted, _i19, resolved, bridged, _t46, _t47, _t48, _t49, _t50, _t51;
     return _regenerator().w(function (_context59) {
       while (1) switch (_context59.p = _context59.n) {
         case 0:
@@ -10377,21 +10591,21 @@ function _resolveTencentTrackUrl() {
           }).sort(function (a, b) {
             return scoreOriginalMatchPair(b, title, primaryArtist, album) - scoreOriginalMatchPair(a, title, primaryArtist, album);
           });
-          _i20 = 0;
+          _i19 = 0;
         case 38:
-          if (!(_i20 < Math.min(2, sorted.length))) {
+          if (!(_i19 < Math.min(2, sorted.length))) {
             _context59.n = 41;
             break;
           }
           _context59.n = 39;
-          return resolveGdTrackUrl('joox', sorted[_i20].id, pref);
+          return resolveGdTrackUrl('joox', sorted[_i19].id, pref);
         case 39:
           resolved = _context59.v;
           if (!(resolved && resolved.url)) {
             _context59.n = 40;
             break;
           }
-          if (track) track.jooxId = sorted[_i20].id;
+          if (track) track.jooxId = sorted[_i19].id;
           bridged = {
             url: resolved.url,
             br: resolved.br || 320,
@@ -10406,7 +10620,7 @@ function _resolveTencentTrackUrl() {
           });
           return _context59.a(2, bridged);
         case 40:
-          _i20++;
+          _i19++;
           _context59.n = 38;
           break;
         case 41:
@@ -14967,7 +15181,8 @@ function _loadAndPlayCurrent() {
 }
 var lastVisualizerActiveSent = null;
 function syncNativeVisualizerActive() {
-  var active = !document.hidden && !!state.fullPlayerOpen && !!state.isPlaying;
+  // 封面页背景为 100% 静态零能耗渐变，仅在歌词页可见且正在播放时开启原生 FFT（封面页 0% FFT 开销！）
+  var active = !document.hidden && !!state.fullPlayerOpen && !!state.isPlaying && !!state.lyricsViewOpen;
   if (active === lastVisualizerActiveSent) return;
   lastVisualizerActiveSent = active;
   nativeBridge.setVisualizerActive(active);
@@ -16233,14 +16448,6 @@ var appleMeshState = {
   texOld: null,
   texNew: null,
   texDirty: true,
-  time: 12.0,
-  beatPhase: 4.0,
-  flowRate: 0.0,
-  kickImpulse: 0.0,
-  vocalLevel: 0.0,
-  prevKickLow: 0.0,
-  kickAgcPeak: 0.20,
-  vocalAgcPeak: 0.24,
   isLight: 0,
   crossfade: 1.0,
   hasInitialField: false,
@@ -16255,13 +16462,10 @@ var appleMeshState = {
 window.__getAppleMeshStats = function () {
   return {
     mode: appleMeshState.mode,
+    staticGradient: true,
     sleeping: !!appleMeshState.sleeping,
     drawCount: appleMeshState.drawCount,
     crossfade: appleMeshState.crossfade,
-    flowRate: appleMeshState.flowRate,
-    kickImpulse: appleMeshState.kickImpulse,
-    vocalLevel: appleMeshState.vocalLevel,
-    beatPhase: appleMeshState.beatPhase,
     isLight: appleMeshState.isLight,
     hasRealField: !!appleMeshState.hasRealField
   };
@@ -16311,7 +16515,6 @@ function initAppleMeshWebgl() {
   appleMeshState.inited = true;
   appleMeshState.canvas = canvas;
   appleMeshState.isLight = state.theme === 'light' ? 1.0 : 0.0;
-  appleMeshState.flowRate = state.isPlaying ? 1.0 : 0.0;
   canvas.width = 180;
   canvas.height = 320;
   var gl = null;
@@ -16330,7 +16533,7 @@ function initAppleMeshWebgl() {
   }
   if (gl) {
     var vertSrc = ['attribute vec2 a_pos;', 'varying vec2 v_uv;', 'void main() {', '  v_uv = a_pos * 0.5 + 0.5;', '  gl_Position = vec4(a_pos, 0.0, 1.0);', '}'].join('\n');
-    var fragSrc = ['precision mediump float;', 'varying vec2 v_uv;', 'uniform float u_time;', 'uniform float u_beatZoom;', 'uniform vec2 u_beatShift;', 'uniform float u_crossfade;', 'uniform float u_isLight;', 'uniform float u_kick;', 'uniform float u_vocal;', 'uniform sampler2D u_fieldOld;', 'uniform sampler2D u_fieldNew;', '', 'float softKnee(float x) {', '  return x / (1.0 + x);', '}', '', 'vec2 rot2d(vec2 v, float a) {', '  float c = cos(a);', '  float s = sin(a);', '  return vec2(v.x * c - v.y * s, v.x * s + v.y * c);', '}', '', '// Direction A：全屏无缝双层宽幅色云采样（绝无越界圆斑与右缘条带；保留原封面饱满色域与清晰对比）', 'vec3 sampleSeamlessCloud(sampler2D fieldTex, vec2 q, float t, float zoom, vec2 shift) {', '  vec2 zq = q / max(0.85, zoom);', '  vec2 breatheA = vec2(sin(zq.y * 2.4 + t * 0.11), cos(zq.x * 2.2 - t * 0.09)) * (0.045 + u_kick * 0.032);', '  vec2 uvA = rot2d(zq * 0.78 + breatheA, t * 0.045 + 0.18) + vec2(0.5) + shift * 0.75;', '', '  vec2 breatheB = vec2(cos(zq.y * 2.0 - t * 0.08), sin(zq.x * 2.3 + t * 0.10)) * (0.055 + u_vocal * 0.030);', '  vec2 uvB = rot2d(zq * 0.66 + breatheB, -t * 0.038 + 1.85) + vec2(0.5) - shift * 0.55;', '', '  vec3 sA = texture2D(fieldTex, clamp(uvA, 0.10, 0.90)).rgb;', '  vec3 sB = texture2D(fieldTex, clamp(uvB, 0.10, 0.90)).rgb;', '  // 空间波动保对比融合（主云占 62%–78%，副云温柔呼吸叠色，绝不平均混成灰泥）', '  float w = 0.68 + 0.10 * sin((zq.x - zq.y) * 2.6 + t * 0.14 + u_kick * 1.1);', '  return mix(sB, sA, w);', '}', '', 'void main() {', '  vec2 q = v_uv - 0.5;', '  float r = length(q);', '', '  vec3 cloudOld = sampleSeamlessCloud(u_fieldOld, q, u_time, u_beatZoom, u_beatShift);', '  vec3 cloudNew = sampleSeamlessCloud(u_fieldNew, q, u_time, u_beatZoom, u_beatShift);', '  vec3 col = mix(cloudOld, cloudNew, u_crossfade);', '', '  // 鼓点驱动鲜活彩度与柔膝高亮跃动（绝不白闪、绝不灰暗，保留 Apple Music 丝绸景深）', '  float avgC = (col.r + col.g + col.b) / 3.0;', '  float satBoost = 1.30 + u_kick * 0.28 + u_vocal * 0.12;', '  vec3 satCol = clamp(vec3(avgC) + (col - vec3(avgC)) * satBoost, 0.0, 1.0);', '  float luma = dot(satCol, vec3(0.2126, 0.7152, 0.0722));', '  float excess = max(0.0, luma - 0.41);', '  float guardedLuma = 0.41 + 0.14 * softKnee(excess * 2.5);', '  float lumaScale = luma > 0.41 ? (guardedLuma / max(luma, 0.001)) : 0.96;', '  float vig = 0.85 + 0.15 * (1.0 - clamp(r * 1.15, 0.0, 1.0));', '  float beatLift = 1.0 + u_kick * 0.14 + u_vocal * 0.06;', '  vec3 darkCol = clamp(satCol * lumaScale * vig * beatLift, 0.03, 0.92);', '', '  // 浅色模式清透粉彩全屏色云（保留原专辑辨识色相 + 鼓点弹性提亮）', '  vec3 lightTint = clamp(satCol * 0.60 + vec3(0.40), 0.0, 1.0);', '  vec3 pastel = mix(vec3(0.955, 0.962, 0.985), lightTint, 0.66 + u_kick * 0.09);', '  vec3 lightCol = clamp(pastel, 0.70, 0.985);', '', '  vec3 finalCol = mix(darkCol, lightCol, u_isLight);', '  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;', '  gl_FragColor = vec4(clamp(finalCol + dither, 0.0, 1.0), 1.0);', '}'].join('\n');
+    var fragSrc = ['precision mediump float;', 'varying vec2 v_uv;', 'uniform float u_crossfade;', 'uniform float u_isLight;', 'uniform sampler2D u_fieldOld;', 'uniform sampler2D u_fieldNew;', '', 'float softKnee(float x) {', '  return x / (1.0 + x);', '}', '', '// 100% 静态纯净封面多区氛围渐变：无任何旋转/漂移/节拍晃动，零右缘条带，丝绒过渡', 'vec3 sampleStaticAtmosphere(sampler2D fieldTex, vec2 uv) {', '  vec2 baseUv = vec2(uv.x, 1.0 - uv.y);', '  vec2 insetUv = (baseUv - 0.5) * 0.72 + 0.5;', '  vec3 c0 = texture2D(fieldTex, clamp(insetUv, 0.12, 0.88)).rgb;', '  vec3 c1 = texture2D(fieldTex, clamp(insetUv + vec2(-0.14, -0.10), 0.10, 0.90)).rgb;', '  vec3 c2 = texture2D(fieldTex, clamp(insetUv + vec2( 0.14, -0.10), 0.10, 0.90)).rgb;', '  vec3 c3 = texture2D(fieldTex, clamp(insetUv + vec2(-0.14,  0.10), 0.10, 0.90)).rgb;', '  vec3 c4 = texture2D(fieldTex, clamp(insetUv + vec2( 0.14,  0.10), 0.10, 0.90)).rgb;', '  return c0 * 0.40 + (c1 + c2 + c3 + c4) * 0.15;', '}', '', 'void main() {', '  vec3 colOld = sampleStaticAtmosphere(u_fieldOld, v_uv);', '  vec3 colNew = sampleStaticAtmosphere(u_fieldNew, v_uv);', '  vec3 col = mix(colOld, colNew, u_crossfade);', '', '  // 丝绒彩度提纯 + 暗色模式柔膝高亮守卫（上中轻提亮、下半沉静护文字，零发灰/零刺眼）', '  float avgC = (col.r + col.g + col.b) / 3.0;', '  vec3 satCol = clamp(vec3(avgC) + (col - vec3(avgC)) * 1.26, 0.0, 1.0);', '  float luma = dot(satCol, vec3(0.2126, 0.7152, 0.0722));', '  float excess = max(0.0, luma - 0.38);', '  float guardedLuma = 0.38 + 0.12 * softKnee(excess * 2.6);', '  float lumaScale = luma > 0.38 ? (guardedLuma / max(luma, 0.001)) : 0.94;', '  vec2 dUp = v_uv - vec2(0.5, 0.70);', '  float upperLift = 1.0 + 0.15 * exp(-dot(dUp, dUp) * 4.8);', '  float verticalCalm = mix(0.68, 1.02, smoothstep(0.0, 0.82, v_uv.y));', '  vec3 darkCol = clamp(satCol * lumaScale * upperLift * verticalCalm, 0.03, 0.88);', '', '  // 浅色模式轻盈高级粉彩氛围底（保留专辑原色相，深墨文字锐利可读）', '  vec3 lightTint = clamp(satCol * 0.52 + vec3(0.48), 0.0, 1.0);', '  float lightFade = mix(0.76, 1.0, smoothstep(0.0, 0.78, v_uv.y));', '  vec3 lightCol = clamp(mix(vec3(0.962, 0.968, 0.986), lightTint, 0.62 * lightFade), 0.74, 0.985);', '', '  vec3 finalCol = mix(darkCol, lightCol, u_isLight);', '  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;', '  gl_FragColor = vec4(clamp(finalCol + dither, 0.0, 1.0), 1.0);', '}'].join('\n');
     var vs = createWebglShader(gl, gl.VERTEX_SHADER, vertSrc);
     var fs = createWebglShader(gl, gl.FRAGMENT_SHADER, fragSrc);
     if (vs && fs) {
@@ -16351,13 +16554,8 @@ function initAppleMeshWebgl() {
         appleMeshState.texNew = create8x8FieldTexture(gl, appleMeshState.fieldNewData);
         appleMeshState.texDirty = true;
         appleMeshState.locs = {
-          u_time: gl.getUniformLocation(prog, 'u_time'),
-          u_beatZoom: gl.getUniformLocation(prog, 'u_beatZoom'),
-          u_beatShift: gl.getUniformLocation(prog, 'u_beatShift'),
           u_crossfade: gl.getUniformLocation(prog, 'u_crossfade'),
           u_isLight: gl.getUniformLocation(prog, 'u_isLight'),
-          u_kick: gl.getUniformLocation(prog, 'u_kick'),
-          u_vocal: gl.getUniformLocation(prog, 'u_vocal'),
           u_fieldOld: gl.getUniformLocation(prog, 'u_fieldOld'),
           u_fieldNew: gl.getUniformLocation(prog, 'u_fieldNew')
         };
@@ -16367,7 +16565,7 @@ function initAppleMeshWebgl() {
     }
   }
 
-  // 自动降级至 2D Canvas 同款净化 8×8 全屏色云渲染器（同样单调时间、鼓点缩放、暂停休眠）
+  // 自动降级至 2D Canvas 同款 100% 静态净化 8×8 封面氛围渐变（播/停均 0% GPU 常驻重绘）
   try {
     var ctx2d = canvas.getContext('2d');
     if (ctx2d) {
@@ -16400,7 +16598,7 @@ function setAppleMeshTargetField(nextField256, isRealCoverField) {
     return;
   }
 
-  // CPU 极速烘焙当前过渡中间色场（256 字节 <0.01ms），再以 1.6s 丝滑溶入新 8×8 色场（连点 3× 下一首 0.00% 跳帧！）
+  // CPU 极速烘焙当前过渡中间色场（256 字节 <0.01ms），再以 0.85s 丝滑溶入新曲静态氛围渐变（连点 3× 下一首 0.00% 跳帧！）
   var e = smoothstepCubic01(appleMeshState.crossfade);
   for (var _i13 = 0; _i13 < 256; _i13++) {
     var o = appleMeshState.fieldOldData[_i13];
@@ -16419,113 +16617,67 @@ function renderAppleMesh2dFallback(easedCf) {
   if (!ctx || !c || !fc || !fctx) return;
   var w = c.width;
   var h = c.height;
-  var t = appleMeshState.time;
-  var kick = appleMeshState.kickImpulse;
   var isL = appleMeshState.isLight;
   var imgData = fctx.createImageData(8, 8);
   var d = imgData.data;
-  for (var i = 0; i < 64; i++) {
-    var p = i * 4;
-    var r = (appleMeshState.fieldOldData[p] + (appleMeshState.fieldNewData[p] - appleMeshState.fieldOldData[p]) * easedCf) / 255;
-    var g = (appleMeshState.fieldOldData[p + 1] + (appleMeshState.fieldNewData[p + 1] - appleMeshState.fieldOldData[p + 1]) * easedCf) / 255;
-    var b = (appleMeshState.fieldOldData[p + 2] + (appleMeshState.fieldNewData[p + 2] - appleMeshState.fieldOldData[p + 2]) * easedCf) / 255;
-    var avg = (r + g + b) / 3;
-    var sat = 1.30 + kick * 0.24;
-    r = Math.max(0, Math.min(1, avg + (r - avg) * sat));
-    g = Math.max(0, Math.min(1, avg + (g - avg) * sat));
-    b = Math.max(0, Math.min(1, avg + (b - avg) * sat));
-    var luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    var scaleDark = luma > 0.41 ? (0.41 + 0.14 * ((luma - 0.41) * 2.5) / (1 + (luma - 0.41) * 2.5)) / Math.max(luma, 0.001) : 0.94;
-    var lift = 1.0 + kick * 0.12;
-    var dr = Math.max(0.03, Math.min(0.92, r * scaleDark * lift));
-    var dg = Math.max(0.03, Math.min(0.92, g * scaleDark * lift));
-    var db = Math.max(0.03, Math.min(0.92, b * scaleDark * lift));
-    var lr = Math.max(0.70, Math.min(0.985, 0.955 * 0.34 + Math.min(1, r * 0.60 + 0.40) * 0.66));
-    var lg = Math.max(0.70, Math.min(0.985, 0.962 * 0.34 + Math.min(1, g * 0.60 + 0.40) * 0.66));
-    var lb = Math.max(0.70, Math.min(0.985, 0.985 * 0.34 + Math.min(1, b * 0.60 + 0.40) * 0.66));
-    d[p] = Math.round((dr + (lr - dr) * isL) * 255);
-    d[p + 1] = Math.round((dg + (lg - dg) * isL) * 255);
-    d[p + 2] = Math.round((db + (lb - db) * isL) * 255);
-    d[p + 3] = 255;
+  for (var y = 0; y < 8; y++) {
+    var vNorm = 1.0 - y / 7;
+    var verticalCalm = 0.68 + 0.34 * Math.min(1, vNorm / 0.82);
+    for (var x = 0; x < 8; x++) {
+      var p = (y * 8 + x) * 4;
+      var r = (appleMeshState.fieldOldData[p] + (appleMeshState.fieldNewData[p] - appleMeshState.fieldOldData[p]) * easedCf) / 255;
+      var g = (appleMeshState.fieldOldData[p + 1] + (appleMeshState.fieldNewData[p + 1] - appleMeshState.fieldOldData[p + 1]) * easedCf) / 255;
+      var b = (appleMeshState.fieldOldData[p + 2] + (appleMeshState.fieldNewData[p + 2] - appleMeshState.fieldOldData[p + 2]) * easedCf) / 255;
+      var avg = (r + g + b) / 3;
+      r = Math.max(0, Math.min(1, avg + (r - avg) * 1.26));
+      g = Math.max(0, Math.min(1, avg + (g - avg) * 1.26));
+      b = Math.max(0, Math.min(1, avg + (b - avg) * 1.26));
+      var luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      var scaleDark = luma > 0.38 ? (0.38 + 0.12 * ((luma - 0.38) * 2.6) / (1 + (luma - 0.38) * 2.6)) / Math.max(luma, 0.001) : 0.94;
+      var dr = Math.max(0.03, Math.min(0.88, r * scaleDark * verticalCalm));
+      var dg = Math.max(0.03, Math.min(0.88, g * scaleDark * verticalCalm));
+      var db = Math.max(0.03, Math.min(0.88, b * scaleDark * verticalCalm));
+      var lr = Math.max(0.74, Math.min(0.985, 0.962 * 0.38 + Math.min(1, r * 0.52 + 0.48) * 0.62));
+      var lg = Math.max(0.74, Math.min(0.985, 0.968 * 0.38 + Math.min(1, g * 0.52 + 0.48) * 0.62));
+      var lb = Math.max(0.74, Math.min(0.985, 0.986 * 0.38 + Math.min(1, b * 0.52 + 0.48) * 0.62));
+      d[p] = Math.round((dr + (lr - dr) * isL) * 255);
+      d[p + 1] = Math.round((dg + (lg - dg) * isL) * 255);
+      d[p + 2] = Math.round((db + (lb - db) * isL) * 255);
+      d[p + 3] = 255;
+    }
   }
   fctx.putImageData(imgData, 0, 0);
-  var zoom = 1.0 + kick * 0.12;
   ctx.save();
   ctx.imageSmoothingEnabled = true;
   ctx.globalAlpha = 1.0;
-  ctx.translate(w * 0.5, h * 0.5);
-  ctx.rotate(t * 0.045 + 0.18);
-  ctx.scale(zoom, zoom);
-  ctx.drawImage(fc, -w * 0.88, -h * 0.88, w * 1.76, h * 1.76);
-  ctx.restore();
-  ctx.save();
-  ctx.imageSmoothingEnabled = true;
-  ctx.globalAlpha = 0.34;
-  ctx.translate(w * 0.5, h * 0.5);
-  ctx.rotate(-t * 0.038 + 1.85);
-  ctx.scale(zoom, zoom);
-  ctx.drawImage(fc, -w * 0.88, -h * 0.88, w * 1.76, h * 1.76);
+  ctx.drawImage(fc, -w * 0.16, -h * 0.16, w * 1.32, h * 1.32);
   ctx.restore();
 }
-function renderAppleMeshFrame(now, dtSec, targetKick, targetVocal) {
+function renderAppleMeshFrame(now, dtSec) {
   if (!state.fullPlayerOpen) return;
   if (!appleMeshState.inited) initAppleMeshWebgl();
   if (appleMeshState.mode === 'none') return;
-  var dt = Math.min(0.05, Math.max(0.004, dtSec || 0.016));
-  var step60 = Math.max(0.4, Math.min(2.2, dt * 60));
-  var wantKick = state.isPlaying ? Math.max(0, Math.min(1, targetKick || 0)) : 0;
-  var wantVocal = state.isPlaying ? Math.max(0, Math.min(1, targetVocal || 0)) : 0;
-  var targetFlow = state.isPlaying ? 1.0 + wantKick * 0.35 + wantVocal * 0.15 : 0.0;
   var targetLight = state.theme === 'light' ? 1.0 : 0.0;
   var themeMoving = Math.abs(appleMeshState.isLight - targetLight) >= 0.002;
   var crossfading = appleMeshState.crossfade < 1.0;
 
-  // 手机发烫治理：暂停且切歌/主题过渡与弹性余振归零后，彻底停止 gl.drawArrays()（0% GPU 占用！）
-  if (!state.isPlaying && !crossfading && !themeMoving && appleMeshState.flowRate < 0.03 && appleMeshState.kickImpulse < 0.01 && appleMeshState.vocalLevel < 0.01 && !appleMeshState.texDirty && !appleMeshState.forceNextDraw && appleMeshState.readyMarked) {
-    appleMeshState.flowRate = 0;
-    appleMeshState.kickImpulse = 0;
-    appleMeshState.vocalLevel = 0;
+  // 100% 静态封面氛围渐变：切歌 0.85s 过渡 & 深浅主题切换完成后立即休眠，播放期间也 0 draws/sec（0% GPU 功耗！）
+  if (!crossfading && !themeMoving && !appleMeshState.texDirty && !appleMeshState.forceNextDraw && appleMeshState.readyMarked) {
     appleMeshState.isLight = targetLight;
     appleMeshState.sleeping = true;
     return;
   }
   appleMeshState.sleeping = false;
-
-  // 鼓点瞬态快起弹落（起振 0.72、释放 0.82），人声温润跟随，暂停丝滑缓停、0% 亮度闪跳！
-  if (wantKick > appleMeshState.kickImpulse) {
-    appleMeshState.kickImpulse += (wantKick - appleMeshState.kickImpulse) * Math.min(1, 0.72 * step60);
-  } else {
-    appleMeshState.kickImpulse = appleMeshState.kickImpulse * Math.pow(0.82, step60) + wantKick * (1 - Math.pow(0.82, step60));
-  }
-  if (!state.isPlaying && appleMeshState.kickImpulse < 0.006) appleMeshState.kickImpulse = 0;
-  if (wantVocal > appleMeshState.vocalLevel) {
-    appleMeshState.vocalLevel += (wantVocal - appleMeshState.vocalLevel) * Math.min(1, 0.32 * step60);
-  } else {
-    appleMeshState.vocalLevel = appleMeshState.vocalLevel * Math.pow(0.88, step60) + wantVocal * (1 - Math.pow(0.88, step60));
-  }
-  if (!state.isPlaying && appleMeshState.vocalLevel < 0.006) appleMeshState.vocalLevel = 0;
-  var flowAlpha = 1 - Math.exp(-dt / 0.50);
-  var lightAlpha = 1 - Math.exp(-dt / 0.22);
-  appleMeshState.flowRate += (targetFlow - appleMeshState.flowRate) * flowAlpha;
+  var dt = Math.min(0.05, Math.max(0.004, dtSec || 0.016));
+  var lightAlpha = 1 - Math.exp(-dt / 0.18);
   appleMeshState.isLight += (targetLight - appleMeshState.isLight) * lightAlpha;
   if (Math.abs(appleMeshState.isLight - targetLight) < 0.002) appleMeshState.isLight = targetLight;
-  appleMeshState.time += dt * appleMeshState.flowRate;
-  appleMeshState.beatPhase += dt * (appleMeshState.flowRate * 0.65 + appleMeshState.kickImpulse * 2.4 + appleMeshState.vocalLevel * 0.45);
   if (appleMeshState.crossfade < 1.0) {
-    appleMeshState.crossfade = Math.min(1.0, appleMeshState.crossfade + dt / 1.6);
-  }
-
-  // WebGL 绘制节流至 ~32–36fps（minGap = 28ms）：鼓点跃动干脆丝滑且省电降温！
-  if (!appleMeshState.forceNextDraw && !appleMeshState.texDirty && appleMeshState.readyMarked && now - appleMeshState.lastDrawTs < 28) {
-    return;
+    appleMeshState.crossfade = Math.min(1.0, appleMeshState.crossfade + dt / 0.85);
   }
   appleMeshState.lastDrawTs = now;
   appleMeshState.forceNextDraw = false;
   var easedCf = smoothstepCubic01(appleMeshState.crossfade);
-  var beatZoom = 1.0 + appleMeshState.kickImpulse * 0.12 + appleMeshState.vocalLevel * 0.035;
-  var shiftMag = appleMeshState.kickImpulse * 0.048 + appleMeshState.vocalLevel * 0.022;
-  var beatShiftX = Math.cos(appleMeshState.beatPhase * 0.72) * shiftMag;
-  var beatShiftY = Math.sin(appleMeshState.beatPhase * 0.64) * shiftMag;
   if (appleMeshState.mode === 'webgl' && appleMeshState.gl && appleMeshState.prog && appleMeshState.locs) {
     var gl = appleMeshState.gl;
     var locs = appleMeshState.locs;
@@ -16541,13 +16693,8 @@ function renderAppleMeshFrame(now, dtSec, targetKick, targetVocal) {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, appleMeshState.texNew);
     gl.uniform1i(locs.u_fieldNew, 1);
-    gl.uniform1f(locs.u_time, appleMeshState.time);
-    gl.uniform1f(locs.u_beatZoom, beatZoom);
-    gl.uniform2f(locs.u_beatShift, beatShiftX, beatShiftY);
     gl.uniform1f(locs.u_crossfade, easedCf);
     gl.uniform1f(locs.u_isLight, appleMeshState.isLight);
-    gl.uniform1f(locs.u_kick, appleMeshState.kickImpulse);
-    gl.uniform1f(locs.u_vocal, appleMeshState.vocalLevel);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     appleMeshState.drawCount += 1;
   } else if (appleMeshState.mode === '2d') {
@@ -16566,61 +16713,9 @@ var meshDriftSpeedSmooth = 1.0;
 function updateBeatReactiveMesh(now, dtSec) {
   var meshBg = document.getElementById('fullAppleMeshBg');
   if (!meshBg) return;
-  var lowNow = 0;
-  var vocalNow = 0;
-  if (state.isPlaying && state.fpsMode !== '30') {
-    if (now - lastNativeSpectrumTs < 600) {
-      // Android 1024-pt ExoPlayer PCM：bands 0..3 (40–150Hz 鼓点低频) + bands 4..10 (260Hz–3.2kHz 人声中频)
-      lowNow = (liveNativeBands[0] * 1.15 + liveNativeBands[1] * 1.2 + liveNativeBands[2] + liveNativeBands[3] * 0.75) / 4.1;
-      var vSum = 0;
-      for (var b = 4; b <= 10; b++) vSum += liveNativeBands[b] || 0;
-      vocalNow = vSum / 7;
-    } else if (webAudioReady && webAudioAnalyser && webAudioFreqData && (audioEl && !audioEl.paused || synthEngine.active)) {
-      try {
-        webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
-        var sr = webAudioCtx && webAudioCtx.sampleRate ? webAudioCtx.sampleRate : 44100;
-        var binHz = sr / webAudioAnalyser.fftSize;
-        var b0 = Math.max(1, Math.floor(40 / binHz));
-        var b1 = Math.min(webAudioFreqData.length - 1, Math.max(b0, Math.ceil(150 / binHz)));
-        var lSum = 0,
-          lCnt = 0;
-        for (var i = b0; i <= b1; i++) {
-          lSum += webAudioFreqData[i] || 0;
-          lCnt++;
-        }
-        lowNow = lCnt > 0 ? lSum / (lCnt * 255) : 0;
-        var v0 = Math.max(1, Math.floor(260 / binHz));
-        var v1 = Math.min(webAudioFreqData.length - 1, Math.max(v0, Math.ceil(3200 / binHz)));
-        var _vSum = 0,
-          vCnt = 0;
-        for (var _i14 = v0; _i14 <= v1; _i14++) {
-          _vSum += webAudioFreqData[_i14] || 0;
-          vCnt++;
-        }
-        vocalNow = vCnt > 0 ? _vSum / (vCnt * 255) : 0;
-      } catch (_) {}
-    }
-  }
-
-  // 实时鼓点瞬态通量（Spectral Flux）+ 动态 AGC（慢情歌柔和律动，电音/说唱强鼓明显跃动！）
-  var flux = Math.max(0, lowNow - appleMeshState.prevKickLow);
-  appleMeshState.prevKickLow = appleMeshState.prevKickLow * 0.65 + lowNow * 0.35;
-  var rawKick = flux * 2.4 + lowNow * 0.38;
-  if (rawKick > appleMeshState.kickAgcPeak) {
-    appleMeshState.kickAgcPeak = appleMeshState.kickAgcPeak * 0.55 + rawKick * 0.45;
-  } else {
-    appleMeshState.kickAgcPeak = Math.max(0.18, appleMeshState.kickAgcPeak * 0.992);
-  }
-  var targetKick = state.isPlaying ? Math.min(1.0, rawKick / Math.max(0.18, appleMeshState.kickAgcPeak)) : 0;
-  if (vocalNow > appleMeshState.vocalAgcPeak) {
-    appleMeshState.vocalAgcPeak = appleMeshState.vocalAgcPeak * 0.60 + vocalNow * 0.40;
-  } else {
-    appleMeshState.vocalAgcPeak = Math.max(0.22, appleMeshState.vocalAgcPeak * 0.994);
-  }
-  var targetVocal = state.isPlaying ? Math.min(1.0, vocalNow / Math.max(0.22, appleMeshState.vocalAgcPeak)) : 0;
-  meshBeatPulseSmooth = appleMeshState.kickImpulse;
-  meshDriftSpeedSmooth = 1.0 + appleMeshState.kickImpulse * 0.35;
-  renderAppleMeshFrame(now, dtSec, targetKick, targetVocal);
+  meshBeatPulseSmooth = 0;
+  meshDriftSpeedSmooth = 1.0;
+  renderAppleMeshFrame(now, dtSec);
 }
 
 /* =========================================================================
@@ -17295,8 +17390,11 @@ function applyMenuOriginFromTrigger(menuEl, triggerOrEvent, fallbackBtnId) {
         if (isPlaylistScroller) {
           var plPage = document.getElementById('playlistDetailPage');
           if (plPage) {
-            var artistScrolledNow = !!(state.activePlaylistDetail && state.activePlaylistDetail.mode === 'artist' && curTop > 220);
-            plPage.classList.toggle('artist-scrolled', artistScrolledNow);
+            var det = state.activePlaylistDetail;
+            var isArt = !!(det && det.mode === 'artist');
+            var isEd = !!(det && (det.mode === 'editorial' || det.id === 'liked' || det.id === 'recent'));
+            plPage.classList.toggle('artist-scrolled', isArt && curTop > 220);
+            plPage.classList.toggle('hero-scrolled', (isArt || isEd) && curTop > 220);
           }
         }
         var nowTs = performance.now();
@@ -17368,11 +17466,11 @@ function computeLyricsCornerTransform() {
   void carrier.offsetWidth;
   carrier.classList.remove('no-anim');
 
-  // 与 @ui-glass 紧凑平衡歌词顶栏严格对齐：.lyrics-compact-header (top:0, left:78px, height:60px, padding:6px 0)
-  // 46×46 圆角方形封面垂直居中停靠于 sRect.left + 20（中心点 left+43, top+30）
-  var targetSize = 46;
+  // 与 @ui-glass 舒展平衡歌词顶栏严格对齐：.lyrics-compact-header (top:0, left:82px, height:70px, padding:11px 0)
+  // 48×48 停靠黑胶/封面垂直居中于 sRect.left + 20（中心点 left+44, top+35）
+  var targetSize = 48;
   var compactHeader = stage.querySelector('.lyrics-compact-header');
-  var headerMidOffset = compactHeader && compactHeader.offsetHeight >= 44 ? (compactHeader.offsetTop || 0) + compactHeader.offsetHeight * 0.5 : 30;
+  var headerMidOffset = compactHeader && compactHeader.offsetHeight >= 48 ? (compactHeader.offsetTop || 0) + compactHeader.offsetHeight * 0.5 : 35;
   var targetCenterX = sRect.left + 20 + targetSize * 0.5;
   var targetCenterY = sRect.top + headerMidOffset;
   var curCenterX = cRect.left + cRect.width / 2;
@@ -17460,6 +17558,7 @@ function applyLyricsViewTransform(instant) {
 function toggleLyricsMode() {
   closeUtilityPopovers();
   state.lyricsViewOpen = !state.lyricsViewOpen;
+  syncNativeVisualizerActive();
   applyLyricsViewTransform(false);
 }
 function handleStageTap(e) {
@@ -19043,7 +19142,280 @@ function closeUtilityPopovers() {
   if (volPop) volPop.classList.remove('open');
   var langPop = document.getElementById('lyricLangPopover');
   if (langPop) langPop.classList.remove('open');
+  closePlaylistCoverMenu();
 }
+
+/* =========================================================================
+   歌单/最近播放 专属 1:1 交互裁剪封面（支持单指拖拽 + 双指捏合 + 缩放滑块 + 双写持久化）
+   ========================================================================= */
+function closePlaylistCoverMenu() {
+  var menu = document.getElementById('playlistCoverMenu');
+  if (menu) menu.classList.remove('open');
+}
+function togglePlaylistCoverMenu(ev) {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  var menu = document.getElementById('playlistCoverMenu');
+  if (!menu) return;
+  var isOpen = menu.classList.contains('open');
+  closeUtilityPopovers();
+  if (isOpen) return;
+  var detail = state.activePlaylistDetail;
+  var hasCustom = !!(detail && state.customPlaylistCovers && state.customPlaylistCovers[detail.id]);
+  var resetBtn = document.getElementById('playlistCoverResetBtn');
+  if (resetBtn) resetBtn.classList.toggle('hidden', !hasCustom);
+  applyMenuOriginFromTrigger(menu, ev, 'editorialMoreBtn');
+  void menu.offsetWidth;
+  menu.classList.add('open');
+}
+function triggerCustomPlaylistCoverPick() {
+  closePlaylistCoverMenu();
+  var inp = document.getElementById('customCoverFileInput');
+  if (!inp) return;
+  inp.value = '';
+  try {
+    inp.click();
+  } catch (_) {}
+}
+function resetCustomPlaylistCover() {
+  closePlaylistCoverMenu();
+  var detail = state.activePlaylistDetail;
+  if (!detail || !detail.id) return;
+  if (state.customPlaylistCovers && state.customPlaylistCovers[detail.id]) {
+    delete state.customPlaylistCovers[detail.id];
+  }
+  persistUserVault();
+  applyDetailPageModeUI(detail);
+  syncLibraryCustomCoverIcons();
+  showMiniNotice('已恢复默认封面');
+}
+var coverCropState = {
+  targetPlaylistId: '',
+  img: null,
+  baseScale: 1,
+  zoom: 1,
+  offsetX: 0,
+  offsetY: 0,
+  pointers: new Map(),
+  pinchStartDist: 0,
+  pinchStartZoom: 1,
+  lastSingleX: 0,
+  lastSingleY: 0
+};
+function clampCoverCropOffsets() {
+  var img = coverCropState.img;
+  if (!img) return;
+  var viewSize = 260;
+  var effScale = coverCropState.baseScale * coverCropState.zoom;
+  var drawW = img.naturalWidth * effScale;
+  var drawH = img.naturalHeight * effScale;
+  var maxOx = Math.max(0, (drawW - viewSize) * 0.5);
+  var maxOy = Math.max(0, (drawH - viewSize) * 0.5);
+  coverCropState.offsetX = Math.max(-maxOx, Math.min(maxOx, coverCropState.offsetX));
+  coverCropState.offsetY = Math.max(-maxOy, Math.min(maxOy, coverCropState.offsetY));
+}
+function renderCoverCropPreview() {
+  var canvas = document.getElementById('coverCropCanvas');
+  var img = coverCropState.img;
+  if (!canvas || !img) return;
+  var ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  clampCoverCropOffsets();
+  var S = canvas.width || 260;
+  var effScale = coverCropState.baseScale * coverCropState.zoom;
+  var drawW = img.naturalWidth * effScale;
+  var drawH = img.naturalHeight * effScale;
+  var dx = (S - drawW) * 0.5 + coverCropState.offsetX;
+  var dy = (S - drawH) * 0.5 + coverCropState.offsetY;
+  ctx.clearRect(0, 0, S, S);
+  ctx.imageSmoothingEnabled = true;
+  if (typeof ctx.imageSmoothingQuality === 'string') ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+}
+function openCoverCropModal(fileOrDataUrl) {
+  var detail = state.activePlaylistDetail;
+  if (!detail || !detail.id || !fileOrDataUrl) return;
+  var loadFromUrl = function loadFromUrl(dataUrl) {
+    var img = new Image();
+    img.onload = function () {
+      if (!img.naturalWidth || !img.naturalHeight) return;
+      coverCropState.targetPlaylistId = detail.id;
+      coverCropState.img = img;
+      coverCropState.baseScale = Math.max(260 / img.naturalWidth, 260 / img.naturalHeight);
+      coverCropState.zoom = 1;
+      coverCropState.offsetX = 0;
+      coverCropState.offsetY = 0;
+      coverCropState.pointers.clear();
+      var slider = document.getElementById('coverCropZoomSlider');
+      if (slider) slider.value = '1';
+      renderCoverCropPreview();
+      var modal = document.getElementById('coverCropModal');
+      if (modal) modal.classList.add('open');
+    };
+    img.onerror = function () {
+      showMiniNotice('无法读取该图片，请换一张再试');
+    };
+    img.src = dataUrl;
+  };
+  if (typeof fileOrDataUrl === 'string') {
+    loadFromUrl(fileOrDataUrl);
+  } else if (typeof FileReader !== 'undefined') {
+    var reader = new FileReader();
+    reader.onload = function (ev) {
+      if (ev && ev.target && typeof ev.target.result === 'string') {
+        loadFromUrl(ev.target.result);
+      }
+    };
+    reader.readAsDataURL(fileOrDataUrl);
+  }
+}
+function handleCoverCropBackdropClick(e, el) {
+  if (e && e.target === el) closeCoverCropModal();
+}
+function closeCoverCropModal() {
+  var modal = document.getElementById('coverCropModal');
+  if (modal) modal.classList.remove('open');
+  coverCropState.pointers.clear();
+  coverCropState.img = null;
+  var inp = document.getElementById('customCoverFileInput');
+  if (inp) inp.value = '';
+}
+function confirmCoverCrop() {
+  var img = coverCropState.img;
+  var targetId = coverCropState.targetPlaylistId || (state.activePlaylistDetail ? state.activePlaylistDetail.id : '');
+  if (!img || !targetId) {
+    closeCoverCropModal();
+    return;
+  }
+  clampCoverCropOffsets();
+  var outSize = 512;
+  var ratio = outSize / 260;
+  var effScale = coverCropState.baseScale * coverCropState.zoom * ratio;
+  var drawW = img.naturalWidth * effScale;
+  var drawH = img.naturalHeight * effScale;
+  var dx = (outSize - drawW) * 0.5 + coverCropState.offsetX * ratio;
+  var dy = (outSize - drawH) * 0.5 + coverCropState.offsetY * ratio;
+  var off = document.createElement('canvas');
+  off.width = outSize;
+  off.height = outSize;
+  var ctx = off.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = true;
+  if (typeof ctx.imageSmoothingQuality === 'string') ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, dx, dy, drawW, drawH);
+  var dataUrl = '';
+  try {
+    dataUrl = off.toDataURL('image/jpeg', 0.84);
+  } catch (_) {
+    showMiniNotice('封面导出失败，请换一张图片');
+    closeCoverCropModal();
+    return;
+  }
+  if (!state.customPlaylistCovers || typeof state.customPlaylistCovers !== 'object') {
+    state.customPlaylistCovers = {};
+  }
+  state.customPlaylistCovers[targetId] = dataUrl;
+  persistUserVault();
+  if (state.activePlaylistDetail && state.activePlaylistDetail.id === targetId) {
+    state.activePlaylistDetail.cover = dataUrl;
+    applyDetailPageModeUI(state.activePlaylistDetail);
+  }
+  syncLibraryCustomCoverIcons();
+  closeCoverCropModal();
+  showMiniNotice('已保存专属封面');
+}
+(function initCoverCropInteractiveBindings() {
+  var fileInp = document.getElementById('customCoverFileInput');
+  if (fileInp && fileInp.dataset.boundCrop !== '1') {
+    fileInp.dataset.boundCrop = '1';
+    fileInp.addEventListener('change', function (e) {
+      var files = e && e.target && e.target.files;
+      if (files && files[0]) {
+        openCoverCropModal(files[0]);
+      }
+    });
+  }
+  var slider = document.getElementById('coverCropZoomSlider');
+  if (slider && slider.dataset.boundCrop !== '1') {
+    slider.dataset.boundCrop = '1';
+    slider.addEventListener('input', function () {
+      var nextZ = Math.max(1, Math.min(3, parseFloat(slider.value) || 1));
+      coverCropState.zoom = nextZ;
+      renderCoverCropPreview();
+    });
+  }
+  var vp = document.getElementById('coverCropViewport');
+  if (vp && vp.dataset.boundCrop !== '1') {
+    vp.dataset.boundCrop = '1';
+    var getPinchDist = function getPinchDist() {
+      var pts = Array.from(coverCropState.pointers.values());
+      if (pts.length < 2) return 0;
+      var dx = pts[0].x - pts[1].x;
+      var dy = pts[0].y - pts[1].y;
+      return Math.sqrt(dx * dx + dy * dy);
+    };
+    vp.addEventListener('pointerdown', function (e) {
+      try {
+        vp.setPointerCapture(e.pointerId);
+      } catch (_) {}
+      coverCropState.pointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY
+      });
+      if (coverCropState.pointers.size === 1) {
+        coverCropState.lastSingleX = e.clientX;
+        coverCropState.lastSingleY = e.clientY;
+      } else if (coverCropState.pointers.size === 2) {
+        coverCropState.pinchStartDist = getPinchDist() || 1;
+        coverCropState.pinchStartZoom = coverCropState.zoom;
+      }
+    });
+    vp.addEventListener('pointermove', function (e) {
+      if (!coverCropState.pointers.has(e.pointerId)) return;
+      coverCropState.pointers.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY
+      });
+      if (coverCropState.pointers.size === 1) {
+        var dx = e.clientX - coverCropState.lastSingleX;
+        var dy = e.clientY - coverCropState.lastSingleY;
+        coverCropState.lastSingleX = e.clientX;
+        coverCropState.lastSingleY = e.clientY;
+        coverCropState.offsetX += dx;
+        coverCropState.offsetY += dy;
+        renderCoverCropPreview();
+      } else if (coverCropState.pointers.size >= 2) {
+        var dist = getPinchDist();
+        if (dist > 0 && coverCropState.pinchStartDist > 0) {
+          var nextZ = Math.max(1, Math.min(3, coverCropState.pinchStartZoom * (dist / coverCropState.pinchStartDist)));
+          coverCropState.zoom = nextZ;
+          if (slider) slider.value = nextZ.toFixed(2);
+          renderCoverCropPreview();
+        }
+      }
+    });
+    var endPtr = function endPtr(e) {
+      coverCropState.pointers.delete(e.pointerId);
+      if (coverCropState.pointers.size === 1) {
+        var remain = Array.from(coverCropState.pointers.values())[0];
+        if (remain) {
+          coverCropState.lastSingleX = remain.x;
+          coverCropState.lastSingleY = remain.y;
+        }
+      }
+    };
+    vp.addEventListener('pointerup', endPtr);
+    vp.addEventListener('pointercancel', endPtr);
+  }
+  document.addEventListener('pointerdown', function (e) {
+    var menu = document.getElementById('playlistCoverMenu');
+    if (!menu || !menu.classList.contains('open')) return;
+    var target = e && e.target;
+    if (target && target.closest && (target.closest('#playlistCoverMenu') || target.closest('#editorialMoreBtn'))) return;
+    closePlaylistCoverMenu();
+  }, {
+    passive: true
+  });
+})();
 
 /* =========================================================================
    播放页「更多操作（含定时关闭）」&「音质与音源通道无缝切换」底部半屏面板
@@ -19884,6 +20256,49 @@ function _downloadCurrentTrack() {
     }, _callee84, null, [[6, 10], [3,, 16, 17]]);
   }));
   return _downloadCurrentTrack.apply(this, arguments);
+}
+function toggleTrackLikeFromRow(trackId, ev) {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  if (!trackId) return;
+  var track = null;
+  var pools = [state.activePlaylistDetail && state.activePlaylistDetail.tracks || [], state.likedTracks || [], state.queue || [], state.discoverList || [], state.searchResults || []];
+  for (var p = 0; p < pools.length && !track; p++) {
+    var arr = pools[p];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i] && String(arr[i].id) === String(trackId)) {
+        track = arr[i];
+        break;
+      }
+    }
+  }
+  if (!track) return;
+  nativeBridge.haptic('click');
+  var key = getTrackPinKey(track) || normalizeMusicText(track.title + '|' + (track.artist || '').split('/')[0]);
+  var existIdx = (state.likedTracks || []).findIndex(function (t) {
+    return t && (String(t.id) === String(track.id) || getTrackPinKey(t) && getTrackPinKey(t) === key);
+  });
+  var nowLiked = existIdx < 0;
+  track.liked = nowLiked;
+  if (nowLiked) {
+    state.likedTracks.unshift(Object.assign({}, track, {
+      liked: true
+    }));
+    spotifyRecordSignal(track, +5);
+    showMiniNotice('已收藏到「我喜欢的音乐」');
+  } else {
+    state.likedTracks = state.likedTracks.filter(function (t) {
+      return t && String(t.id) !== String(track.id) && getTrackPinKey(t) !== key;
+    });
+  }
+  var curPlaying = state.queue[state.currentIndex];
+  if (curPlaying && (String(curPlaying.id) === String(track.id) || getTrackPinKey(curPlaying) === key)) {
+    curPlaying.liked = nowLiked;
+    nativeBridge.setTrackLiked(nowLiked);
+  }
+  syncLikedFlagsAcrossLists();
+  persistUserVault();
+  syncTrackMetaToUI();
+  refreshActivePlaylistDetailRows();
 }
 function toggleCurrentLike() {
   var track = state.queue[state.currentIndex];
