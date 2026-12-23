@@ -990,7 +990,7 @@ const state = {
   tabHistory: [0],
   searchHistory: [],
   theme: 'dark',
-  surfaceStyle: 'solid', // 'solid' | 'glass'
+  surfaceStyle: 'glass', // 'solid' | 'glass'
   nativeExoActive: false,
   nativeExoBuffering: false,
   nativeExoErrored: false,
@@ -2369,15 +2369,27 @@ const synthEngine = {
   step: 0,
 
   ensureContext() {
-    if (!this.ctx) {
+    const sharedCtx = (typeof ensureSharedWebAudioPipeline === 'function') ? ensureSharedWebAudioPipeline() : null;
+    if (sharedCtx) {
+      if (this.ctx !== sharedCtx) {
+        this.ctx = sharedCtx;
+        this.masterGain = null;
+      }
+    } else if (!this.ctx) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = state.actualGain * 0.22;
-      this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
+    if (!this.masterGain && this.ctx) {
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = state.actualGain * 0.24;
+      if (webAudioAnalyser && webAudioCtx === this.ctx) {
+        this.masterGain.connect(webAudioAnalyser);
+      } else {
+        this.masterGain.connect(this.ctx.destination);
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
@@ -2385,11 +2397,11 @@ const synthEngine = {
 
   setGain(g) {
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(g * 0.22, this.ctx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(g * 0.24, this.ctx.currentTime, 0.06);
     }
   },
 
-  playChordNote(freq, dur) {
+  playChordNote(freq, dur, isRoot) {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
     const now = ctx.currentTime;
@@ -2398,12 +2410,38 @@ const synthEngine = {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
     noteGain.gain.setValueAtTime(0.001, now);
-    noteGain.gain.exponentialRampToValueAtTime(0.28, now + 0.06);
+    noteGain.gain.exponentialRampToValueAtTime(0.28, now + 0.05);
     noteGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(noteGain);
     noteGain.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + dur + 0.05);
+    osc.stop(now + dur + 0.06);
+
+    // 柔和低频根音与轻盈高频泛音：让真实 AnalyserNode 低/中/高频段均有自然音乐能量
+    if (isRoot) {
+      const subOsc = ctx.createOscillator();
+      const subGain = ctx.createGain();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(Math.max(55, freq * 0.5), now);
+      subGain.gain.setValueAtTime(0.001, now);
+      subGain.gain.exponentialRampToValueAtTime(0.22, now + 0.04);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.85);
+      subOsc.connect(subGain);
+      subGain.connect(this.masterGain);
+      subOsc.start(now);
+      subOsc.stop(now + dur * 0.88);
+    }
+    const overOsc = ctx.createOscillator();
+    const overGain = ctx.createGain();
+    overOsc.type = 'triangle';
+    overOsc.frequency.setValueAtTime(freq * 3.0, now);
+    overGain.gain.setValueAtTime(0.0005, now);
+    overGain.gain.exponentialRampToValueAtTime(0.045, now + 0.025);
+    overGain.gain.exponentialRampToValueAtTime(0.0005, now + Math.min(0.42, dur * 0.38));
+    overOsc.connect(overGain);
+    overGain.connect(this.masterGain);
+    overOsc.start(now);
+    overOsc.stop(now + Math.min(0.45, dur * 0.42));
   },
 
   start(fromTime, totalDur) {
@@ -2412,18 +2450,18 @@ const synthEngine = {
     this.virtualTime = fromTime || 0;
     this.virtualDuration = totalDur || 30;
     const chords = [
-      [261.63, 329.63, 392.0],
-      [220.0, 261.63, 329.63],
-      [174.61, 220.0, 261.63],
-      [196.0, 246.94, 293.66]
+      [261.63, 329.63, 392.0, 523.25],
+      [220.0, 261.63, 329.63, 440.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [196.0, 246.94, 293.66, 392.0]
     ];
     const triggerArp = () => {
       if (!this.active) return;
       const chord = chords[this.step % chords.length];
       chord.forEach((f, idx) => {
         setTimeout(() => {
-          if (this.active) this.playChordNote(f, 1.35);
-        }, idx * 140);
+          if (this.active) this.playChordNote(f, 1.35, idx === 0);
+        }, idx * 135);
       });
       this.step++;
     };
@@ -2599,6 +2637,30 @@ function createTrackRowHTML(track, listType, idx) {
     const tk = normalizeMusicText(track.title + '|' + (track.artist || '').split('/')[0]);
     return !!(lk && tk && lk === tk);
   }));
+
+  // 歌单详情 / 我喜欢的音乐页：极简苹果风行布局（64px 高、48×48 圆角封面、零灰底零红字，当前曲目加粗配 3 柱单色律动图标，红心为唯一红色元素）
+  if (listType === 'playlist') {
+    const plHeartHtml = isLikedRow
+      ? '<svg class="pl-track-heart row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-label="已收藏"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>'
+      : '';
+    return (
+      '<div data-track-id="' + escapeHTML(track.id) + '" onclick="playTrackFromList(\'playlist\', ' + idx + ')" class="pl-track-row' + (isCurrent ? ' pl-track-row-active' : '') + '">' +
+        '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover w-12 h-12 rounded-lg object-cover shrink-0 bg-white/5" loading="lazy" />' +
+        '<div class="pl-track-meta min-w-0 flex-1">' +
+          '<div class="pl-track-title truncate">' + escapeHTML(track.title) + '</div>' +
+          '<div class="pl-track-artist truncate">' + escapeHTML(subParts.join(' · ')) + '</div>' +
+        '</div>' +
+        '<div class="pl-track-right flex items-center shrink-0">' +
+          (isCurrent
+            ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>'
+            : '') +
+          plHeartHtml +
+          '<span class="pl-track-duration tabular-nums">' + durLabel + '</span>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   const likedHeartHtml = isLikedRow
     ? '<svg class="row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-label="已收藏"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>'
     : '';
@@ -4416,6 +4478,9 @@ function closePlaylistDetail() {
   syncFloatingGearVisibility();
   syncSearchStageMode();
   updateLocatePlayingFab();
+  if (typeof window.__syncAdaptiveGlassShadow === 'function') {
+    window.__syncAdaptiveGlassShadow();
+  }
 }
 
 function playActivePlaylist(shuffleMode) {
@@ -4459,9 +4524,9 @@ function renderAccountsAndPlugins() {
     const previewList = connectedCount > 0 ? connectedAccs.slice(0, 4) : state.accounts.slice(0, 4);
     dotsEl.innerHTML = previewList.map((a) => {
       if (a.connected && a.avatar) {
-        return '<span class="acc-preview-dot" style="background:' + a.color + ';"><img src="' + escapeHTML(a.avatar) + '" alt="" class="w-full h-full object-cover" /></span>';
+        return '<span class="acc-preview-dot"><img src="' + escapeHTML(a.avatar) + '" alt="" class="w-full h-full object-cover" /></span>';
       }
-      return '<span class="acc-preview-dot" style="background:' + a.color + ';' + (a.connected ? '' : 'opacity:0.65;') + '">' + escapeHTML(a.shortTag.slice(0, 1)) + '</span>';
+      return '<span class="acc-preview-dot"' + (a.connected ? '' : ' style="opacity:0.72;"') + '>' + escapeHTML(a.shortTag.slice(0, 1)) + '</span>';
     }).join('');
   }
 
@@ -4551,7 +4616,7 @@ function renderAccountsAndPlugins() {
                   '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6M14 11v6"></path></svg>' +
                 '</button>'
               : '') +
-            '<button type="button" onclick="togglePluginEnabled(' + idx + ')" aria-label="切换音源开关" class="w-11 rounded-full p-0.5 transition-colors shrink-0 flex items-center ' + (p.enabled ? 'bg-emerald-500 justify-end' : 'justify-start') + '" style="height:24px;' + (p.enabled ? '' : 'background: var(--input-bg); border: 1px solid var(--card-border);') + '">' +
+            '<button type="button" onclick="togglePluginEnabled(' + idx + ')" aria-label="切换音源开关" class="w-11 rounded-full p-0.5 transition-colors shrink-0 flex items-center ' + (p.enabled ? 'bg-emerald-500 justify-end' : 'justify-start') + '" style="height:24px;' + (p.enabled ? 'background: #10b981;' : 'background: var(--input-bg); border: 1px solid var(--card-border);') + '">' +
               '<span class="w-5 h-5 rounded-full bg-white shadow"></span>' +
             '</button>' +
           '</div>' +
@@ -4561,7 +4626,7 @@ function renderAccountsAndPlugins() {
   }
 }
 
-/* 通透原生「待播清单」UI */
+/* 通透原生「待播清单」UI（Liquid Glass · 留白分隔 + 无灰底无橙字 + 加粗标题配 3 柱律动图标） */
 function renderQueueDrawerList() {
   const box = document.getElementById('queueListContainer');
   const countEl = document.getElementById('queueCountText');
@@ -4572,25 +4637,22 @@ function renderQueueDrawerList() {
     const isCur = idx === state.currentIndex;
     const durLabel = formatTime(t.isPreview ? (t.duration || 30) : (t.duration || t.originDuration || 30));
     return (
-      '<div data-queue-idx="' + idx + '" onclick="playQueueIndex(' + idx + ')" class="queue-item-row px-2.5 py-2.5 rounded-xl flex items-center gap-3 cursor-pointer transition-colors" style="' +
-      (isCur ? 'background: var(--nav-pill);' : '') +
-      (idx < state.queue.length - 1 ? 'border-bottom: 0.5px solid var(--divider);' : '') + '">' +
-        '<img src="' + escapeHTML(t.cover) + '" alt="" class="w-9 h-9 rounded-lg object-cover shrink-0" />' +
+      '<div data-queue-idx="' + idx + '" onclick="playQueueIndex(' + idx + ')" class="queue-row' + (isCur ? ' queue-row-active' : '') + '">' +
+        '<img src="' + escapeHTML(t.cover) + '" alt="" class="queue-row-cover w-[38px] h-[38px] rounded-lg object-cover shrink-0" />' +
         '<div class="min-w-0 flex-1">' +
-          '<div class="text-[13px] font-semibold truncate" style="' + (isCur ? 'color: #f59e0b;' : '') + '">' +
+          '<div class="queue-row-title truncate">' +
             escapeHTML(t.title) +
-            '<span class="font-normal text-[12px]" style="color: var(--text-sub);"> - ' + escapeHTML(t.artist) + '</span>' +
           '</div>' +
-          '<div class="flex items-center gap-2 mt-0.5 text-[10.5px]" style="color: var(--text-muted);">' +
-            '<span>' + escapeHTML(t.source || '聚合源') + '</span>' +
-            '<span>·</span>' +
-            '<span class="tabular-nums">' + durLabel + '</span>' +
+          '<div class="queue-row-artist flex items-center gap-1.5 mt-0.5 truncate">' +
+            '<span class="truncate">' + escapeHTML(t.artist) + '</span>' +
+            '<span class="opacity-50">·</span>' +
+            '<span class="shrink-0 tabular-nums">' + durLabel + '</span>' +
           '</div>' +
         '</div>' +
         (isCur
-          ? '<div class="flex items-end gap-[2px] h-3.5 mr-1 ' + (state.isPlaying ? 'playing' : 'paused') + '"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>'
+          ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>'
           : '') +
-        '<button type="button" onclick="event.stopPropagation(); removeQueueTrack(' + idx + ')" aria-label="移出队列" class="w-7 h-7 rounded-full flex items-center justify-center" style="color: var(--text-muted);">' +
+        '<button type="button" onclick="event.stopPropagation(); removeQueueTrack(' + idx + ')" aria-label="移出队列" class="queue-row-remove w-7 h-7 rounded-full flex items-center justify-center shrink-0" style="color: var(--text-muted);">' +
           '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' +
         '</button>' +
       '</div>'
@@ -4603,24 +4665,135 @@ function renderQueueDrawerList() {
    ========================================================================= */
 const audioEl = document.getElementById('coreAudioPlayer');
 
-function applyCoverPaletteVars(primary, secondary) {
+function parseHexOrRgbToCsv(colorStr) {
+  const s = String(colorStr || '').trim();
+  const hex6 = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (hex6) {
+    return parseInt(hex6[1], 16) + ', ' + parseInt(hex6[2], 16) + ', ' + parseInt(hex6[3], 16);
+  }
+  const hex3 = s.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+  if (hex3) {
+    return parseInt(hex3[1] + hex3[1], 16) + ', ' + parseInt(hex3[2] + hex3[2], 16) + ', ' + parseInt(hex3[3] + hex3[3], 16);
+  }
+  const rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) return rgb[1] + ', ' + rgb[2] + ', ' + rgb[3];
+  return '200, 50, 30';
+}
+
+function parseRgbTuple(str) {
+  const csv = parseHexOrRgbToCsv(str);
+  const parts = csv.split(',');
+  return [
+    Math.max(0, Math.min(255, parseInt(parts[0], 10) || 200)),
+    Math.max(0, Math.min(255, parseInt(parts[1], 10) || 50)),
+    Math.max(0, Math.min(255, parseInt(parts[2], 10) || 30))
+  ];
+}
+
+function computeRelativeLuma(r, g, b) {
+  return Math.max(0, Math.min(1, (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255));
+}
+
+function boostOrbChroma(rgb, satBoost) {
+  const avg = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  const k = satBoost || 1.28;
+  return [
+    Math.max(24, Math.min(242, Math.round(avg + (rgb[0] - avg) * k))),
+    Math.max(22, Math.min(238, Math.round(avg + (rgb[1] - avg) * k))),
+    Math.max(28, Math.min(246, Math.round(avg + (rgb[2] - avg) * k)))
+  ];
+}
+
+function rgbTupleToStr(t) {
+  return 'rgb(' + Math.round(t[0]) + ',' + Math.round(t[1]) + ',' + Math.round(t[2]) + ')';
+}
+
+function applyCoverPaletteVars(primary, secondary, tertiary, deep, lumaVal, accent) {
   const root = document.documentElement;
-  root.style.setProperty('--cover-tint', primary || '#c8321e');
-  root.style.setProperty('--cover-secondary', secondary || primary || '#64748b');
+  const p = primary || '#c8321e';
+  const s = secondary || p || '#64748b';
+  const pRgb = parseRgbTuple(p);
+  const sRgb = parseRgbTuple(s);
+  const t = tertiary || rgbTupleToStr([
+    Math.min(238, Math.max(36, Math.round(pRgb[0] * 0.58 + sRgb[0] * 0.42 + 22))),
+    Math.min(234, Math.max(34, Math.round(pRgb[1] * 0.44 + sRgb[1] * 0.56 + 14))),
+    Math.min(244, Math.max(44, Math.round(pRgb[2] * 0.36 + sRgb[2] * 0.64 + 28)))
+  ]);
+  const d = deep || rgbTupleToStr([
+    Math.max(12, Math.round(Math.min(pRgb[0], sRgb[0]) * 0.34)),
+    Math.max(12, Math.round(Math.min(pRgb[1], sRgb[1]) * 0.34)),
+    Math.max(18, Math.round(Math.min(pRgb[2], sRgb[2]) * 0.40))
+  ]);
+  const tRgb = parseRgbTuple(t);
+  const dRgb = parseRgbTuple(d);
+  const aRgb = accent
+    ? (Array.isArray(accent) ? accent : parseRgbTuple(accent))
+    : boostOrbChroma([
+        Math.min(246, Math.max(48, Math.round(pRgb[0] * 0.45 + tRgb[0] * 0.55 + 24))),
+        Math.min(242, Math.max(44, Math.round(pRgb[1] * 0.45 + tRgb[1] * 0.55 + 18))),
+        Math.min(248, Math.max(52, Math.round(sRgb[2] * 0.55 + tRgb[2] * 0.45 + 24)))
+      ], 1.24);
+  const computedLuma = (typeof lumaVal === 'number' && isFinite(lumaVal))
+    ? Math.max(0, Math.min(1, lumaVal))
+    : computeRelativeLuma((pRgb[0] + sRgb[0]) * 0.5, (pRgb[1] + sRgb[1]) * 0.5, (pRgb[2] + sRgb[2]) * 0.5);
+
+  root.style.setProperty('--cover-tint', p);
+  root.style.setProperty('--cover-tint-rgb', parseHexOrRgbToCsv(p));
+  root.style.setProperty('--cover-secondary', s);
+  root.style.setProperty('--cover-secondary-rgb', parseHexOrRgbToCsv(s));
+  root.style.setProperty('--cover-tertiary', t);
+  root.style.setProperty('--cover-tertiary-rgb', parseHexOrRgbToCsv(t));
+  root.style.setProperty('--cover-deep', d);
+  root.style.setProperty('--cover-deep-rgb', parseHexOrRgbToCsv(d));
+  root.style.setProperty('--cover-luma', computedLuma.toFixed(3));
+
+  const overlay = document.getElementById('fullPlayerOverlay');
+  if (overlay) {
+    if (computedLuma > 0.60) {
+      overlay.setAttribute('data-mesh-bright', '1');
+    } else {
+      overlay.removeAttribute('data-mesh-bright');
+    }
+  }
+
+  // 驱动 100% 纯主题色 5 瓣 Apple Music WebGL 流体背景（严禁放大专辑图，1.8s 丝滑溶色）
+  if (typeof setAppleMeshTargetPalette === 'function') {
+    setAppleMeshTargetPalette(pRgb, sRgb, tRgb, aRgb, dRgb);
+  }
 }
 
 function buildFallbackAlbumPalette(fallbackTint, seedStr) {
   if (fallbackTint && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(fallbackTint)) {
-    return { primary: fallbackTint, secondary: fallbackTint };
+    const rgb = parseRgbTuple(fallbackTint);
+    const luma = computeRelativeLuma(rgb[0], rgb[1], rgb[2]);
+    return {
+      primary: fallbackTint,
+      secondary: rgbTupleToStr([
+        Math.max(28, Math.min(230, rgb[0] * 0.78 + 20)),
+        Math.max(26, Math.min(225, rgb[1] * 0.74 + 14)),
+        Math.max(36, Math.min(235, rgb[2] * 0.88 + 26))
+      ]),
+      tertiary: rgbTupleToStr([
+        Math.max(32, Math.min(235, rgb[2] * 0.45 + rgb[0] * 0.55)),
+        Math.max(30, Math.min(230, rgb[0] * 0.35 + rgb[1] * 0.65)),
+        Math.max(40, Math.min(240, rgb[1] * 0.35 + rgb[2] * 0.65 + 16))
+      ]),
+      deep: rgbTupleToStr([
+        Math.max(14, rgb[0] * 0.30),
+        Math.max(14, rgb[1] * 0.30),
+        Math.max(20, rgb[2] * 0.36)
+      ]),
+      luma: luma
+    };
   }
   const palettes = [
-    { primary: '#c2410c', secondary: '#7c2d12' },
-    { primary: '#2563eb', secondary: '#4338ca' },
-    { primary: '#0f766e', secondary: '#155e75' },
-    { primary: '#9f1239', secondary: '#6b21a8' },
-    { primary: '#6d28d9', secondary: '#1d4ed8' },
-    { primary: '#b45309', secondary: '#9a3412' },
-    { primary: '#334155', secondary: '#475569' }
+    { primary: '#c2410c', secondary: '#7c2d12', tertiary: '#ea580c', deep: '#2a120a', luma: 0.28 },
+    { primary: '#2563eb', secondary: '#4338ca', tertiary: '#0ea5e9', deep: '#0f172a', luma: 0.31 },
+    { primary: '#0f766e', secondary: '#155e75', tertiary: '#14b8a6', deep: '#0b2226', luma: 0.30 },
+    { primary: '#9f1239', secondary: '#6b21a8', tertiary: '#e11d48', deep: '#240b19', luma: 0.24 },
+    { primary: '#6d28d9', secondary: '#1d4ed8', tertiary: '#a855f7', deep: '#171033', luma: 0.26 },
+    { primary: '#b45309', secondary: '#9a3412', tertiary: '#f59e0b', deep: '#291509', luma: 0.34 },
+    { primary: '#334155', secondary: '#475569', tertiary: '#64748b', deep: '#0f172a', luma: 0.26 }
   ];
   let h = 0;
   const s = String(seedStr || 'joefree');
@@ -4628,63 +4801,255 @@ function buildFallbackAlbumPalette(fallbackTint, seedStr) {
   return palettes[Math.abs(h) % palettes.length];
 }
 
-function extractCoverTint(imgUrl, fallbackTint) {
-  const curTrack = state.queue[state.currentIndex];
-  const seedKey = (curTrack ? (curTrack.album || curTrack.title || '') : '') + '|' + (imgUrl || '');
-  const fb = buildFallbackAlbumPalette(fallbackTint, seedKey);
-  if (!imgUrl || imgUrl.startsWith('data:image/svg') || imgUrl.startsWith('data:image/gif')) {
-    applyCoverPaletteVars(fb.primary, fb.secondary);
-    return;
+let lastExtractedCoverUrl = '';
+let coverExtractToken = 0;
+
+function extractFiveThemeColorsFromImage(img) {
+  const S = 40;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, S, S);
+  const data = ctx.getImageData(0, 0, S, S).data;
+
+  // 12 色相聚类桶（30°/桶）+ 明暗无彩色桶 + 深影桶：真实还原封面标志性多色组合（如 Lover 粉/天蓝/浅金、Black 深红/炭黑/暖焰）
+  const hueBuckets = [];
+  for (let h = 0; h < 12; h++) {
+    hueBuckets.push({ r: 0, g: 0, b: 0, w: 0, score: 0, count: 0 });
   }
-  const img = new Image();
-  img.crossOrigin = 'Anonymous';
-  img.referrerPolicy = 'no-referrer';
-  img.onload = function () {
-    try {
-      const c = document.createElement('canvas');
-      c.width = 24;
-      c.height = 24;
-      const ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 24, 24);
-      const data = ctx.getImageData(0, 0, 24, 24).data;
-      let r1 = 0, g1 = 0, b1 = 0, w1 = 0;
-      let r2 = 0, g2 = 0, b2 = 0, w2 = 0;
-      for (let py = 0; py < 24; py += 2) {
-        for (let px = 0; px < 24; px += 2) {
-          const idx = (py * 24 + px) * 4;
-          const r = data[idx], g = data[idx + 1], b = data[idx + 2], a = data[idx + 3];
-          if (a < 120) continue;
-          const maxC = Math.max(r, g, b);
-          const minC = Math.min(r, g, b);
-          const chroma = maxC - minC;
-          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          const weight = (chroma > 22 ? 1.5 + (chroma / 48) : 0.45) * (luma > 24 && luma < 238 ? 1.2 : 0.45);
-          if (py < 12) {
-            r1 += r * weight; g1 += g * weight; b1 += b * weight; w1 += weight;
-          } else {
-            r2 += r * weight; g2 += g * weight; b2 += b * weight; w2 += weight;
+  const neutralBuckets = [
+    { r: 0, g: 0, b: 0, w: 0 }, // dark
+    { r: 0, g: 0, b: 0, w: 0 }, // mid
+    { r: 0, g: 0, b: 0, w: 0 }  // light
+  ];
+  let deepR = 0, deepG = 0, deepB = 0, deepW = 0;
+  let totalLuma = 0;
+  let brightPixels = 0;
+  let opaqueCount = 0;
+
+  for (let py = 0; py < S; py++) {
+    for (let px = 0; px < S; px++) {
+      const idx = (py * S + px) * 4;
+      const r = data[idx], g = data[idx + 1], b = data[idx + 2], a = data[idx + 3];
+      if (a < 128) continue;
+      opaqueCount++;
+      const relLuma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      totalLuma += relLuma;
+      if (relLuma > 0.62) brightPixels++;
+
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const chroma = maxC - minC;
+
+      if (relLuma < 0.38) {
+        const dw = (0.42 - relLuma) * (1 + chroma / 75);
+        deepR += r * dw;
+        deepG += g * dw;
+        deepB += b * dw;
+        deepW += dw;
+      }
+
+      if (chroma >= 18 && relLuma > 0.07 && relLuma < 0.96) {
+        let hueDeg = 0;
+        if (maxC === r) hueDeg = 60 * (((g - b) / chroma) % 6);
+        else if (maxC === g) hueDeg = 60 * ((b - r) / chroma + 2);
+        else hueDeg = 60 * ((r - g) / chroma + 4);
+        if (hueDeg < 0) hueDeg += 360;
+        const bIdx = Math.floor(hueDeg / 30) % 12;
+        const lumaPref = 1.0 - Math.abs(relLuma - 0.54) * 0.75;
+        const satNorm = chroma / Math.max(1, maxC);
+        const w = (0.55 + satNorm * 2.2 + (chroma / 120)) * Math.max(0.28, lumaPref);
+        const hb = hueBuckets[bIdx];
+        hb.r += r * w;
+        hb.g += g * w;
+        hb.b += b * w;
+        hb.w += w;
+        hb.score += w * (0.75 + satNorm * 0.9);
+        hb.count++;
+      } else {
+        const nIdx = relLuma < 0.34 ? 0 : (relLuma < 0.72 ? 1 : 2);
+        const nb = neutralBuckets[nIdx];
+        nb.r += r;
+        nb.g += g;
+        nb.b += b;
+        nb.w += 1;
+      }
+    }
+  }
+
+  if (opaqueCount === 0) return null;
+
+  const colorDist = function (a, b) {
+    const dr = a[0] - b[0];
+    const dg = a[1] - b[1];
+    const db = a[2] - b[2];
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  };
+
+  const clusters = [];
+  for (let h = 0; h < 12; h++) {
+    const hb = hueBuckets[h];
+    if (hb.w > 0 && hb.count >= 3) {
+      const rgb = [
+        Math.min(244, Math.max(24, Math.round(hb.r / hb.w))),
+        Math.min(240, Math.max(22, Math.round(hb.g / hb.w))),
+        Math.min(246, Math.max(28, Math.round(hb.b / hb.w)))
+      ];
+      clusters.push({ rgb: rgb, score: hb.score, hue: h });
+    }
+  }
+  clusters.sort(function (a, b) { return b.score - a.score; });
+
+  // 若为纯黑白/极低饱和封面，回退使用封面真实的明暗无彩色聚类
+  if (clusters.length === 0) {
+    for (let n = 0; n < 3; n++) {
+      const nb = neutralBuckets[n];
+      if (nb.w > 0) {
+        clusters.push({
+          rgb: [
+            Math.round(nb.r / nb.w),
+            Math.round(nb.g / nb.w),
+            Math.round(nb.b / nb.w)
+          ],
+          score: nb.w,
+          hue: -1
+        });
+      }
+    }
+    clusters.sort(function (a, b) { return b.score - a.score; });
+  }
+  if (clusters.length === 0) return null;
+
+  const picked = [clusters[0].rgb];
+  const thresholds = [62, 42, 24];
+  for (let need = 1; need < 4; need++) {
+    let bestCand = null;
+    let bestMetric = -1;
+    for (let ti = 0; ti < thresholds.length && !bestCand; ti++) {
+      const minGap = thresholds[ti];
+      for (let i = 1; i < clusters.length; i++) {
+        const cand = clusters[i].rgb;
+        let minD = 9999;
+        for (let p = 0; p < picked.length; p++) {
+          const d = colorDist(picked[p], cand);
+          if (d < minD) minD = d;
+        }
+        if (minD >= minGap) {
+          const metric = clusters[i].score * (0.55 + Math.min(1.2, minD / 110));
+          if (metric > bestMetric) {
+            bestMetric = metric;
+            bestCand = cand;
           }
         }
       }
-      if (w1 > 0) {
-        const cr1 = Math.min(228, Math.max(46, Math.round(r1 / w1)));
-        const cg1 = Math.min(212, Math.max(40, Math.round(g1 / w1)));
-        const cb1 = Math.min(228, Math.max(46, Math.round(b1 / w1)));
-        const cr2 = w2 > 0 ? Math.min(220, Math.max(42, Math.round(r2 / w2))) : cr1;
-        const cg2 = w2 > 0 ? Math.min(208, Math.max(38, Math.round(g2 / w2))) : cg1;
-        const cb2 = w2 > 0 ? Math.min(224, Math.max(44, Math.round(b2 / w2))) : cb1;
-        applyCoverPaletteVars('rgb(' + cr1 + ',' + cg1 + ',' + cb1 + ')', 'rgb(' + cr2 + ',' + cg2 + ',' + cb2 + ')');
-      } else {
-        applyCoverPaletteVars(fb.primary, fb.secondary);
-      }
-    } catch (_) {
-      applyCoverPaletteVars(fb.primary, fb.secondary);
     }
-  };
-  img.onerror = function () {
-    applyCoverPaletteVars(fb.primary, fb.secondary);
-  };
-  img.src = imgUrl;
+    if (bestCand) {
+      picked.push(bestCand);
+    } else {
+      const base = picked[0];
+      const alt = picked[picked.length - 1];
+      if (need === 1) {
+        picked.push([
+          Math.min(242, Math.max(28, Math.round(base[0] * 0.62 + base[2] * 0.38 + 20))),
+          Math.min(238, Math.max(26, Math.round(base[1] * 0.72 + base[0] * 0.28 - 10))),
+          Math.min(246, Math.max(36, Math.round(base[2] * 0.60 + base[1] * 0.40 + 28)))
+        ]);
+      } else if (need === 2) {
+        picked.push([
+          Math.min(244, Math.max(32, Math.round(base[0] * 0.48 + alt[2] * 0.52 + 18))),
+          Math.min(240, Math.max(30, Math.round(base[1] * 0.46 + alt[0] * 0.54 + 14))),
+          Math.min(246, Math.max(38, Math.round(base[2] * 0.50 + alt[1] * 0.50 + 22)))
+        ]);
+      } else {
+        picked.push([
+          Math.min(246, Math.max(42, Math.round(base[0] * 0.78 + 32))),
+          Math.min(242, Math.max(38, Math.round(base[1] * 0.78 + 26))),
+          Math.min(248, Math.max(46, Math.round(alt[2] * 0.78 + 34)))
+        ]);
+      }
+    }
+  }
+
+  const c0 = boostOrbChroma(picked[0], 1.20);
+  const c1 = boostOrbChroma(picked[1], 1.26);
+  const c2 = boostOrbChroma(picked[2], 1.24);
+  const c3 = boostOrbChroma(picked[3], 1.18);
+  const c4Deep = deepW > 0
+    ? [
+        Math.min(88, Math.max(12, Math.round((deepR / deepW) * 0.82))),
+        Math.min(84, Math.max(12, Math.round((deepG / deepW) * 0.82))),
+        Math.min(98, Math.max(16, Math.round((deepB / deepW) * 0.88)))
+      ]
+    : [
+        Math.max(12, Math.round(Math.min(c0[0], c1[0]) * 0.28)),
+        Math.max(12, Math.round(Math.min(c0[1], c1[1]) * 0.28)),
+        Math.max(16, Math.round(Math.min(c0[2], c1[2]) * 0.34))
+      ];
+
+  const meanLuma = totalLuma / opaqueCount;
+  const brightRatio = brightPixels / opaqueCount;
+  const perceivedLuma = Math.max(0, Math.min(1, meanLuma * 0.78 + brightRatio * 0.22));
+  return { c0: c0, c1: c1, c2: c2, c3: c3, c4: c4Deep, luma: perceivedLuma };
+}
+
+function extractCoverTint(imgUrl, fallbackTint) {
+  const curTrack = state.queue[state.currentIndex];
+  const seedKey = (curTrack ? (curTrack.album || curTrack.title || '') : '') + '|' + (imgUrl || '');
+  if (imgUrl && imgUrl === lastExtractedCoverUrl) return;
+  lastExtractedCoverUrl = imgUrl || '';
+  const myExtractToken = ++coverExtractToken;
+  const fb = buildFallbackAlbumPalette(fallbackTint, seedKey);
+  if (!imgUrl || imgUrl.startsWith('data:image/svg') || imgUrl.startsWith('data:image/gif')) {
+    applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    return;
+  }
+
+  const isLocalDev = typeof window !== 'undefined' && window.location &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') &&
+    window.location.protocol === 'http:';
+  const canProxyRetry = isLocalDev && /^https?:\/\//i.test(imgUrl) && imgUrl.indexOf('/__dev_proxy') === -1;
+
+  function loadAndSample(srcUrl, triedProxy) {
+    const img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = function () {
+      if (myExtractToken !== coverExtractToken) return;
+      try {
+        const pal = extractFiveThemeColorsFromImage(img);
+        if (pal) {
+          applyCoverPaletteVars(
+            rgbTupleToStr(pal.c0),
+            rgbTupleToStr(pal.c1),
+            rgbTupleToStr(pal.c2),
+            rgbTupleToStr(pal.c4),
+            pal.luma,
+            pal.c3
+          );
+          return;
+        }
+      } catch (_) {
+        if (!triedProxy && canProxyRetry) {
+          loadAndSample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+          return;
+        }
+      }
+      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    };
+    img.onerror = function () {
+      if (myExtractToken !== coverExtractToken) return;
+      if (!triedProxy && canProxyRetry) {
+        loadAndSample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+        return;
+      }
+      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    };
+    img.src = srcUrl;
+  }
+
+  // 切歌时保持上一首流体色盘，等真实新封面解码完成后一次性 1.8s 丝滑溶色，绝不先闪随机兜底色！
+  loadAndSample(imgUrl, false);
 }
 
 function isInstrumentalTrack(track) {
@@ -4723,7 +5088,16 @@ function parseLrcText(lrcStr) {
         const wTime = Math.max(0, wMin * 60 + wSec + wMs / 1000 - offsetSec);
         if (wm[4]) parsedWords.push({ time: wTime, text: wm[4] });
       }
-      if (parsedWords.length >= 2) words = parsedWords;
+      if (parsedWords.length >= 2) {
+        for (let wi = 0; wi < parsedWords.length; wi++) {
+          const curW = parsedWords[wi];
+          const nxtW = parsedWords[wi + 1];
+          if (nxtW && nxtW.time > curW.time) {
+            curW.duration = Math.max(0.08, nxtW.time - curW.time);
+          }
+        }
+        words = parsedWords;
+      }
     }
 
     const cleanText = rawBody.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
@@ -4741,6 +5115,48 @@ function parseLrcText(lrcStr) {
       result.push(entry);
     }
   });
+  result.sort((a, b) => a.time - b.time);
+  return result;
+}
+
+/* 解析网易云官方 YRC 逐字精确时间轴：[lineStartMs,lineDurMs](wordStartMs,wordDurMs,0)字 */
+function parseYrcText(yrcStr) {
+  if (!yrcStr || typeof yrcStr !== 'string') return [];
+  const rawLines = yrcStr.split('\n');
+  const result = [];
+  const lineRe = /^\[(\d+),(\d+)\](.*)$/;
+  const tokenRe = /\((\d+),(\d+),\d+\)([^(\r\n]*)/g;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i].trim();
+    if (!line || line.charAt(0) === '{') continue;
+    const lm = line.match(lineRe);
+    if (!lm) continue;
+    const lineStart = parseInt(lm[1], 10) / 1000;
+    const lineDur = Math.max(0.25, parseInt(lm[2], 10) / 1000);
+    const body = lm[3] || '';
+    const words = [];
+    let fullText = '';
+    let tm;
+    tokenRe.lastIndex = 0;
+    while ((tm = tokenRe.exec(body)) !== null) {
+      const wStart = parseInt(tm[1], 10) / 1000;
+      const wDur = Math.max(0.06, parseInt(tm[2], 10) / 1000);
+      const wText = tm[3];
+      if (wText) {
+        words.push({ time: wStart, duration: wDur, text: wText });
+        fullText += wText;
+      }
+    }
+    const cleanText = fullText.trim();
+    if (!cleanText || words.length === 0) continue;
+    result.push({
+      time: lineStart,
+      duration: lineDur,
+      text: cleanText,
+      words: words
+    });
+  }
   result.sort((a, b) => a.time - b.time);
   return result;
 }
@@ -4889,12 +5305,23 @@ async function resolveNeteaseAuthenticatedUrl(neteaseId, preferredBr) {
   return null;
 }
 
-/* QQ 音乐四阶真实完整曲直连解析器（彻底告别已停服返回 400 的 GD tencent 通道！）
-   1) 官方 CgiGetVkey（带用户已登录 QQ Cookie 直接解锁绿钻无损 / 免登录免费全曲）
-   2) Vkeys QQ mid 精准通道（严格剔除 RS02 试听片段）
-   3) 已安装的第三方 LX / MusicFree QQ 插件
-   4) 腾讯系姊妹母带库 JOOX 原唱严格匹配桥接（周杰伦/王力宏/林俊杰/陈奕迅同源母带 320K/FLAC） */
-async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
+function cleanTrackSearchTitle(rawTitle) {
+  const s = String(rawTitle || '').trim();
+  if (!s) return '';
+  const stripped = s
+    .replace(/\s*[\(\[（【][^)\]）】]*(?:feat|ft\.|live|ver|version|remix|edit|remaster|伴奏|纯音乐|试听|现场|电影|电视剧|主题曲|插曲|片尾曲|片头曲)[^)\]）】]*[\)\]）】]/gi, '')
+    .replace(/\s*[\(\[（【][^\)\]）】]{1,28}[\)\]）】]\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped || s;
+}
+
+/* QQ 音乐五阶真实曲流解析器（根因修复版）：
+   1) 官方 CgiGetVkey：修复原 filename 双倍 songMid 拼接缺陷，先获取真实 media_mid 再传单份 mediaMid（含裸 songmid 兜底）
+   2) Vkeys QQ 通道：支持 quality 级联降档（10/8 -> 6 -> 4）+ mid 返回 503 时自动降级 word+choose=1 精准检索；保留 RS02 试听兜底
+   3) 腾讯系姊妹母带库 JOOX 原唱桥接（VIP 曲目免登录 320K/FLAC）
+   4) 当用户显式切到 QQ 音乐且 VIP 曲目暂无全长镜像时，透明回退官方 QQ RS02 试听流（HTTP 200 + ACAO:*，绝不死链） */
+async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint, allowTrialFallback) {
   const pref = String(overrideBr || state.preferredQuality || '320');
   const isObj = trackOrMid && typeof trackOrMid === 'object';
   const track = isObj ? trackOrMid : null;
@@ -4903,13 +5330,12 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
   const artist = (track && track.artist) || (metaHint && metaHint.artist) || '';
   const primaryArtist = String(artist || '').split(/[/,&、]/)[0].trim();
   const album = (track && track.album) || (metaHint && metaHint.album) || '';
+  const searchQuery = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
 
-  // 若仅有数字 songid 或歌名，先通过实测可用的 vkeys QQ 通道拿到标准 14 位 songmid（避免 c.y.qq.com 500 拖慢 6 秒）
   if (!songMid && title) {
     try {
-      const q = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
-      let found = await searchVkeysTencent(q, 8, '');
-      if (!found.length) found = await searchTencentOfficial(q, 8, '');
+      let found = await searchVkeysTencent(searchQuery, 8, '');
+      if (!found.length) found = await searchTencentOfficial(searchQuery, 8, '');
       const best = pickBestOriginalMatch(found, title, primaryArtist, album, track ? track.duration : 0);
       if (best && best.tencentMid) {
         songMid = best.tencentMid;
@@ -4922,19 +5348,63 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
     } catch (_) {}
   }
 
-  const cacheKey = 'tencent:' + (songMid || title) + ':' + pref;
+  const cacheKey = 'tencent:' + (songMid || title) + ':' + pref + ':' + (allowTrialFallback ? '1' : '0');
   const cached = sourceCache.url.get(cacheKey);
   if (cached && (Date.now() - cached.ts) < 12 * 60 * 1000) {
     return cached.value;
   }
 
-  // 1) QQ 官方 musicu.fcg CgiGetVkey（已登录 QQ Cookie 走会员真直链；未登录走官方免费直链）
-  if (songMid) {
+  const inferBrFromQqUrl = function (u, fallbackBr) {
+    if (/\/F000/i.test(u)) return 999;
+    if (/\/M800/i.test(u)) return 320;
+    if (/\/M500|\/C600|\/C400/i.test(u)) return 128;
+    return fallbackBr || 320;
+  };
+
+  let qqTrialFallback = null;
+
+  // 1) QQ 官方 musicu.fcg CgiGetVkey（原生 Android 环境直连；桌面浏览器无 CORS 头不发空错请求）
+  if (songMid && nativeBridge.isNativeAndroid()) {
     try {
       const qqAcc = state.accounts.find((a) => a.id === 'qqmusic' && a.connected && a.localToken);
       const ck = qqAcc ? String(qqAcc.localToken) : '';
       const uinMatch = ck.match(/(?:^|;\s*)(?:p_uin|uin)=o?0*(\d+)/i);
       const uin = uinMatch ? uinMatch[1] : '0';
+      const headers = { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/' };
+      if (ck) headers.Cookie = ck;
+
+      // 先获取该曲真实的 media_mid（QQ 音乐 media_mid 与 songmid 常常不同，原代码误拼接 songMid+songMid 导致恒返回空 purl）
+      let mediaMid = songMid;
+      try {
+        const probeBody = JSON.stringify({
+          req_0: {
+            module: 'vkey.GetVkeyServer',
+            method: 'CgiGetVkey',
+            param: { guid: '10000', songmid: [songMid], songtype: [0], uin: uin, loginflag: 1, platform: '20' }
+          },
+          comm: { uin: uin, format: 'json', ct: 24, cv: 0 }
+        });
+        const pr = await nativeBridge.httpRequest({ url: 'https://u.y.qq.com/cgi-bin/musicu.fcg', method: 'POST', body: probeBody, headers: headers, timeoutMs: 5500 });
+        if (pr && pr.ok && pr.body) {
+          const pj = JSON.parse(pr.body);
+          const pData = pj && pj.req_0 && pj.req_0.data;
+          const pInfo = pData && Array.isArray(pData.midurlinfo) ? pData.midurlinfo[0] : null;
+          if (pInfo && pInfo.filename) {
+            const mMatch = String(pInfo.filename).match(/^[A-Z]\d{3}([0-9A-Za-z]{12,18})\./);
+            if (mMatch && mMatch[1]) mediaMid = mMatch[1];
+          }
+          if (pInfo && pInfo.purl) {
+            const pSip = (pData && Array.isArray(pData.sip) && pData.sip[0]) ? pData.sip[0] : 'https://aqqmusic.tc.qq.com/';
+            const pUrl = ((pSip.endsWith('/') ? pSip : (pSip + '/')) + String(pInfo.purl)).replace(/^http:\/\//, 'https://');
+            if (!String(pInfo.purl).startsWith('RS02') && pref === '128') {
+              const res0 = { url: pUrl, br: 128, size: 0, source: 'tencent-official', referer: 'https://y.qq.com/', mid: songMid, isPreview: false };
+              sourceCache.url.set(cacheKey, { ts: Date.now(), value: res0 });
+              return res0;
+            }
+          }
+        }
+      } catch (_) {}
+
       const wantLossless = pref === '999' || pref === '740';
       const specs = wantLossless
         ? [{ p: 'F000', e: '.flac', br: 999 }, { p: 'M800', e: '.mp3', br: 320 }, { p: 'M500', e: '.mp3', br: 128 }, { p: 'C400', e: '.m4a', br: 128 }]
@@ -4947,7 +5417,7 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
             guid: '10000',
             songmid: specs.map(() => songMid),
             songtype: specs.map(() => 0),
-            filename: specs.map((s) => s.p + songMid + songMid + s.e),
+            filename: specs.map((s) => s.p + mediaMid + s.e),
             uin: uin,
             loginflag: 1,
             platform: '20'
@@ -4955,56 +5425,87 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
         },
         comm: { uin: uin, format: 'json', ct: 24, cv: 0 }
       });
-      const headers = { 'Content-Type': 'application/json', Referer: 'https://y.qq.com/' };
-      if (ck) headers.Cookie = ck;
-      let respJson = null;
-      if (nativeBridge.isNativeAndroid()) {
-        const nr = await nativeBridge.httpRequest({ url: 'https://u.y.qq.com/cgi-bin/musicu.fcg', method: 'POST', body: bodyStr, headers: headers, timeoutMs: 7500 });
-        if (nr && nr.ok && nr.body) respJson = JSON.parse(nr.body);
-      } else {
-        const wr = await fetch('https://u.y.qq.com/cgi-bin/musicu.fcg', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: bodyStr });
-        if (wr && wr.ok) respJson = await wr.json();
-      }
+      const nr = await nativeBridge.httpRequest({ url: 'https://u.y.qq.com/cgi-bin/musicu.fcg', method: 'POST', body: bodyStr, headers: headers, timeoutMs: 7500 });
+      const respJson = (nr && nr.ok && nr.body) ? JSON.parse(nr.body) : null;
       const data = respJson && respJson.req_0 && respJson.req_0.data;
       const sip = (data && Array.isArray(data.sip) && data.sip[0]) ? data.sip[0] : 'https://aqqmusic.tc.qq.com/';
       const infos = data && Array.isArray(data.midurlinfo) ? data.midurlinfo : [];
       for (let i = 0; i < infos.length; i++) {
         const purl = infos[i] && infos[i].purl ? String(infos[i].purl) : '';
-        if (purl && !purl.startsWith('RS02')) {
-          const fullUrl = (sip.endsWith('/') ? sip : (sip + '/')) + purl;
-          const result = {
-            url: fullUrl.replace(/^http:\/\//, 'https://'),
-            br: (specs[i] && specs[i].br) || 320,
-            size: 0,
-            source: 'tencent-official',
-            referer: 'https://y.qq.com/',
-            mid: songMid
-          };
-          sourceCache.url.set(cacheKey, { ts: Date.now(), value: result });
-          return result;
+        if (purl) {
+          const fullUrl = ((sip.endsWith('/') ? sip : (sip + '/')) + purl).replace(/^http:\/\//, 'https://');
+          if (!purl.startsWith('RS02')) {
+            const result = {
+              url: fullUrl,
+              br: (specs[i] && specs[i].br) || inferBrFromQqUrl(fullUrl, 320),
+              size: 0,
+              source: 'tencent-official',
+              referer: 'https://y.qq.com/',
+              mid: songMid,
+              isPreview: false
+            };
+            sourceCache.url.set(cacheKey, { ts: Date.now(), value: result });
+            return result;
+          } else if (!qqTrialFallback) {
+            qqTrialFallback = { url: fullUrl, br: 128, size: 0, source: 'tencent-vip-trial', referer: 'https://y.qq.com/', mid: songMid, isPreview: true };
+          }
         }
       }
     } catch (_) {}
+  }
 
-    // 2) Vkeys QQ mid 精准通道（必须传 mid 参数，自动拒收 RS02 试听片段）
-    try {
-      const qNum = pref === '999' || pref === '740' ? 10 : (pref === '128' ? 4 : 8);
-      const vr = await smartFetchJson(VKEYS_BASE + '/tencent?mid=' + encodeURIComponent(songMid) + '&quality=' + qNum, 6500);
-      const vd = vr && vr.ok && vr.data && vr.data.data;
-      if (vd && vd.url && /^https?:\/\//i.test(vd.url)) {
-        const isTrial = /\/RS02/i.test(vd.url) || /试听/.test(String(vd.quality || ''));
-        if (!isTrial) {
-          const result = {
-            url: vd.url.replace(/^http:\/\//, 'https://'),
-            br: qNum >= 10 ? 740 : (qNum >= 8 ? 320 : 128),
-            size: 0,
-            source: 'vkeys-tencent',
-            referer: 'https://y.qq.com/',
-            mid: songMid
-          };
-          sourceCache.url.set(cacheKey, { ts: Date.now(), value: result });
-          return result;
+  // 2) Vkeys QQ 通道（支持 quality 级联降档 + mid 返回 503 时自动降级 word&choose=1）
+  const prefQ = (pref === '999' || pref === '740') ? 10 : (pref === '128' ? 6 : 8);
+  const qCascade = [prefQ, 8, 6, 4].filter(function (v, idx, arr) { return arr.indexOf(v) === idx; });
+
+  const parseVkeysCandidate = function (vr, qVal) {
+    const vd = vr && vr.ok && vr.data && vr.data.code === 200 && vr.data.data ? vr.data.data : null;
+    if (!vd || !vd.url || !/^https?:\/\//i.test(vd.url)) return { status: 'miss' };
+    const cleanUrl = vd.url.replace(/^http:\/\//, 'https://');
+    const isTrial = /\/RS02/i.test(cleanUrl) || /试听/.test(String(vd.quality || ''));
+    const brVal = inferBrFromQqUrl(cleanUrl, qVal >= 10 ? 740 : (qVal >= 8 ? 320 : 128));
+    if (isTrial) {
+      return {
+        status: 'trial',
+        result: { url: cleanUrl, br: 128, size: 0, source: 'tencent-vip-trial', referer: 'https://y.qq.com/', mid: String(vd.mid || songMid), isPreview: true }
+      };
+    }
+    return {
+      status: 'full',
+      result: { url: cleanUrl, br: brVal, size: 0, source: 'vkeys-tencent', referer: 'https://y.qq.com/', mid: String(vd.mid || songMid), isPreview: false }
+    };
+  };
+
+  if (songMid) {
+    for (let qi = 0; qi < qCascade.length; qi++) {
+      try {
+        const qVal = qCascade[qi];
+        const vr = await smartFetchJson(VKEYS_BASE + '/tencent?mid=' + encodeURIComponent(songMid) + '&quality=' + qVal, 6500);
+        const parsed = parseVkeysCandidate(vr, qVal);
+        if (parsed.status === 'full') {
+          sourceCache.url.set(cacheKey, { ts: Date.now(), value: parsed.result });
+          return parsed.result;
         }
+        if (parsed.status === 'trial') {
+          if (!qqTrialFallback) qqTrialFallback = parsed.result;
+          break; // 同一曲目 VIP 锁定时所有档位均为 RS02，无需重复试低档
+        }
+      } catch (_) {}
+    }
+  }
+
+  // 若按 mid 查询遇到 vkeys 503，改走实测 200 OK 的 word + choose=1 通道（如周杰伦《晴天》）
+  if (!qqTrialFallback && searchQuery) {
+    try {
+      const vrWord = await smartFetchJson(VKEYS_BASE + '/tencent?word=' + encodeURIComponent(searchQuery) + '&choose=1&quality=' + qCascade[0], 6500);
+      const parsedW = parseVkeysCandidate(vrWord, qCascade[0]);
+      if (parsedW.status === 'full') {
+        if (track && parsedW.result.mid && !track.tencentMid) track.tencentMid = parsedW.result.mid;
+        sourceCache.url.set(cacheKey, { ts: Date.now(), value: parsedW.result });
+        return parsedW.result;
+      }
+      if (parsedW.status === 'trial' && !qqTrialFallback) {
+        qqTrialFallback = parsedW.result;
       }
     } catch (_) {}
   }
@@ -5012,8 +5513,7 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
   // 3) 腾讯音乐娱乐姊妹库 JOOX 无损母带桥接（免登录直出周杰伦/王力宏/林俊杰等 QQ 绿钻原唱完整版！）
   if (title) {
     try {
-      const q = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
-      let jList = await gdApiRequest({ types: 'search', source: 'joox', name: q, count: '14', pages: '1' });
+      let jList = await gdApiRequest({ types: 'search', source: 'joox', name: searchQuery, count: '14', pages: '1' });
       if ((!Array.isArray(jList) || !jList.length) && cleanTrackSearchTitle(title)) {
         jList = await gdApiRequest({ types: 'search', source: 'joox', name: cleanTrackSearchTitle(title), count: '14', pages: '1' });
       }
@@ -5038,7 +5538,8 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
               br: resolved.br || 320,
               size: resolved.size || 0,
               source: 'tencent-joox-bridge',
-              mid: songMid
+              mid: songMid,
+              isPreview: false
             };
             sourceCache.url.set(cacheKey, { ts: Date.now(), value: bridged });
             return bridged;
@@ -5046,6 +5547,12 @@ async function resolveTencentTrackUrl(trackOrMid, overrideBr, metaHint) {
         }
       }
     } catch (_) {}
+  }
+
+  // 4) 用户显式切换至 QQ 音乐且该曲 VIP 锁定、JOOX 暂不可达时：透明回退官方 QQ RS02 试听流，避免死链报错
+  if (allowTrialFallback && qqTrialFallback && qqTrialFallback.url) {
+    sourceCache.url.set(cacheKey, { ts: Date.now(), value: qqTrialFallback });
+    return qqTrialFallback;
   }
 
   return null;
@@ -5844,6 +6351,7 @@ function toggleLyricLangPopover(e) {
   const willOpen = !pop.classList.contains('open');
   closeUtilityPopovers();
   if (willOpen) {
+    applyMenuOriginFromTrigger(pop, e, 'lyricTranslateBtn');
     pop.classList.add('open');
     updateLyricTranslationUI();
     clearLyricsImmersiveTimer();
@@ -5882,8 +6390,9 @@ async function fetchRealLyricsIfNeeded(track) {
     return;
   }
 
-  const applyParsedLyrics = (lrcStr, tlyricStr, romaStr) => {
-    const parsed = parseLrcText(lrcStr);
+  const applyParsedLyrics = (lrcStr, tlyricStr, romaStr, yrcStr) => {
+    const yrcParsed = yrcStr ? parseYrcText(yrcStr) : [];
+    const parsed = yrcParsed.length >= 3 ? yrcParsed : parseLrcText(lrcStr);
     if (parsed.length >= 3) {
       if (tlyricStr && attachSyncedSubLyrics(parsed, tlyricStr, 'tlyric')) {
         track.hasOfficialTlyric = true;
@@ -5892,6 +6401,7 @@ async function fetchRealLyricsIfNeeded(track) {
         track.hasOfficialRoma = true;
       }
       track.lyrics = parsed;
+      track.hasWordTiming = yrcParsed.length >= 3 || parsed.some((l) => Array.isArray(l.words) && l.words.length >= 2);
       if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
         renderLyricsStage();
         if (state.lyricTransEnabled) ensureTrackLyricTranslation(track);
@@ -5901,19 +6411,22 @@ async function fetchRealLyricsIfNeeded(track) {
     return false;
   };
 
-  // 0. 最高优先：网易云官方直连歌词接口（同步返回原词 + 官方人工中文翻译 tlyric + 日韩官方罗马音 romalrc）
+  // 0. 最高优先：网易云官方直连歌词接口（同步返回原词 + 官方 YRC 逐字时间轴 + 人工中文翻译 tlyric + 日韩罗马音 romalrc）
   try {
     const neId = track.neteaseId || (track.provider === 'netease' ? (track.lyricId || track.providerTrackId) : '');
     if (neId && /^\d+$/.test(String(neId))) {
       const r = await smartFetchJson(
-        'https://music.163.com/api/song/lyric?id=' + encodeURIComponent(String(neId)) + '&lv=1&tv=1&rv=1',
+        'https://music.163.com/api/song/lyric?id=' + encodeURIComponent(String(neId)) + '&lv=1&tv=1&rv=1&yv=1',
         6000,
         { Referer: 'https://music.163.com/' }
       );
-      if (r.ok && r.data && r.data.lrc && r.data.lrc.lyric) {
+      const hasLrc = r.ok && r.data && r.data.lrc && r.data.lrc.lyric;
+      const hasYrc = r.ok && r.data && r.data.yrc && r.data.yrc.lyric;
+      if (hasLrc || hasYrc) {
         const tStr = (r.data.tlyric && r.data.tlyric.lyric) ? r.data.tlyric.lyric : '';
         const romaStr = (r.data.romalrc && r.data.romalrc.lyric) ? r.data.romalrc.lyric : '';
-        if (applyParsedLyrics(r.data.lrc.lyric, tStr, romaStr)) {
+        const yrcStr = hasYrc ? r.data.yrc.lyric : '';
+        if (applyParsedLyrics(hasLrc ? r.data.lrc.lyric : '', tStr, romaStr, yrcStr)) {
           return;
         }
       }
@@ -6400,16 +6913,18 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
       }
 
       if (strictProv === 'tencent') {
-        const resolved = await resolveTencentTrackUrl(track);
+        const resolved = await resolveTencentTrackUrl(track, null, null, true);
         if (resolved && resolved.url) {
           track.audioUrl = resolved.url;
           track.audioReferer = resolved.referer || '';
           track.audioUserAgent = '';
-          track.isPreview = false;
+          track.isPreview = !!resolved.isPreview;
           track.customPluginId = '';
           track.source = resolved.source === 'tencent-joox-bridge'
             ? ('QQ/JOOX 腾讯母带 ' + formatQualityBadge(resolved.br))
-            : ('QQ音乐官方 ' + formatQualityBadge(resolved.br));
+            : (resolved.source === 'tencent-vip-trial'
+                ? 'QQ音乐 VIP试听'
+                : ('QQ音乐官方 ' + formatQualityBadge(resolved.br)));
           pinResolvedSourceToTrack(track, 'tencent', track.tencentMid || track.tencentId || resolved.mid || track.id, resolved.br, resolved.size, pinManualFlag);
           return track.audioUrl;
         }
@@ -6915,20 +7430,25 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
 
   const stageRect = stage.getBoundingClientRect();
   const cRect = carrier.getBoundingClientRect();
+  const isArtworkMode = state.coverStyle === 'artwork';
   if (cRect.width > 80 && prevCoverSrc && prevCoverSrc.indexOf('data:image/gif') !== 0) {
     const ghost = document.createElement('div');
-    ghost.className = 'vinyl-handoff-ghost vinyl-disc-shell p-[13.5%]';
+    ghost.className = isArtworkMode
+      ? 'vinyl-handoff-ghost rounded-[18px] overflow-hidden shadow-2xl'
+      : 'vinyl-handoff-ghost vinyl-disc-shell p-[13.5%]';
     ghost.style.width = cRect.width + 'px';
     ghost.style.height = cRect.height + 'px';
     ghost.style.left = (cRect.left - stageRect.left) + 'px';
     ghost.style.top = (cRect.top - stageRect.top) + 'px';
     const gRotor = document.createElement('div');
-    gRotor.className = 'w-full h-full rounded-full overflow-hidden shadow-inner';
-    gRotor.style.transform = 'rotate(' + state.vinylAngle.toFixed(1) + 'deg)';
+    gRotor.className = isArtworkMode ? 'w-full h-full overflow-hidden' : 'w-full h-full rounded-full overflow-hidden shadow-inner';
+    if (!isArtworkMode) {
+      gRotor.style.transform = 'rotate(' + state.vinylAngle.toFixed(1) + 'deg)';
+    }
     const gImg = document.createElement('img');
     gImg.src = prevCoverSrc;
     gImg.alt = '';
-    gImg.className = 'w-full h-full object-cover rounded-full';
+    gImg.className = isArtworkMode ? 'w-full h-full object-cover' : 'w-full h-full object-cover rounded-full';
     gImg.referrerPolicy = 'no-referrer';
     gRotor.appendChild(gImg);
     ghost.appendChild(gRotor);
@@ -6936,17 +7456,18 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
 
     const outAnim = ghost.animate([
       { transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)', opacity: 1 },
-      { transform: 'translate3d(' + (-dir * 136) + 'px, 10px, 0) scale(0.76) rotate(' + (-dir * 16) + 'deg)', opacity: 0 }
-    ], { duration: 360, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' });
+      { transform: 'translate3d(' + (-dir * 124) + 'px, 8px, 0) scale(0.8) rotate(' + (isArtworkMode ? 0 : (-dir * 12)) + 'deg)', opacity: 0 }
+    ], { duration: 340, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'forwards' });
     vinylHandoffBusyAnims.push(outAnim);
     outAnim.onfinish = () => { ghost.remove(); };
-    setTimeout(() => { if (ghost.parentNode) ghost.remove(); }, 420);
+    setTimeout(() => { if (ghost.parentNode) ghost.remove(); }, 400);
   }
 
   const inAnim = carrier.animate([
-    { transform: 'translate3d(' + (dir * 140) + 'px, 10px, 0) scale(0.78) rotate(' + (dir * 14) + 'deg)', opacity: 0 },
+    { transform: 'translate3d(' + (dir * 124) + 'px, 8px, 0) scale(0.84) rotate(' + (isArtworkMode ? 0 : (dir * 10)) + 'deg)', opacity: 0.15 },
     { transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)', opacity: 1 }
-  ], { duration: 420, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  ], { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' });
+  inAnim.onfinish = () => { try { inAnim.cancel(); } catch (_) {} };
   vinylHandoffBusyAnims.push(inAnim);
 
   if (metaBlock) {
@@ -6957,14 +7478,17 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
   }
 }
 
-function syncAppleMeshCover(coverUrl) {
-  const mesh = document.getElementById('fullAppleMeshBg');
-  if (!mesh || !coverUrl) return;
-  const safeUrl = String(coverUrl).replace(/"/g, '\\"');
-  mesh.style.setProperty('--apple-mesh-cover', 'url("' + safeUrl + '")');
-  const blobIds = ['appleMeshBlob1', 'appleMeshBlob2', 'appleMeshBlob3'];
-  for (let i = 0; i < blobIds.length; i++) {
-    const imgEl = document.getElementById(blobIds[i]);
+let activeAppleMeshSlot = 'A';
+let activeAppleMeshUrl = '';
+let pendingAppleMeshUrl = '';
+let appleMeshSwapToken = 0;
+
+function applyCoverToMeshSlot(slot, coverUrl) {
+  const ids = slot === 'A'
+    ? ['appleMeshBlob1', 'appleMeshBlob2', 'appleMeshBlob3']
+    : ['appleMeshBlobB1', 'appleMeshBlobB2', 'appleMeshBlobB3'];
+  for (let i = 0; i < ids.length; i++) {
+    const imgEl = document.getElementById(ids[i]);
     if (imgEl && imgEl.tagName === 'IMG') {
       imgEl.style.visibility = '';
       imgEl.onerror = function () { this.style.visibility = 'hidden'; };
@@ -6975,22 +7499,113 @@ function syncAppleMeshCover(coverUrl) {
   }
 }
 
-function syncTrackMetaToUI(slideDir) {
+/* 双缓冲 A/B 预解码流体封面切换：先离屏完整加载并解码新封面，再写入隐藏层并纯 GPU 溶图交叉淡化，彻底杜绝切歌黑屏/闪烁！ */
+function syncAppleMeshCover(coverUrl) {
+  const mesh = document.getElementById('fullAppleMeshBg');
+  const layerA = document.getElementById('appleMeshLayerA');
+  const layerB = document.getElementById('appleMeshLayerB');
+  if (!mesh || !coverUrl) return;
+  if (coverUrl === activeAppleMeshUrl || coverUrl === pendingAppleMeshUrl) return;
+
+  const safeUrl = String(coverUrl).replace(/"/g, '\\"');
+  mesh.style.setProperty('--apple-mesh-cover', 'url("' + safeUrl + '")');
+
+  if (!layerA || !layerB) {
+    applyCoverToMeshSlot('A', coverUrl);
+    activeAppleMeshUrl = coverUrl;
+    return;
+  }
+
+  pendingAppleMeshUrl = coverUrl;
+  const myToken = ++appleMeshSwapToken;
+
+  const commitSwap = () => {
+    if (myToken !== appleMeshSwapToken) return;
+    if (!activeAppleMeshUrl) {
+      applyCoverToMeshSlot('A', coverUrl);
+      layerA.classList.add('is-active');
+      layerB.classList.remove('is-active');
+      activeAppleMeshSlot = 'A';
+      activeAppleMeshUrl = coverUrl;
+      pendingAppleMeshUrl = '';
+      return;
+    }
+    const nextSlot = activeAppleMeshSlot === 'A' ? 'B' : 'A';
+    const nextLayer = nextSlot === 'A' ? layerA : layerB;
+    const prevLayer = nextSlot === 'A' ? layerB : layerA;
+    applyCoverToMeshSlot(nextSlot, coverUrl);
+    requestAnimationFrame(() => {
+      if (myToken !== appleMeshSwapToken) return;
+      requestAnimationFrame(() => {
+        if (myToken !== appleMeshSwapToken) return;
+        nextLayer.classList.add('is-active');
+        prevLayer.classList.remove('is-active');
+        activeAppleMeshSlot = nextSlot;
+        activeAppleMeshUrl = coverUrl;
+        pendingAppleMeshUrl = '';
+      });
+    });
+  };
+
+  if (String(coverUrl).indexOf('data:') === 0) {
+    commitSwap();
+    return;
+  }
+
+  const preloader = new Image();
+  preloader.referrerPolicy = 'no-referrer';
+  let done = false;
+  const finishOnce = () => {
+    if (done) return;
+    done = true;
+    commitSwap();
+  };
+  preloader.onload = function () {
+    if (typeof preloader.decode === 'function') {
+      preloader.decode().then(finishOnce).catch(finishOnce);
+    } else {
+      finishOnce();
+    }
+  };
+  preloader.onerror = function () {
+    if (myToken === appleMeshSwapToken) pendingAppleMeshUrl = '';
+  };
+  preloader.src = coverUrl;
+}
+
+function setImgSrcIfChanged(el, url) {
+  if (!el || !url) return;
+  if (el.getAttribute('src') !== url) {
+    el.src = url;
+  }
+}
+
+let deferredListsRenderTimer = null;
+function scheduleDeferredListsRender() {
+  if (deferredListsRenderTimer) clearTimeout(deferredListsRenderTimer);
+  deferredListsRenderTimer = setTimeout(() => {
+    deferredListsRenderTimer = null;
+    renderAllLists();
+  }, state.fullPlayerOpen ? 260 : 16);
+}
+
+function syncTrackMetaToUI(slideDir, lightUpdate) {
   const track = state.queue[state.currentIndex];
   if (!track) return;
 
   const fullCoverEl = document.getElementById('fullCoverImg');
   const prevCoverSrc = fullCoverEl ? (fullCoverEl.getAttribute('src') || '') : '';
   const miniDiscEl = document.getElementById('miniVinylDisc');
+  const coverChanged = !!(track.cover && prevCoverSrc !== track.cover);
 
-  document.getElementById('miniCoverImg').src = track.cover;
-  const colCover = document.getElementById('collapsedCoverImg');
-  if (colCover) colCover.src = track.cover;
-  const pCover = document.getElementById('personalizePreviewCover');
-  if (pCover) pCover.src = track.cover;
-  if (fullCoverEl) fullCoverEl.src = track.cover;
-  document.getElementById('heroCoverImg').src = track.cover;
-  syncAppleMeshCover(track.cover);
+  setImgSrcIfChanged(document.getElementById('miniCoverImg'), track.cover);
+  setImgSrcIfChanged(document.getElementById('collapsedCoverImg'), track.cover);
+  setImgSrcIfChanged(document.getElementById('personalizePreviewCover'), track.cover);
+  setImgSrcIfChanged(fullCoverEl, track.cover);
+  setImgSrcIfChanged(document.getElementById('heroCoverImg'), track.cover);
+  if (coverChanged || !activeAppleMeshUrl) {
+    syncAppleMeshCover(track.cover);
+  }
 
   document.getElementById('miniTitleText').textContent = track.title;
   document.getElementById('miniArtistText').textContent = ' - ' + track.artist;
@@ -7003,7 +7618,7 @@ function syncTrackMetaToUI(slideDir) {
   if (pTitle) pTitle.textContent = track.title;
   if (pArtist) pArtist.textContent = track.artist;
 
-  if (slideDir) {
+  if (slideDir && !lightUpdate) {
     const line = document.getElementById('capsuleTextLine');
     line.classList.remove('capsule-slide-next', 'capsule-slide-prev');
     void line.offsetWidth;
@@ -7013,7 +7628,7 @@ function syncTrackMetaToUI(slideDir) {
       void miniDiscEl.offsetWidth;
       miniDiscEl.classList.add('capsule-cover-pop');
     }
-    if (prevCoverSrc !== track.cover) {
+    if (coverChanged) {
       animateFullVinylHandoff(prevCoverSrc, slideDir);
     }
   }
@@ -7051,16 +7666,21 @@ function syncTrackMetaToUI(slideDir) {
   const moreQ = document.getElementById('moreQualitySummary');
   if (moreQ) moreQ.textContent = track.qualityTag || formatQualityBadge(state.preferredQuality);
 
-  extractCoverTint(track.cover, track.tint);
-  state.activeLyricIndex = -1;
-  currentMorphProgress = state.isPlaying ? 1 : 0;
-  applyPlayPauseMorphFrame(currentMorphProgress);
-  updateLyricCalibrationUI();
-  renderLyricsStage();
-  renderAllLists();
+  if (coverChanged || !lightUpdate) {
+    extractCoverTint(track.cover, track.tint);
+  }
+  if (!lightUpdate) {
+    state.activeLyricIndex = -1;
+    currentMorphProgress = state.isPlaying ? 1 : 0;
+    applyPlayPauseMorphFrame(currentMorphProgress);
+    updateLyricCalibrationUI();
+    renderLyricsStage();
+    scheduleDeferredListsRender();
+  }
   updateMediaSession(track);
 }
 
+let lastRenderedLyricsSig = '';
 function renderLyricsStage() {
   const track = state.queue[state.currentIndex];
   const stage = document.getElementById('lyricsScrollStage');
@@ -7071,6 +7691,13 @@ function renderLyricsStage() {
 
   updateLyricTranslationUI();
   const lyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
+  const transArr = getActiveLyricTranslationArray(track);
+  const transLen = Array.isArray(transArr) ? transArr.length : 0;
+  const lyricsSig = String(track.id || '') + '|' + lyrics.length + '|' + (track.lyricsFetched ? 1 : 0) + '|' + (state.lyricTransEnabled ? state.lyricTransLang : 'off') + '|' + transLen;
+  if (lyricsSig === lastRenderedLyricsSig && stage.childElementCount > 0) {
+    return;
+  }
+  lastRenderedLyricsSig = lyricsSig;
   if (isInstrumentalTrack(track) || track.isInstrumental || lyrics.length === 0) {
     if (singleLine) singleLine.textContent = (isInstrumentalTrack(track) || track.isInstrumental) ? '纯音乐 · 静享旋律' : '';
     if (singleTrans) { singleTrans.textContent = ''; singleTrans.classList.add('hidden'); }
@@ -7087,7 +7714,6 @@ function renderLyricsStage() {
     return;
   }
 
-  const transArr = getActiveLyricTranslationArray(track);
   const idx = Math.max(0, state.activeLyricIndex);
   if (singleLine) {
     singleLine.textContent = lyrics[idx] ? lyrics[idx].text : lyrics[0].text;
@@ -7101,6 +7727,7 @@ function renderLyricsStage() {
     nextLine.textContent = lyrics[idx + 1] ? lyrics[idx + 1].text : '';
   }
 
+  resetLyricPhysicsState();
   stage.innerHTML = lyrics.map((item, i) => {
     const tSec = Number(item.time || 0).toFixed(2);
     const transText = (transArr && transArr[i]) ? String(transArr[i]).trim() : '';
@@ -7177,11 +7804,458 @@ function estimateVocalDurationSec(text, gapSec) {
   return Math.max(Math.min(1.15, maxAllowed), Math.min(est, maxAllowed));
 }
 
+function tokenizeLineIntoWordSpans(textEl, rawText, lineObj, nextT) {
+  if (!textEl) return null;
+  const built = buildLineWordTimings(lineObj || { text: rawText, time: 0 }, nextT);
+  if (!built || !built.items || built.items.length === 0) return null;
+  const timings = built.items;
+  textEl.innerHTML = timings.map((item, i) => '<span class="lw" data-wi="' + i + '" style="--lw-bgx:100%;">'+ escapeHTML(item.text) + '</span>').join('');
+  const spans = Array.prototype.slice.call(textEl.querySelectorAll('.lw'));
+  if (spans.length !== timings.length) return null;
+  return {
+    timings: timings,
+    spans: spans,
+    isExactWordSync: !!built.isExactWordSync,
+    lineStart: built.lineStart,
+    vocalDur: built.vocalDur,
+    states: timings.map(() => ({
+      lastBgx: 100,
+      lastY: 0,
+      lastS: 1,
+      lift: { x: 0, v: 0, target: 0, k: 148, c: 21.8, m: 1 },
+      swell: { x: 0, v: 0, target: 0, k: 136, c: 21.0, m: 1 }
+    }))
+  };
+}
+
+function clearWordSpansFromNode(node, rawText) {
+  if (!node) return;
+  node.classList.remove('has-word-spans', 'is-retiring');
+  const sp = node.querySelector('.lyric-line-text');
+  if (sp && sp.querySelector('.lw')) {
+    sp.textContent = rawText || sp.textContent || '';
+  }
+}
+
+/* =========================================================================
+   Apple Music Sing 级连续逐字物理 + 音量联动 + 水面弹簧回落 + 整片弹性波浪滚动引擎
+   ========================================================================= */
+const lyricPhysics = {
+  clockTime: 0,
+  lastRawTime: 0,
+  vocalEnergy: 0.45,
+  activeEntry: null,      // { idx, node, text, data }
+  retiringEntries: [],    // 刚唱完的上一行保留 ~950ms 让尾词完成弹簧水面回落与余韵消散
+  scrollSp: { x: 0, v: 0, target: 0, k: 88, c: 18.2, m: 1 },
+  scrollDriven: false,
+  waveNodes: [],          // 参与整行联动波浪的可见行物理状态
+  lastActiveIdx: -1,
+  lastTrackId: ''
+};
+
+function resetLyricPhysicsState() {
+  lyricPhysics.activeEntry = null;
+  lyricPhysics.retiringEntries = [];
+  lyricPhysics.scrollDriven = false;
+  lyricPhysics.waveNodes = [];
+  lyricPhysics.lastActiveIdx = -1;
+}
+
+function lyricSmoothstep(edge0, edge1, x) {
+  const span = edge1 - edge0;
+  if (span <= 0.0001) return x >= edge1 ? 1 : 0;
+  const u = Math.max(0, Math.min(1, (x - edge0) / span));
+  return u * u * (3 - 2 * u);
+}
+
+/* 像素级逐字扫光时间轴模型：有真实 YRC/<mm:ss> 逐字时间戳时精确对齐音节；行级 LRC 按视觉字宽构建连续归一化游标，120fps 如丝般恒速横扫 */
+function buildLineWordTimings(lineObj, nextT) {
+  const startT = Number(lineObj && lineObj.time ? lineObj.time : 0);
+  const rawText = String((lineObj && lineObj.text) || '');
+  if (!rawText) return null;
+  const gapSpan = Math.max(0.65, (isFinite(nextT) && nextT > startT) ? (nextT - startT) : Math.max(3.2, Number(lineObj.duration || 3.6)));
+
+  // 1. 真实逐字时间轴（网易云 YRC / 增强 LRC <mm:ss.xx>）
+  if (lineObj && Array.isArray(lineObj.words) && lineObj.words.length >= 2 && lineObj.words.length <= 48) {
+    const out = [];
+    for (let i = 0; i < lineObj.words.length; i++) {
+      const w = lineObj.words[i];
+      const txt = String(w.text || '');
+      if (!txt) continue;
+      const wStart = Number(w.time != null ? w.time : startT);
+      const nextW = lineObj.words[i + 1];
+      let wDur = Number(w.duration || 0);
+      if (!wDur || !isFinite(wDur) || wDur <= 0) {
+        wDur = nextW && nextW.time > wStart ? (nextW.time - wStart) : Math.max(0.24, Math.min(1.4, (startT + gapSpan) - wStart));
+      }
+      wDur = Math.max(0.06, Math.min(4.8, wDur));
+      const isPunct = /^[\s,，。.!！?？、~—\-…·:;：；"'()（）]+$/.test(txt);
+      out.push({
+        text: txt,
+        start: wStart,
+        end: wStart + wDur,
+        dur: wDur,
+        normStart: 0,
+        normEnd: 1,
+        isPunct: isPunct
+      });
+    }
+    if (out.length >= 1) {
+      return { items: out, isExactWordSync: true, lineStart: startT, vocalDur: gapSpan };
+    }
+  }
+
+  // 2. 行级 LRC：按每个词/字的真实视觉宽度归一化为 [normStart, normEnd]，由单一恒速连续游标丝滑横扫（零顿挫、零节拍器跳步）
+  const tokens = rawText.match(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]|[^\s\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]+\s*|\s+/g) || [rawText];
+  if (tokens.length > 48) return null;
+
+  const vocalDur = estimateVocalDurationSec(rawText, gapSpan);
+  const weights = [];
+  const isPunctArr = [];
+  let totalWeight = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const trimmed = tok.trim();
+    const isPunct = !trimmed || /^[,，。.!！?？、~—\-…·:;：；"'()（）]+$/.test(trimmed);
+    isPunctArr.push(isPunct);
+    let w = 1.0;
+    if (isPunct) {
+      w = 0.30;
+    } else if (/^[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]$/.test(trimmed)) {
+      w = 1.0;
+    } else {
+      w = Math.max(0.70, Math.min(4.2, trimmed.length * 0.52));
+    }
+    weights.push(w);
+    totalWeight += w;
+  }
+
+  if (totalWeight <= 0) totalWeight = 1;
+  const out = [];
+  let acc = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const nStart = acc / totalWeight;
+    acc += weights[i];
+    const nEnd = acc / totalWeight;
+    const wStart = startT + nStart * vocalDur;
+    const wDur = Math.max(0.06, (nEnd - nStart) * vocalDur);
+    out.push({
+      text: tokens[i],
+      start: wStart,
+      end: wStart + wDur,
+      dur: wDur,
+      normStart: nStart,
+      normEnd: nEnd,
+      isPunct: isPunctArr[i]
+    });
+  }
+  return { items: out, isExactWordSync: false, lineStart: startT, vocalDur: vocalDur };
+}
+
+/* 实时人声频段音量采样（250Hz–3.5kHz）：驱动字词亮度与抬起幅度随演唱响度呼吸，不再开关式干瘪切换 */
+function sampleLiveVocalEnergy(now, dtSec, lineProgress) {
+  let rawEnergy = 0.48;
+  if (state.isPlaying) {
+    if ((now - lastNativeSpectrumTs) < 500) {
+      // Android ExoPlayer 1024-pt 原生 PCM 人声中频带 (bands 3..10) + RMS 响度
+      let midSum = 0;
+      for (let b = 3; b <= 10; b++) midSum += liveNativeBands[b] || 0;
+      const midAvg = midSum / 8;
+      const rmsNorm = Math.max(0.22, Math.min(1.15, (liveNativeRmsDb + 44) / 30));
+      rawEnergy = Math.max(0.18, Math.min(1.0, midAvg * 1.45 * rmsNorm));
+    } else if (webAudioReady && webAudioAnalyser && webAudioFreqData && ((audioEl && !audioEl.paused) || synthEngine.active)) {
+      try {
+        webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
+        const sr = (webAudioCtx && webAudioCtx.sampleRate) ? webAudioCtx.sampleRate : 44100;
+        const binHz = sr / webAudioAnalyser.fftSize;
+        const i0 = Math.max(2, Math.floor(240 / binHz));
+        const i1 = Math.min(webAudioFreqData.length - 1, Math.ceil(3400 / binHz));
+        let sum = 0;
+        let cnt = 0;
+        for (let k = i0; k <= i1; k++) {
+          sum += webAudioFreqData[k] || 0;
+          cnt++;
+        }
+        const avg = cnt ? (sum / (cnt * 255)) : 0;
+        rawEnergy = Math.max(0.20, Math.min(1.0, avg * 1.65));
+      } catch (_) {}
+    } else {
+      // 跨域音频无法读取 PCM 时的乐句声乐响度包络（柔和起声 → 句中情绪饱满 → 尾音轻收呼吸）
+      const t = now * 0.001;
+      const phraseArch = 0.48 + 0.34 * Math.sin(Math.max(0, Math.min(1, lineProgress || 0.5)) * Math.PI);
+      const breath = 0.10 * Math.sin(t * 2.4) + 0.06 * Math.sin(t * 5.1);
+      rawEnergy = Math.max(0.28, Math.min(0.95, phraseArch + breath));
+    }
+  } else {
+    rawEnergy = 0.32;
+  }
+  const rate = rawEnergy > lyricPhysics.vocalEnergy ? 0.30 : 0.11;
+  const blend = Math.min(1, rate * Math.max(0.5, (dtSec || 0.016) * 60));
+  lyricPhysics.vocalEnergy += (rawEnergy - lyricPhysics.vocalEnergy) * blend;
+  return lyricPhysics.vocalEnergy;
+}
+
+/* 60/120fps 严格单调平滑歌词时钟（彻底抹平 HTML5 <audio> currentTime 台阶抖动，播放期间绝不回跳，仅 seek >0.25s 时硬同步） */
+function advanceSmoothLyricClock(dtSec, forceSnap) {
+  const rawT = Number(state.currentTime || 0);
+  if (forceSnap || !state.isPlaying || state.isScrubbing || state.nativeExoBuffering) {
+    lyricPhysics.clockTime = rawT;
+    lyricPhysics.lastRawTime = rawT;
+    return rawT;
+  }
+  const jump = Math.abs(rawT - lyricPhysics.lastRawTime);
+  if (jump > 0.25 || Math.abs(rawT - lyricPhysics.clockTime) > 0.25) {
+    lyricPhysics.clockTime = rawT;
+    lyricPhysics.lastRawTime = rawT;
+    return rawT;
+  }
+  lyricPhysics.lastRawTime = rawT;
+  const prevClock = lyricPhysics.clockTime;
+  const step = Math.min(0.045, Math.max(0, dtSec || 0.016));
+  let nextClock = prevClock + step;
+  const drift = rawT - nextClock;
+  if (Math.abs(drift) < 0.14) {
+    nextClock += drift * 0.06;
+  } else {
+    nextClock += drift * 0.18;
+  }
+  // 播放期间严格单调递增，杜绝逐字光束往回抖动！
+  lyricPhysics.clockTime = Math.max(prevClock, nextClock);
+  return Math.max(0, lyricPhysics.clockTime);
+}
+
+function getLineDepthTargets(dist, browsing) {
+  if (dist === 0) return { scale: 1.04, blur: 0, opacity: 1.0 };
+  if (browsing) return { scale: 0.96, blur: 0, opacity: 0.78 };
+  if (dist === 1) return { scale: 0.90, blur: 0.95, opacity: 0.54 };
+  if (dist === 2) return { scale: 0.86, blur: 1.95, opacity: 0.34 };
+  return { scale: 0.83, blur: 2.95, opacity: 0.20 };
+}
+
+function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
+  if (!stage || !nodes || !nodes.length) return;
+  const activeNode = nodes[newIdx];
+  if (!activeNode) return;
+  const targetTop = Math.max(0, activeNode.offsetTop - stage.clientHeight * 0.34 + activeNode.clientHeight * 0.5);
+  const currentTop = stage.scrollTop;
+  const nowMs = performance.now();
+  const canAutoScroll = state.lyricsViewOpen && !lyricsUserTouchActive && Date.now() > lyricsUserScrollIntentUntil;
+
+  if (instant) {
+    lyricPhysics.scrollSp.x = targetTop;
+    lyricPhysics.scrollSp.v = 0;
+    lyricPhysics.scrollSp.target = targetTop;
+    lyricPhysics.scrollDriven = false;
+    if (canAutoScroll) {
+      lyricsAutoScrollUntil = Date.now() + 260;
+      stage.scrollTop = targetTop;
+    }
+    // 瞬间同步所有行归零，避免切歌/刚进歌词页产生错位
+    lyricPhysics.waveNodes = [];
+    for (let i = 0; i < nodes.length; i++) {
+      const dist = Math.abs(i - newIdx);
+      const tgt = getLineDepthTargets(dist, stage.classList.contains('lyrics-browsing'));
+      const n = nodes[i];
+      n.style.setProperty('--line-y', '0px');
+      n.style.setProperty('--line-scale', tgt.scale.toFixed(4));
+      n.style.setProperty('--line-blur', tgt.blur.toFixed(2) + 'px');
+      n.style.setProperty('--line-opacity', tgt.opacity.toFixed(3));
+    }
+    return;
+  }
+
+  if (canAutoScroll) {
+    if (!lyricPhysics.scrollDriven) {
+      lyricPhysics.scrollSp.x = currentTop;
+      lyricPhysics.scrollSp.v = 0;
+    }
+    lyricPhysics.scrollSp.target = targetTop;
+    lyricPhysics.scrollDriven = true;
+  }
+
+  // 构建整片可见行弹性波浪队列：当前行率先响应放大，上下相邻行按距离逐行延迟弹性跟进（一整片一起动）
+  const existingMap = new Map();
+  for (let k = 0; k < lyricPhysics.waveNodes.length; k++) {
+    existingMap.set(lyricPhysics.waveNodes[k].idx, lyricPhysics.waveNodes[k]);
+  }
+  const minI = Math.max(0, newIdx - 6);
+  const maxI = Math.min(nodes.length - 1, newIdx + 8);
+  const stepDir = prevIdx >= 0 ? Math.sign(newIdx - prevIdx) : 1;
+  const browsing = stage.classList.contains('lyrics-browsing');
+  const nextWaveList = [];
+
+  for (let i = minI; i <= maxI; i++) {
+    const node = nodes[i];
+    const dist = Math.abs(i - newIdx);
+    const tgt = getLineDepthTargets(dist, browsing);
+    const prev = existingMap.get(i);
+    // 沿滚动前进方向与后方行分别施加克制连贯的逐行波浪延迟（每行严格 <= 30ms，约 20–24ms，无橡皮筋拖沓感）
+    const isLeadingSide = stepDir >= 0 ? (i > newIdx) : (i < newIdx);
+    const delayMs = i === newIdx ? 0 : Math.min(130, dist * (isLeadingSide ? 24 : 20));
+    const curScrollPos = prev ? prev.scrollSp.x : currentTop;
+    const curScrollVel = prev ? prev.scrollSp.v : 0;
+    const curScale = prev ? prev.scaleSp.x : getLineDepthTargets(Math.abs(i - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).scale;
+    const curScaleVel = prev ? prev.scaleSp.v : 0;
+    const curBlur = prev ? prev.blur : getLineDepthTargets(Math.abs(i - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).blur;
+    const curOp = prev ? prev.opacity : getLineDepthTargets(Math.abs(i - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).opacity;
+
+    nextWaveList.push({
+      idx: i,
+      node: node,
+      activateAt: nowMs + delayMs,
+      scrollSp: {
+        x: curScrollPos,
+        v: curScrollVel,
+        target: targetTop,
+        k: i === newIdx ? 105 : 92,
+        c: i === newIdx ? 19.6 : 18.2,
+        m: 1
+      },
+      scaleSp: {
+        x: curScale,
+        v: curScaleVel,
+        target: tgt.scale,
+        // 近临界阻尼顺滑呼吸放大，不弹跳不发飘
+        k: i === newIdx ? 128 : 104,
+        c: i === newIdx ? 20.4 : 18.8,
+        m: 1
+      },
+      blur: curBlur,
+      targetBlur: tgt.blur,
+      opacity: curOp,
+      targetOpacity: tgt.opacity
+    });
+  }
+
+  // 离视口太远的旧波浪行归零释放
+  for (let k = 0; k < lyricPhysics.waveNodes.length; k++) {
+    const oldItem = lyricPhysics.waveNodes[k];
+    if (oldItem.idx < minI || oldItem.idx > maxI) {
+      const dist = Math.abs(oldItem.idx - newIdx);
+      const tgt = getLineDepthTargets(dist, browsing);
+      oldItem.node.style.setProperty('--line-y', '0px');
+      oldItem.node.style.setProperty('--line-scale', tgt.scale.toFixed(4));
+      oldItem.node.style.setProperty('--line-blur', tgt.blur.toFixed(2) + 'px');
+      oldItem.node.style.setProperty('--line-opacity', tgt.opacity.toFixed(3));
+    }
+  }
+  lyricPhysics.waveNodes = nextWaveList;
+}
+
+/* 120fps 纯 GPU 像素级羽化扫光 + 活跃窗口剔除（仅对正在变化的 1–3 个字词写入 --lw-bgx / transform，零 text-shadow 重光栅化！） */
+function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetiring, instantSnap) {
+  if (!entry || !entry.data) return true;
+  const data = entry.data;
+  const timings = data.timings;
+  const spans = data.spans;
+  const states = data.states;
+  const count = timings.length;
+  let allSettled = true;
+  const reducedMotion = state.fpsMode === '30';
+  const isExact = !!data.isExactWordSync;
+  const lineU = !isExact
+    ? Math.max(0, Math.min(1, (calibratedT - data.lineStart) / Math.max(0.25, data.vocalDur)))
+    : 0;
+
+  for (let i = 0; i < count; i++) {
+    const w = timings[i];
+    const st = states[i];
+    const el = spans[i];
+    if (!el) continue;
+
+    let bgxTarget = 100;
+    let liftTarget = 0;
+    let swellTarget = 0;
+
+    if (isRetiring) {
+      bgxTarget = 0;
+      liftTarget = 0;
+      swellTarget = 0;
+    } else {
+      let u = 0;
+      if (isExact) {
+        u = Math.max(0, Math.min(1, (calibratedT - w.start) / Math.max(0.06, w.dur)));
+      } else {
+        const spanW = Math.max(0.001, w.normEnd - w.normStart);
+        u = Math.max(0, Math.min(1, (lineU - w.normStart) / spanW));
+      }
+      bgxTarget = (1 - u) * 100;
+
+      if (!w.isPunct && u > 0.001 && u < 0.999) {
+        // 光束掠过单字时的轻盈正弦拱形托起，柔和呼吸、零生硬弹跳
+        const arch = Math.sin(u * Math.PI);
+        const clampedGain = Math.max(0.82, Math.min(1.16, vocalGain));
+        liftTarget = arch * clampedGain;
+        swellTarget = arch * clampedGain;
+      } else {
+        liftTarget = 0;
+        swellTarget = 0;
+      }
+    }
+
+    if (instantSnap) {
+      st.lift.x = liftTarget;
+      st.lift.v = 0;
+      st.lift.target = liftTarget;
+      st.swell.x = swellTarget;
+      st.swell.v = 0;
+      st.swell.target = swellTarget;
+    } else {
+      st.lift.target = reducedMotion ? 0 : liftTarget;
+      st.swell.target = reducedMotion ? 0 : swellTarget;
+      if (Math.abs(st.lift.x - st.lift.target) > 0.002 || Math.abs(st.lift.v) > 0.004) {
+        stepDampedSpring(st.lift, dtSec);
+      } else {
+        st.lift.x = st.lift.target;
+        st.lift.v = 0;
+      }
+      if (Math.abs(st.swell.x - st.swell.target) > 0.002 || Math.abs(st.swell.v) > 0.004) {
+        stepDampedSpring(st.swell, dtSec);
+      } else {
+        st.swell.x = st.swell.target;
+        st.swell.v = 0;
+      }
+    }
+
+    const liftPx = Math.max(-1.10, Math.min(0.08, -st.lift.x * 0.96));
+    const scaleVal = Math.max(0.999, Math.min(1.024, 1 + st.swell.x * 0.021));
+
+    // 活跃窗口 DOM 写入剔除：已完成字 (0%) 与未唱字 (100%) 零冗余 style.setProperty 调用！
+    if (instantSnap || Math.abs(bgxTarget - st.lastBgx) >= 0.08 || (bgxTarget === 0 && st.lastBgx !== 0) || (bgxTarget === 100 && st.lastBgx !== 100)) {
+      st.lastBgx = bgxTarget;
+      el.style.setProperty('--lw-bgx', bgxTarget.toFixed(2) + '%');
+    }
+    if (instantSnap || Math.abs(liftPx - st.lastY) >= 0.015 || (liftPx === 0 && st.lastY !== 0)) {
+      st.lastY = liftPx;
+      el.style.setProperty('--lw-y', liftPx.toFixed(2) + 'px');
+    }
+    if (instantSnap || Math.abs(scaleVal - st.lastS) >= 0.0004 || (scaleVal === 1 && st.lastS !== 1)) {
+      st.lastS = scaleVal;
+      el.style.setProperty('--lw-s', scaleVal.toFixed(4));
+    }
+
+    if (isRetiring) {
+      if (Math.abs(st.lift.x) > 0.008 || Math.abs(st.lift.v) > 0.015 || Math.abs(st.swell.x) > 0.008) {
+        allSettled = false;
+      }
+    }
+  }
+  return allSettled;
+}
+
 function updateActiveLyricHighlight(instant) {
   const track = state.queue[state.currentIndex];
   if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
 
-  const t = Math.max(0, state.currentTime + getTrackLyricOffset(track));
+  const trackIdStr = String(track.id || '');
+  if (lyricPhysics.lastTrackId !== trackIdStr) {
+    lyricPhysics.lastTrackId = trackIdStr;
+    resetLyricPhysicsState();
+  }
+
+  const smoothNowT = advanceSmoothLyricClock(0, !!instant);
+  const t = Math.max(0, smoothNowT + getTrackLyricOffset(track));
   let newIdx = 0;
   for (let i = 0; i < track.lyrics.length; i++) {
     if (t >= track.lyrics[i].time) newIdx = i;
@@ -7189,6 +8263,7 @@ function updateActiveLyricHighlight(instant) {
   }
 
   if (newIdx === state.activeLyricIndex && !instant) return;
+  const prevIdx = state.activeLyricIndex;
   state.activeLyricIndex = newIdx;
 
   const singleLine = document.getElementById('vinylSingleLyricLine');
@@ -7222,38 +8297,155 @@ function updateActiveLyricHighlight(instant) {
   const stage = document.getElementById('lyricsScrollStage');
   if (!stage) return;
   const nodes = stage.querySelectorAll('.lyric-line');
+
+  // 将刚唱完的旧当前行转入 retiring 队列（保留短暂平滑回落，加 .is-retiring 柔和淡退）
+  if (!instant && !isSolidMode && lyricPhysics.activeEntry && lyricPhysics.activeEntry.idx !== newIdx) {
+    const prevEntry = lyricPhysics.activeEntry;
+    if (Math.abs(prevEntry.idx - newIdx) <= 2) {
+      prevEntry.retireStartTs = performance.now();
+      if (prevEntry.node) prevEntry.node.classList.add('is-retiring');
+      lyricPhysics.retiringEntries.push(prevEntry);
+      if (lyricPhysics.retiringEntries.length > 2) {
+        const dropped = lyricPhysics.retiringEntries.shift();
+        if (dropped) clearWordSpansFromNode(dropped.node, dropped.text);
+      }
+    } else {
+      clearWordSpansFromNode(prevEntry.node, prevEntry.text);
+    }
+    lyricPhysics.activeEntry = null;
+  } else if (instant || isSolidMode) {
+    for (let r = 0; r < lyricPhysics.retiringEntries.length; r++) {
+      clearWordSpansFromNode(lyricPhysics.retiringEntries[r].node, lyricPhysics.retiringEntries[r].text);
+    }
+    lyricPhysics.retiringEntries = [];
+    if (lyricPhysics.activeEntry && (isSolidMode || lyricPhysics.activeEntry.idx !== newIdx)) {
+      clearWordSpansFromNode(lyricPhysics.activeEntry.node, lyricPhysics.activeEntry.text);
+      lyricPhysics.activeEntry = null;
+    }
+  }
+
+  const retiringIdxSet = {};
+  for (let r = 0; r < lyricPhysics.retiringEntries.length; r++) {
+    retiringIdxSet[lyricPhysics.retiringEntries[r].idx] = true;
+  }
+
   nodes.forEach((node, idx) => {
     const dist = Math.abs(idx - newIdx);
-    node.classList.toggle('active', idx === newIdx);
-    node.classList.toggle('solid-highlight', idx === newIdx && isSolidMode);
+    const isAct = idx === newIdx;
+    node.classList.toggle('active', isAct);
+    node.classList.toggle('solid-highlight', isAct && isSolidMode);
     node.classList.toggle('near', dist === 1);
-    node.classList.toggle('far', dist >= 2);
-    if (idx !== newIdx) {
-      const sp = node.querySelector('.lyric-line-text');
+    node.classList.toggle('dist-2', dist === 2);
+    node.classList.toggle('far', dist >= 3);
+    node.style.setProperty('--lyric-stagger', (instant ? 0 : Math.min(dist * 24, 120)) + 'ms');
+    const sp = node.querySelector('.lyric-line-text');
+    if (isAct && sp && !isSolidMode) {
+      if (!lyricPhysics.activeEntry || lyricPhysics.activeEntry.idx !== idx || !node.classList.contains('has-word-spans')) {
+        // 如果该行刚好在 retiring 队列里（如用户回拖进度），直接复用它！
+        let reused = null;
+        for (let r = 0; r < lyricPhysics.retiringEntries.length; r++) {
+          if (lyricPhysics.retiringEntries[r].idx === idx) {
+            reused = lyricPhysics.retiringEntries.splice(r, 1)[0];
+            break;
+          }
+        }
+        if (reused && node.classList.contains('has-word-spans')) {
+          node.classList.remove('is-retiring');
+          lyricPhysics.activeEntry = reused;
+        } else if (track.lyrics[idx]) {
+          const nextLineObj = track.lyrics[idx + 1];
+          const nextT = nextLineObj ? Number(nextLineObj.time) : Math.max(Number(track.lyrics[idx].time || 0) + 3.5, state.duration || 0);
+          const wordData = tokenizeLineIntoWordSpans(sp, track.lyrics[idx].text, track.lyrics[idx], nextT);
+          if (wordData) {
+            node.classList.add('has-word-spans');
+            lyricPhysics.activeEntry = { idx: idx, node: node, text: track.lyrics[idx].text, data: wordData };
+          }
+        }
+      }
+    } else if (!retiringIdxSet[idx]) {
+      if (node.classList.contains('has-word-spans') && track.lyrics[idx]) {
+        clearWordSpansFromNode(node, track.lyrics[idx].text);
+      }
       if (sp) sp.style.removeProperty('--lyric-pct');
     }
   });
 
-  const activeNode = nodes[newIdx];
-  if (activeNode && state.lyricsViewOpen && !lyricsUserTouchActive && Date.now() > lyricsUserScrollIntentUntil) {
-    const targetTop = activeNode.offsetTop - stage.clientHeight * 0.34 + activeNode.clientHeight * 0.5;
-    lyricsAutoScrollUntil = Date.now() + (instant ? 260 : 1150);
-    stage.scrollTo({
-      top: Math.max(0, targetTop),
-      behavior: instant ? 'auto' : 'smooth'
-    });
-  }
-  updateLyricSweepProgress();
+  triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, !!instant);
+  lyricPhysics.lastActiveIdx = newIdx;
+  updateLyricSweepProgress(performance.now(), 0.016, !!instant);
 }
 
-/* 精准歌词扫色进度：优先逐字增强时间戳 -> 智能人声时长估测（杜绝间奏拖慢半拍）-> 可一键切整行高亮 */
-function updateLyricSweepProgress() {
+/* 逐帧连续插值 + 弹簧物理驱动：单行扫色 + 逐字亮度/水面弹簧/延音胀大 + 整片弹性波浪滚动 */
+function updateLyricSweepProgress(nowArg, dtSecArg, forceSnap) {
+  const now = typeof nowArg === 'number' ? nowArg : performance.now();
+  const dtSec = Math.min(0.04, Math.max(0.004, typeof dtSecArg === 'number' ? dtSecArg : 0.016));
   const track = state.queue[state.currentIndex];
   if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
   const idx = state.activeLyricIndex;
   if (idx < 0 || !track.lyrics[idx]) return;
 
+  const smoothClock = advanceSmoothLyricClock(dtSec, !!forceSnap);
   const singleLine = document.getElementById('vinylSingleLyricLine');
+  const stage = document.getElementById('lyricsScrollStage');
+
+  // 1. 驱动全屏歌词页「整片弹性波浪滚动」+ 各行缩放/景深弹簧联动
+  if (state.lyricsViewOpen && stage) {
+    const userInteracting = lyricsUserTouchActive || Date.now() <= lyricsUserScrollIntentUntil;
+    const browsing = stage.classList.contains('lyrics-browsing');
+    if (userInteracting) {
+      lyricPhysics.scrollDriven = false;
+      lyricPhysics.scrollSp.x = stage.scrollTop;
+      lyricPhysics.scrollSp.v = 0;
+      lyricPhysics.scrollSp.target = stage.scrollTop;
+    } else if (lyricPhysics.scrollDriven) {
+      stepDampedSpring(lyricPhysics.scrollSp, dtSec);
+      lyricsAutoScrollUntil = Date.now() + 260;
+      stage.scrollTop = Math.max(0, lyricPhysics.scrollSp.x);
+      if (isSpringSettled(lyricPhysics.scrollSp, 0.35, 0.8)) {
+        stage.scrollTop = Math.max(0, lyricPhysics.scrollSp.target);
+        lyricPhysics.scrollSp.x = lyricPhysics.scrollSp.target;
+        lyricPhysics.scrollSp.v = 0;
+        lyricPhysics.scrollDriven = false;
+      }
+    }
+
+    const curScrollTop = stage.scrollTop;
+    const waveArr = lyricPhysics.waveNodes;
+    const reducedMotion = state.fpsMode === '30';
+    for (let i = 0; i < waveArr.length; i++) {
+      const item = waveArr[i];
+      const dist = Math.abs(item.idx - idx);
+      const tgt = getLineDepthTargets(dist, browsing);
+      item.scaleSp.target = tgt.scale;
+      item.targetBlur = tgt.blur;
+      item.targetOpacity = tgt.opacity;
+
+      if (userInteracting || browsing || reducedMotion) {
+        // 用户主动翻阅歌词时立即平滑归零波浪位差并快速去模糊，阅读清晰零拖影
+        item.scrollSp.x += (curScrollTop - item.scrollSp.x) * Math.min(1, 0.32 * dtSec * 60);
+        item.scrollSp.v *= 0.6;
+        item.scrollSp.target = curScrollTop;
+        stepDampedSpring(item.scaleSp, dtSec);
+        item.blur += (item.targetBlur - item.blur) * Math.min(1, 0.34 * dtSec * 60);
+        item.opacity += (item.targetOpacity - item.opacity) * Math.min(1, 0.30 * dtSec * 60);
+      } else if (now >= item.activateAt) {
+        stepDampedSpring(item.scrollSp, dtSec);
+        stepDampedSpring(item.scaleSp, dtSec);
+        item.blur += (item.targetBlur - item.blur) * Math.min(1, 0.14 * dtSec * 60);
+        item.opacity += (item.targetOpacity - item.opacity) * Math.min(1, 0.16 * dtSec * 60);
+      }
+      // 物理连续波浪位差：-(该行滞后虚拟滚动位置 - 容器真实滚动位置)，t=0 恒为 0、全程 C1 连续无跳变！
+      const rawLagY = -(item.scrollSp.x - curScrollTop);
+      const clampedLagY = Math.max(-34, Math.min(34, rawLagY));
+      const finalY = Math.abs(clampedLagY) < 0.08 ? 0 : clampedLagY;
+
+      item.node.style.setProperty('--line-y', finalY.toFixed(2) + 'px');
+      item.node.style.setProperty('--line-scale', item.scaleSp.x.toFixed(4));
+      item.node.style.setProperty('--line-blur', Math.max(0, item.blur).toFixed(2) + 'px');
+      item.node.style.setProperty('--line-opacity', Math.max(0.15, Math.min(1, item.opacity)).toFixed(3));
+    }
+  }
+
   if (state.lyricSweepMode === 'solid') {
     if (singleLine) singleLine.style.setProperty('--lyric-pct', '100%');
     if (state.lyricsViewOpen) {
@@ -7264,7 +8456,7 @@ function updateLyricSweepProgress() {
   }
 
   const lineObj = track.lyrics[idx];
-  const calibratedT = Math.max(0, state.currentTime + getTrackLyricOffset(track));
+  const calibratedT = Math.max(0, smoothClock + getTrackLyricOffset(track));
   const startT = Number(lineObj.time || 0);
   const nextT = track.lyrics[idx + 1]
     ? Number(track.lyrics[idx + 1].time)
@@ -7273,17 +8465,17 @@ function updateLyricSweepProgress() {
 
   let pct = 0;
   if (Array.isArray(lineObj.words) && lineObj.words.length >= 2) {
-    // 真正逐字增强时间戳精准插值
     const totalChars = lineObj.words.reduce((s, w) => s + (w.text ? w.text.length : 1), 0) || 1;
     let passedChars = 0;
     for (let i = 0; i < lineObj.words.length; i++) {
       const w = lineObj.words[i];
-      const wNextT = lineObj.words[i + 1] ? lineObj.words[i + 1].time : nextT;
+      const wDur = Number(w.duration || 0);
+      const wEnd = wDur > 0 ? (w.time + wDur) : (lineObj.words[i + 1] ? lineObj.words[i + 1].time : nextT);
       const wLen = w.text ? w.text.length : 1;
-      if (calibratedT >= wNextT) {
+      if (calibratedT >= wEnd) {
         passedChars += wLen;
       } else if (calibratedT >= w.time) {
-        const wSpan = Math.max(0.08, wNextT - w.time);
+        const wSpan = Math.max(0.08, wEnd - w.time);
         passedChars += wLen * Math.max(0, Math.min(1, (calibratedT - w.time) / wSpan));
         break;
       } else {
@@ -7292,23 +8484,60 @@ function updateLyricSweepProgress() {
     }
     pct = Math.max(0, Math.min(100, (passedChars / totalChars) * 100));
   } else {
-    // 行级 LRC 采用人声演唱时长估算 + 轻缓声乐曲线，唱完即满格，绝不拖到下一段间奏！
     const vocalDur = estimateVocalDurationSec(lineObj.text, gapSpan);
     const rawP = Math.max(0, Math.min(1, (calibratedT - startT) / vocalDur));
-    const smoothP = rawP * 0.68 + (0.5 - 0.5 * Math.cos(Math.PI * rawP)) * 0.32;
+    const smoothP = rawP * 0.62 + (0.5 - 0.5 * Math.cos(Math.PI * rawP)) * 0.38;
     pct = smoothP * 100;
   }
 
   const pctStr = pct.toFixed(1) + '%';
   if (singleLine) singleLine.style.setProperty('--lyric-pct', pctStr);
 
+  // 2. 逐字连续插值 + 实时人声音量联动 + 水面欠阻尼弹簧回落 + 延音发光胀大
   if (state.lyricsViewOpen) {
-    const activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
-    if (activeText) activeText.style.setProperty('--lyric-pct', pctStr);
+    const vocalE = sampleLiveVocalEnergy(now, dtSec, pct / 100);
+    const vocalGain = 0.72 + vocalE * 0.56;
+
+    if (lyricPhysics.activeEntry && lyricPhysics.activeEntry.idx === idx && lyricPhysics.activeEntry.node.classList.contains('has-word-spans')) {
+      stepWordPhysicsForEntry(lyricPhysics.activeEntry, calibratedT, dtSec, vocalGain, false, !!forceSnap);
+    } else {
+      const activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
+      if (activeText) activeText.style.setProperty('--lyric-pct', pctStr);
+    }
+
+    // 让刚唱完的上一行尾词优雅完成水面回落与余韵渐熄后再清理 DOM
+    for (let r = lyricPhysics.retiringEntries.length - 1; r >= 0; r--) {
+      const ret = lyricPhysics.retiringEntries[r];
+      const settled = stepWordPhysicsForEntry(ret, calibratedT, dtSec, vocalGain, true, false);
+      const expired = (now - (ret.retireStartTs || 0)) > 1100;
+      if (settled || expired) {
+        clearWordSpansFromNode(ret.node, ret.text);
+        lyricPhysics.retiringEntries.splice(r, 1);
+      }
+    }
   }
 }
 
 let loadTrackToken = 0;
+
+function warmAdjacentTrackCovers() {
+  try {
+    const q = state.queue || [];
+    if (q.length < 2) return;
+    const idxs = [
+      (state.currentIndex + 1) % q.length,
+      (state.currentIndex - 1 + q.length) % q.length
+    ];
+    for (let i = 0; i < idxs.length; i++) {
+      const t = q[idxs[i]];
+      if (t && t.cover && /^https?:\/\//i.test(t.cover)) {
+        const img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = t.cover;
+      }
+    }
+  } catch (_) {}
+}
 
 function syncQueueToNativeService() {
   try {
@@ -7388,6 +8617,7 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
 
   syncTrackMetaToUI(slideDir);
   fetchRealLyricsIfNeeded(track);
+  setTimeout(warmAdjacentTrackCovers, 500);
 
   if (!autoPlay) {
     setPlayingState(false);
@@ -7402,7 +8632,8 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
     showMiniNotice(track._autoHealedNotice);
     track._autoHealedNotice = '';
   }
-  syncTrackMetaToUI();
+  // 轻量更新音质/音源/时长，避免切歌刚完成就二次重建歌词和列表引发闪烁
+  syncTrackMetaToUI(null, true);
 
   if (url) {
     // 原生 Android 10–16 在线曲目统一交由真实 Media3 ExoPlayer 硬件解码（自动上 vivo 原子岛 + 锁屏居中进度大卡片）
@@ -7514,10 +8745,23 @@ async function loadAndPlayCurrent(autoPlay, slideDir, resumeTimeSec) {
 
 function setPlayingState(playing) {
   state.isPlaying = playing;
+  spectrumNeedsDecay = true;
   animatePlayPauseMorph(playing);
   const locateFab = document.getElementById('locatePlayingFab');
   if (locateFab) locateFab.classList.toggle('is-playing', !!playing);
-  renderAllLists();
+  const queueBox = document.getElementById('queueListContainer');
+  if (queueBox) {
+    queueBox.querySelectorAll('.queue-eq-bars').forEach(function (eq) {
+      eq.classList.toggle('is-paused', !playing);
+    });
+  }
+  const plBox = document.getElementById('plDetailTrackList');
+  if (plBox) {
+    plBox.querySelectorAll('.queue-eq-bars').forEach(function (eq) {
+      eq.classList.toggle('is-paused', !playing);
+    });
+  }
+  scheduleDeferredListsRender();
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
@@ -7654,6 +8898,8 @@ function togglePlayPause(fromFullMainBtn) {
 function seekToTime(sec) {
   const clamped = Math.max(0, Math.min(state.duration || 30, sec));
   state.currentTime = clamped;
+  advanceSmoothLyricClock(0, true);
+  lyricsUserScrollIntentUntil = 0;
   if (state.nativeExoActive) {
     nativeBridge.seekNativeTo(clamped);
   } else if (audioEl.src && !synthEngine.active && isFinite(audioEl.duration)) {
@@ -7819,8 +9065,9 @@ audioEl.addEventListener('loadedmetadata', () => {
       hydrateTrackAudioIfNeeded(track, true).then((fullUrl) => {
         if (fullUrl && state.queue[state.currentIndex] === track && state.isPlaying) {
           syncTrackMetaToUI();
+          ensureWebAudioAnalyserForUrl(fullUrl);
           audioEl.src = fullUrl;
-          audioEl.play().catch(() => {});
+          audioEl.play().then(resumeWebAudioIfSuspended).catch(() => {});
         }
       }).catch(() => {});
       return;
@@ -7857,8 +9104,9 @@ audioEl.addEventListener('error', () => {
       syncTrackMetaToUI();
       audioEl.muted = false;
       audioEl.volume = state.actualGain;
+      ensureWebAudioAnalyserForUrl(nextUrl);
       audioEl.src = nextUrl;
-      audioEl.play().catch(() => {
+      audioEl.play().then(resumeWebAudioIfSuspended).catch(() => {
         synthEngine.start(0, track.duration || 180);
       });
     } else {
@@ -8050,41 +9298,80 @@ function masterRenderLoop(now) {
   if (!state.isScrubbing) {
     const pct = (ratio * 100).toFixed(3) + '%';
     const fill = document.getElementById('smoothSeekFill');
-    const thumb = document.getElementById('smoothSeekThumb');
+    const lensTime = document.getElementById('smoothSeekLensTime');
     if (fill) fill.style.width = pct;
-    if (thumb) thumb.style.left = pct;
+    const fmt = formatTime(state.currentTime);
+    if (lensTime) lensTime.textContent = fmt;
     const curEl = document.getElementById('seekCurrentTime');
-    if (curEl) curEl.textContent = formatTime(state.currentTime);
+    if (curEl) curEl.textContent = fmt;
+    if (typeof window.__syncSeekLensRest === 'function') {
+      window.__syncSeekLensRest(ratio);
+    }
+  }
+
+  // 流体背景随音乐低频节奏柔和跳动（仅在全屏播放且正在播放时活跃，暂停零开销）
+  if (state.fullPlayerOpen && typeof updateBeatReactiveMesh === 'function') {
+    updateBeatReactiveMesh(now, elapsedSec);
   }
 
   if (state.isPlaying) {
     updateActiveLyricHighlight(false);
-    updateLyricSweepProgress();
+    updateLyricSweepProgress(now, elapsedSec, false);
     updateMediaSessionPositionState(false);
   } else {
-    updateLyricSweepProgress();
+    updateLyricSweepProgress(now, elapsedSec, false);
   }
 
-  // 歌词全屏沉浸态（底栏自动隐藏后）· 渲染图二高阶升级版双层实时音频跃动波浪
-  if (state.fullPlayerOpen && state.lyricsViewOpen && state.lyricsImmersiveHidden && state.lyricsSpectrumEnabled) {
+  // 歌词全屏沉浸态（底栏自动隐藏后）· 真 FFT 音频驱动声波（播放时实时响应，暂停时平滑缓落至 0 并彻底静止）
+  if (state.fullPlayerOpen && state.lyricsViewOpen && state.lyricsImmersiveHidden && state.lyricsSpectrumEnabled && (state.isPlaying || spectrumNeedsDecay)) {
     renderLyricsSpectrumFrame(now);
   }
 }
 
 /* =========================================================================
-   真·低/中/高频独立响应声波仪表（左 40Hz 低鼓 → 中 人声 → 右 16kHz 高频镲片）
-   - 接入滚动峰值 AGC（自动增益控制），轻柔民谣与重低音电子都能鲜明起伏，绝不再压成固定小山丘！
-   - 可在播放页「更多操作」里一键开启 / 关闭并持久化保存
+   真·音频驱动全频段实时 FFT 声波仪表（52 根对数频段 36Hz → 14kHz · 疏密层次 + 纵向渐变光晕）
+   - 彻底零假循环动画：Android 端直读 ExoPlayer 1024-pt PCM，Web 端直连 AnalyserNode (smoothingTimeConstant=0.84)
+   - 暂停时所有能量目标归零，以 0.85 慢释放因子优雅缓落直至完全静止
    ========================================================================= */
-const SPECTRUM_BAR_COUNT = 56;
+const SPECTRUM_BAR_COUNT = 52;
 const liveNativeBands = new Float32Array(16);
 let lastNativeSpectrumTs = 0;
-let spectrumAgcPeak = 0.55;
+let spectrumAgcPeak = 0.42;
 const spectrumFrontBars = new Float32Array(SPECTRUM_BAR_COUNT);
 const spectrumPeakDots = new Float32Array(SPECTRUM_BAR_COUNT);
 const spectrumPeakVel = new Float32Array(SPECTRUM_BAR_COUNT);
 const spectrumPrevBands = new Float32Array(16);
+let spectrumBassBreath = 0;
+let spectrumHighSparkle = 0;
+let spectrumNeedsDecay = false;
 let spectrumCanvasDpr = 0;
+let spectrumLayoutCacheW = 0;
+let spectrumBarX = new Float32Array(SPECTRUM_BAR_COUNT);
+let spectrumBarW = new Float32Array(SPECTRUM_BAR_COUNT);
+
+function computeSpectrumBarLayout(cssW) {
+  if (Math.abs(cssW - spectrumLayoutCacheW) < 0.5) return;
+  spectrumLayoutCacheW = cssW;
+  const padX = Math.max(8, Math.min(18, cssW * 0.04));
+  const usableW = Math.max(40, cssW - padX * 2);
+  const weights = new Float32Array(SPECTRUM_BAR_COUNT);
+  let totalWeight = 0;
+  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    const u = i / (SPECTRUM_BAR_COUNT - 1);
+    // 疏密有层次：人声中频核心区（中央）更致密饱满，外侧低频/极高频更轻盈舒展
+    const centerFocus = Math.exp(-Math.pow((u - 0.5) / 0.28, 2));
+    const stepW = 1.24 - 0.42 * centerFocus;
+    weights[i] = stepW;
+    totalWeight += stepW;
+    spectrumBarW[i] = 1.55 + 0.90 * centerFocus;
+  }
+  let cursor = padX;
+  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    const slotW = (weights[i] / totalWeight) * usableW;
+    spectrumBarX[i] = cursor + (slotW - spectrumBarW[i]) * 0.5;
+    cursor += slotW;
+  }
+}
 
 let liveNativeRmsDb = -24;
 function onNativeSpectrumFrame(evt) {
@@ -8121,7 +9408,7 @@ function toggleLyricsSpectrum() {
   showMiniNotice(state.lyricsSpectrumEnabled ? '已开启歌词沉浸律动频谱（隐藏底栏后显示）' : '已关闭歌词沉浸律动频谱');
 }
 
-/* 桌面端真实音频节奏分析引擎（JOOX / 网易云 / iTunes CDN 均支持 ACAO:*，直连 Web Audio 1024 点实时 FFT！） */
+/* 桌面端共享 Web Audio 1024 点实时 FFT 管线（audioEl 与 synthEngine 共用 AnalyserNode，smoothingTimeConstant=0.84） */
 let webAudioCtx = null;
 let webAudioAnalyser = null;
 let webAudioSourceNode = null;
@@ -8129,12 +9416,40 @@ let webAudioFreqData = null;
 let webAudioReady = false;
 const webAudioCorsFailedHosts = {};
 
+function ensureSharedWebAudioPipeline() {
+  try {
+    if (!webAudioCtx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      webAudioCtx = new AudioCtx();
+    }
+    if (!webAudioAnalyser) {
+      webAudioAnalyser = webAudioCtx.createAnalyser();
+      webAudioAnalyser.fftSize = 1024;
+      webAudioAnalyser.smoothingTimeConstant = 0.84;
+      webAudioAnalyser.minDecibels = -88;
+      webAudioAnalyser.maxDecibels = -14;
+      webAudioAnalyser.connect(webAudioCtx.destination);
+      webAudioFreqData = new Uint8Array(webAudioAnalyser.frequencyBinCount);
+      webAudioReady = true;
+    }
+    return webAudioCtx;
+  } catch (_) {
+    return null;
+  }
+}
+
 function isCorsSafeAudioUrl(url) {
-  if (!url || !/^https?:\/\//i.test(url)) return false;
+  if (!url) return false;
+  if (/^(blob:|data:|\/)/i.test(url)) return true;
+  if (!/^https?:\/\//i.test(url)) return false;
   try {
     const h = new URL(url).hostname.toLowerCase();
     if (webAudioCorsFailedHosts[h]) return false;
-    return /(^|\.)(joox\.com|music\.126\.net|126\.net|itunes\.apple\.com|mzstatic\.com|127\.0\.0\.1|localhost)$/.test(h);
+    if (typeof window !== 'undefined' && window.location && h === String(window.location.hostname || '').toLowerCase()) {
+      return true;
+    }
+    return /(^|\.)(joox\.com|qqmusic\.qq\.com|tc\.qq\.com|music\.126\.net|126\.net|music\.163\.com|itunes\.apple\.com|mzstatic\.com|dzcdn\.net|audius\.co|127\.0\.0\.1|localhost)$/.test(h);
   } catch (_) {
     return false;
   }
@@ -8146,6 +9461,12 @@ function resumeWebAudioIfSuspended() {
   }
 }
 
+// 任何用户交互手势自动唤醒挂起的 AudioContext，确保 Web Audio FFT 永不静默
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', resumeWebAudioIfSuspended, { passive: true });
+  document.addEventListener('keydown', resumeWebAudioIfSuspended, { passive: true });
+}
+
 function ensureWebAudioAnalyserForUrl(url) {
   if (nativeBridge.isNativeAndroid() || !audioEl) return false;
   if (!isCorsSafeAudioUrl(url)) {
@@ -8154,22 +9475,11 @@ function ensureWebAudioAnalyserForUrl(url) {
   }
   audioEl.crossOrigin = 'anonymous';
   try {
-    if (!webAudioCtx) {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return false;
-      webAudioCtx = new AudioCtx();
-    }
+    const ctx = ensureSharedWebAudioPipeline();
+    if (!ctx || !webAudioAnalyser) return false;
     if (!webAudioSourceNode) {
-      webAudioSourceNode = webAudioCtx.createMediaElementSource(audioEl);
-      webAudioAnalyser = webAudioCtx.createAnalyser();
-      webAudioAnalyser.fftSize = 1024;
-      webAudioAnalyser.smoothingTimeConstant = 0.66;
-      webAudioAnalyser.minDecibels = -86;
-      webAudioAnalyser.maxDecibels = -16;
+      webAudioSourceNode = ctx.createMediaElementSource(audioEl);
       webAudioSourceNode.connect(webAudioAnalyser);
-      webAudioAnalyser.connect(webAudioCtx.destination);
-      webAudioFreqData = new Uint8Array(webAudioAnalyser.frequencyBinCount);
-      webAudioReady = true;
     }
     resumeWebAudioIfSuspended();
     return true;
@@ -8178,59 +9488,62 @@ function ensureWebAudioAnalyserForUrl(url) {
   }
 }
 
-function readWebAudioBands16(outBands) {
-  if (!webAudioReady || !webAudioAnalyser || !webAudioFreqData || !state.isPlaying || audioEl.paused) {
-    return 0;
+/* 读取真实 Web Audio 52 路独立对数频段（36Hz → 14kHz），返回 { maxVal, lowEnergy, midEnergy, highEnergy } */
+function readWebAudioPerBarFft(outBars) {
+  const res = { maxVal: 0, lowEnergy: 0, midEnergy: 0, highEnergy: 0 };
+  const audioLive = (audioEl && !audioEl.paused) || synthEngine.active;
+  if (!webAudioReady || !webAudioAnalyser || !webAudioFreqData || !state.isPlaying || !audioLive) {
+    return res;
   }
   resumeWebAudioIfSuspended();
   webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
-  const sampleRate = webAudioCtx.sampleRate || 44100;
+  const sampleRate = (webAudioCtx && webAudioCtx.sampleRate) ? webAudioCtx.sampleRate : 44100;
   const binHz = sampleRate / webAudioAnalyser.fftSize;
-  const minF = 42;
-  const maxF = 11500;
+  const binCount = webAudioFreqData.length;
+  const minF = 36;
+  const maxF = 14000;
   const logMin = Math.log(minF);
-  const logMax = Math.log(maxF);
-  let maxVal = 0;
+  const logSpan = Math.log(maxF) - logMin;
 
-  for (let b = 0; b < 16; b++) {
-    const f0 = Math.exp(logMin + ((logMax - logMin) * b) / 16);
-    const f1 = Math.exp(logMin + ((logMax - logMin) * (b + 1)) / 16);
-    const i0 = Math.max(1, Math.floor(f0 / binHz));
-    const i1 = Math.min(webAudioFreqData.length - 1, Math.max(i0, Math.ceil(f1 / binHz)));
-    let sum = 0;
+  let lowSum = 0, lowCnt = 0;
+  let midSum = 0, midCnt = 0;
+  let highSum = 0, highCnt = 0;
+
+  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    const f0 = Math.exp(logMin + (logSpan * i) / SPECTRUM_BAR_COUNT);
+    const f1 = Math.exp(logMin + (logSpan * (i + 1)) / SPECTRUM_BAR_COUNT);
+    const fMid = Math.sqrt(f0 * f1);
+    const i0 = Math.max(1, Math.min(binCount - 1, Math.floor(f0 / binHz)));
+    const i1 = Math.max(i0, Math.min(binCount - 1, Math.ceil(f1 / binHz)));
+
+    let sumSq = 0;
     let cnt = 0;
     for (let k = i0; k <= i1; k++) {
-      sum += webAudioFreqData[k];
+      const nv = (webAudioFreqData[k] || 0) / 255;
+      sumSq += nv * nv;
       cnt++;
     }
-    // 对中高音做轻度人耳等响度补偿，避免只有中心鼓点在动
-    const tilt = 1.0 + (b / 15) * 0.42;
-    const v = Math.min(1, ((cnt ? sum / cnt : 0) / 255) * tilt);
-    outBands[b] = v;
-    if (v > maxVal) maxVal = v;
-  }
-  return maxVal;
-}
+    const rms = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
+    // 对中高频做轻度等响度补偿，保持真实频谱不对称特征（慢歌中频柔和、快歌低频与高频鲜明）
+    const u = i / (SPECTRUM_BAR_COUNT - 1);
+    const tilt = 0.92 + u * 0.56;
+    const val = Math.min(1, Math.pow(rms * tilt, 1.12));
+    outBars[i] = val;
+    if (val > res.maxVal) res.maxVal = val;
 
-function getTrackVisualizerProfile(track) {
-  const key = (track && (track.id || (track.title + '|' + track.artist))) || 'default';
-  let h = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
+    if (fMid <= 180) {
+      lowSum += val; lowCnt++;
+    } else if (fMid <= 3500) {
+      midSum += val; midCnt++;
+    } else {
+      highSum += val; highCnt++;
+    }
   }
-  const text = ((track && track.title) || '') + ' ' + ((track && track.artist) || '') + ' ' + ((track && track.genre) || '');
-  const isChill = /chill|轻柔|晚安|钢琴|民谣|失眠|安静|夜|雨|泪|慢|ballad|acoustic/i.test(text);
-  const isHighEnergy = /dj|rock|rap|hip|dance|electronic|edm|kpop|jpop|black|g-dragon|yoasobi|ado|摇滚|说唱|电音|燃/i.test(text);
-  const baseBpm = isChill ? (66 + (h % 18)) : (isHighEnergy ? (116 + (h % 28)) : (84 + (h % 32)));
-  return {
-    bpm: baseBpm,
-    bassBias: isChill ? 0.55 : (isHighEnergy ? 1.18 : (0.72 + ((h >>> 4) % 45) / 100)),
-    midBias: isChill ? 0.95 : (0.76 + ((h >>> 9) % 35) / 100),
-    highBias: isChill ? 0.42 : (isHighEnergy ? 1.12 : (0.55 + ((h >>> 14) % 50) / 100)),
-    syncopation: ((h >>> 19) % 4),
-    phaseShift: ((h >>> 22) % 314) / 100
-  };
+
+  res.lowEnergy = lowCnt > 0 ? (lowSum / lowCnt) : 0;
+  res.midEnergy = midCnt > 0 ? (midSum / midCnt) : 0;
+  res.highEnergy = highCnt > 0 ? (highSum / highCnt) : 0;
+  return res;
 }
 
 function renderLyricsSpectrumFrame(now) {
@@ -8245,256 +9558,194 @@ function renderLyricsSpectrumFrame(now) {
     canvas.height = Math.round(cssH * dpr);
     spectrumCanvasDpr = dpr;
   }
+  computeSpectrumBarLayout(cssW);
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+
+  const isLightTheme = state.theme === 'light';
+  const hasNativePcm = state.isPlaying && (now - lastNativeSpectrumTs) < 420;
+  const rawBars = new Float32Array(SPECTRUM_BAR_COUNT);
+  let lowTarget = 0;
+  let highTarget = 0;
+  let frameMax = 0;
+
+  if (state.isPlaying) {
+    spectrumNeedsDecay = true;
+    if (hasNativePcm) {
+      // Android 原生 1024-pt ExoPlayer PCM 16 段真频谱：按对数频率 36Hz → 14kHz 非对称映射至 52 根音柱
+      let nativeMax = 0;
+      for (let b = 0; b < 16; b++) {
+        if (liveNativeBands[b] > nativeMax) nativeMax = liveNativeBands[b];
+      }
+      if (nativeMax > spectrumAgcPeak) {
+        spectrumAgcPeak = spectrumAgcPeak * 0.45 + nativeMax * 0.55;
+      } else {
+        spectrumAgcPeak = Math.max(0.45, spectrumAgcPeak * 0.995);
+      }
+      const rmsFactor = Math.max(0.24, Math.min(1.12, (liveNativeRmsDb + 46) / 34));
+      let lowS = 0, lowC = 0, highS = 0, highC = 0;
+      for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+        const pos = (i / (SPECTRUM_BAR_COUNT - 1)) * 15;
+        const b0 = Math.floor(pos);
+        const b1 = Math.min(15, b0 + 1);
+        const mu = pos - b0;
+        const raw = liveNativeBands[b0] * (1 - mu) + liveNativeBands[b1] * mu;
+        const norm = Math.min(1, Math.pow((raw / spectrumAgcPeak) * rmsFactor, 1.15));
+        rawBars[i] = norm;
+        if (norm > frameMax) frameMax = norm;
+        if (i < 13) { lowS += norm; lowC++; }
+        else if (i >= 38) { highS += norm; highC++; }
+      }
+      lowTarget = lowC > 0 ? (lowS / lowC) : 0;
+      highTarget = highC > 0 ? (highS / highC) : 0;
+    } else if (!state.nativeExoActive) {
+      // Web / 桌面端真 Web Audio AnalyserNode FFT（支持 CORS 音频与 synthEngine）
+      const wa = readWebAudioPerBarFft(rawBars);
+      frameMax = wa.maxVal;
+      if (frameMax > 0.008) {
+        if (frameMax > spectrumAgcPeak) {
+          spectrumAgcPeak = spectrumAgcPeak * 0.42 + frameMax * 0.58;
+        } else {
+          spectrumAgcPeak = Math.max(0.36, spectrumAgcPeak * 0.995);
+        }
+        const agcScale = 1 / Math.max(0.36, spectrumAgcPeak);
+        for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+          rawBars[i] = Math.min(1, rawBars[i] * agcScale);
+        }
+        lowTarget = Math.min(1, wa.lowEnergy * agcScale);
+        highTarget = Math.min(1, wa.highEnergy * agcScale);
+      }
+    }
+  }
+
+  // 三频段音乐映射：低频驱动整体呼吸增益，高频驱动顶部微闪光晕（快起慢落 >= 0.84 衰减保持）
+  spectrumBassBreath = lowTarget > spectrumBassBreath
+    ? (spectrumBassBreath + (lowTarget - spectrumBassBreath) * 0.36)
+    : (spectrumBassBreath * 0.86 + lowTarget * 0.14);
+  if (!state.isPlaying && spectrumBassBreath < 0.003) spectrumBassBreath = 0;
+
+  spectrumHighSparkle = highTarget > spectrumHighSparkle
+    ? (spectrumHighSparkle + (highTarget - spectrumHighSparkle) * 0.42)
+    : (spectrumHighSparkle * 0.84 + highTarget * 0.16);
+  if (!state.isPlaying && spectrumHighSparkle < 0.003) spectrumHighSparkle = 0;
+
+  const bassBreathGain = 1.0 + spectrumBassBreath * 0.22;
+  let maxBar = 0;
+  let maxPeak = 0;
+
+  // 快起慢落平滑（上升 0.44 快起，下降 0.85 慢释放 >= 0.80；暂停时优雅缓落至 0）
+  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    const target = state.isPlaying ? Math.min(1, rawBars[i] * bassBreathGain) : 0;
+    const cur = spectrumFrontBars[i];
+    let nextVal = target > cur
+      ? (cur + (target - cur) * 0.44)
+      : (cur * 0.85 + target * 0.15);
+    if (!state.isPlaying && nextVal < 0.0025) nextVal = 0;
+    spectrumFrontBars[i] = nextVal;
+    if (nextVal > maxBar) maxBar = nextVal;
+
+    if (nextVal >= spectrumPeakDots[i]) {
+      spectrumPeakDots[i] = nextVal;
+      spectrumPeakVel[i] = 0;
+    } else {
+      spectrumPeakVel[i] = Math.min(0.022, spectrumPeakVel[i] + 0.0014);
+      let nextPeak = Math.max(nextVal, spectrumPeakDots[i] * 0.90 - spectrumPeakVel[i] * 0.5);
+      if (!state.isPlaying && nextPeak < 0.0025) nextPeak = 0;
+      spectrumPeakDots[i] = nextPeak;
+    }
+    if (spectrumPeakDots[i] > maxPeak) maxPeak = spectrumPeakDots[i];
+  }
 
   ctx.save();
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssW, cssH);
 
-  const curTrack = state.queue && state.queue[state.currentIndex];
-  const hasNativePcm = state.isPlaying && (now - lastNativeSpectrumTs) < 420;
-  const activeColor = getComputedStyle(document.documentElement).getPropertyValue('--cover-tint').trim() || '#fa233b';
-  const isLightTheme = state.theme === 'light';
-
-  // 优先读取真实歌曲 FFT：手机端走 ExoPlayer 1024 点原生 PCM；桌面预览端走 Web Audio AnalyserNode！
-  const bands16 = new Float32Array(16);
-  let frameMax = 0.08;
-  let usingRealAudio = false;
-  if (hasNativePcm) {
-    usingRealAudio = true;
-    for (let b = 0; b < 16; b++) {
-      bands16[b] = liveNativeBands[b];
-      if (bands16[b] > frameMax) frameMax = bands16[b];
-    }
-  } else if (state.isPlaying && !state.nativeExoActive && !synthEngine.active) {
-    const waMax = readWebAudioBands16(bands16);
-    if (waMax > 0.025) {
-      usingRealAudio = true;
-      frameMax = waMax;
-    }
-  }
-
-  let kickEnv = 0;
-  let vocalFlux = 0;
-  let trebleSpark = 0;
-  if (usingRealAudio) {
-    // 保留真实响度差异：提高 AGC 底线至 0.62 并叠加原生 RMS 能量门控，让轻柔民谣舒缓低伏、重鼓/副歌剧烈冲顶！
-    if (frameMax > spectrumAgcPeak) {
-      spectrumAgcPeak = spectrumAgcPeak * 0.42 + frameMax * 0.58;
-    } else {
-      spectrumAgcPeak = Math.max(0.62, spectrumAgcPeak * 0.994);
-    }
-    const rmsFactor = hasNativePcm
-      ? Math.max(0.28, Math.min(1.15, (liveNativeRmsDb + 46) / 34))
-      : 1.0;
-
-    let dLow = 0;
-    let dMid = 0;
-    let dHigh = 0;
-    for (let b = 0; b < 16; b++) {
-      const diff = Math.max(0, bands16[b] - spectrumPrevBands[b]);
-      spectrumPrevBands[b] = bands16[b];
-      if (b <= 3) dLow += diff;
-      else if (b <= 10) dMid += diff;
-      else dHigh += diff;
-    }
-    const prevK = renderLyricsSpectrumFrame._kickEnv || 0;
-    const prevM = renderLyricsSpectrumFrame._midEnv || 0;
-    const prevH = renderLyricsSpectrumFrame._highEnv || 0;
-    kickEnv = Math.max(dLow > 0.11 ? Math.min(1, dLow * 2.1) : 0, prevK * 0.80);
-    vocalFlux = Math.max(dMid > 0.10 ? Math.min(1, dMid * 1.45) : 0, prevM * 0.84);
-    trebleSpark = Math.max(dHigh > 0.08 ? Math.min(1, dHigh * 1.75) : 0, prevH * 0.78);
-    renderLyricsSpectrumFrame._kickEnv = kickEnv;
-    renderLyricsSpectrumFrame._midEnv = vocalFlux;
-    renderLyricsSpectrumFrame._highEnv = trebleSpark;
-
-    for (let b = 0; b < 16; b++) {
-      const norm = Math.min(1, (bands16[b] / spectrumAgcPeak) * rmsFactor);
-      const lift = b <= 3
-        ? (1 + kickEnv * 0.42)
-        : (b <= 10 ? (1 + vocalFlux * 0.26) : (1 + trebleSpark * 0.34));
-      bands16[b] = Math.min(1, Math.pow(norm, 1.35) * lift);
-    }
-  } else if (state.isPlaying) {
-    // 桌面浏览器跨域音频无法读 PCM 时的单曲指纹律动（每首歌独立 BPM/低鼓/人声/高频配比 + 歌词段落强弱，绝不千篇一律）
-    const prof = getTrackVisualizerProfile(curTrack);
-    const t = Number(state.currentTime || 0);
-    const beatHz = prof.bpm / 60;
-    const beatPhase = (t * beatHz) % 1;
-    const barPhase = ((t * beatHz) / 4) % 1;
-    // 副歌/主歌自然起伏（按曲目进度呈现前奏渐起 → 副歌高潮 → 尾奏渐落）
-    const dur = Math.max(30, Number(state.duration || 210));
-    const songProg = Math.max(0, Math.min(1, t / dur));
-    const sectionEnv = songProg < 0.08
-      ? (0.32 + (songProg / 0.08) * 0.48)
-      : (songProg > 0.90 ? Math.max(0.22, 1 - ((songProg - 0.90) / 0.10) * 0.78) : (0.68 + 0.32 * Math.sin(songProg * Math.PI * 5 + prof.phaseShift)));
-    const kickHit = Math.exp(-beatPhase * (prof.syncopation === 0 ? 7.5 : 9.2));
-    const snareHit = Math.exp(-(((beatPhase + 0.5) % 1) * 11.0)) * (prof.syncopation >= 2 ? 0.92 : 0.65);
-    const hihatTick = Math.exp(-(((t * beatHz * 2) % 1) * 14.0));
-    kickEnv = Math.min(1, kickHit * prof.bassBias * sectionEnv);
-    vocalFlux = Math.min(1, (0.35 + 0.65 * Math.abs(Math.sin(t * (1.8 + prof.syncopation * 0.5) + prof.phaseShift))) * prof.midBias * sectionEnv);
-    trebleSpark = Math.min(1, (hihatTick * 0.65 + snareHit * 0.55) * prof.highBias * sectionEnv);
-    for (let b = 0; b < 16; b++) {
-      let val = 0.04;
-      if (b <= 3) {
-        val = (0.14 + kickHit * 0.82) * prof.bassBias * (1 - b * 0.08);
-      } else if (b <= 10) {
-        const wave = 0.5 + 0.5 * Math.sin(t * (2.4 + b * 0.42) + prof.phaseShift + barPhase * Math.PI * 2);
-        val = (0.12 + wave * 0.56 + snareHit * 0.32) * prof.midBias;
-      } else {
-        const shimmer = 0.5 + 0.5 * Math.cos(t * (4.1 + b * 0.75) + prof.phaseShift * 2);
-        val = (0.06 + shimmer * 0.36 + hihatTick * 0.48) * prof.highBias;
-      }
-      bands16[b] = Math.max(0.03, Math.min(1, val * sectionEnv));
-    }
-  } else {
-    renderLyricsSpectrumFrame._kickEnv = 0;
-    renderLyricsSpectrumFrame._midEnv = 0;
-    renderLyricsSpectrumFrame._highEnv = 0;
-    for (let b = 0; b < 16; b++) {
-      spectrumPrevBands[b] = 0;
-      bands16[b] = 0.022;
-    }
-  }
-
-  // 高辨识度全频段映射（低音重鼓中心发力 + 人声中频自然舒展 + 高频镲片灵动跳尖，不再强行压成同一座钟形山丘）
-  const half = (SPECTRUM_BAR_COUNT - 1) * 0.5;
-  const rawBars = new Float32Array(SPECTRUM_BAR_COUNT);
-  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
-    const dist = Math.abs(i - half) / half;
-    const sideOffset = i < half ? 0 : 0.38;
-    const bandPos = Math.min(15, Math.pow(dist, 0.92) * 14.6 + sideOffset);
-    const b0 = Math.min(15, Math.floor(bandPos));
-    const b1 = Math.min(15, b0 + 1);
-    const mu = bandPos - b0;
-    const energy = bands16[b0] * (1 - mu) + bands16[b1] * mu;
-    const edgeTaper = 0.42 + 0.58 * Math.pow(Math.cos(dist * Math.PI * 0.46), 0.52);
-    rawBars[i] = Math.max(0.022, Math.min(1, energy * edgeTaper));
-  }
-
-  // 锐利独立阻尼 + 重力加速度峰值珠点（收紧相邻平滑权重 0.10/0.80/0.10，每根柱子的律动棱角清晰可辨！）
-  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
-    const l = Math.max(0, i - 1);
-    const r = Math.min(SPECTRUM_BAR_COUNT - 1, i + 1);
-    const target = rawBars[l] * 0.10 + rawBars[i] * 0.80 + rawBars[r] * 0.10;
-
-    const cur = spectrumFrontBars[i];
-    spectrumFrontBars[i] = cur + (target - cur) * (target > cur ? 0.72 : 0.19);
-    if (spectrumFrontBars[i] >= spectrumPeakDots[i]) {
-      spectrumPeakDots[i] = spectrumFrontBars[i];
-      spectrumPeakVel[i] = 0;
-    } else {
-      spectrumPeakVel[i] = Math.min(0.036, spectrumPeakVel[i] + 0.0022);
-      spectrumPeakDots[i] = Math.max(spectrumFrontBars[i], spectrumPeakDots[i] - spectrumPeakVel[i]);
-    }
-  }
-
-  const secondaryColor = getComputedStyle(document.documentElement).getPropertyValue('--cover-secondary').trim() || '#38bdf8';
-  const baseY = cssH - 13;
-  const maxH = cssH - 18;
-  const stepX = cssW / SPECTRUM_BAR_COUNT;
-  const barW = Math.max(1.7, Math.min(2.4, stepX * 0.46));
-
-  // 第 1 层：低鼓呼吸中央光晕（随踢鼓能量在正中地平线柔光扩散）
-  if (kickEnv > 0.04) {
-    ctx.save();
-    const bloomR = cssW * (0.22 + kickEnv * 0.14);
-    const bloomGrad = ctx.createRadialGradient(cssW * 0.5, baseY, 2, cssW * 0.5, baseY, bloomR);
-    bloomGrad.addColorStop(0, activeColor);
-    bloomGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = (isLightTheme ? 0.16 : 0.26) * kickEnv;
-    ctx.fillStyle = bloomGrad;
-    ctx.fillRect(0, 0, cssW, baseY);
-    ctx.restore();
-  }
-
-  // 第 2 层：双波段交错流光浪幕（主封面色基波 + 副色调泛音错位波）
-  const drawWaveRibbon = (color, alpha, scaleH, shiftPx) => {
-    const g = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
-    g.addColorStop(0, color);
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(0, baseY);
+  // 暂停且所有束柱与光晕已缓落至 0：保持 100% 透明静止，停止重绘！
+  if (!state.isPlaying && maxBar < 0.003 && maxPeak < 0.003) {
     for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
-      const x = i * stepX + stepX * 0.5 + shiftPx;
-      const y = baseY - Math.max(2, spectrumFrontBars[i] * maxH * scaleH);
-      if (i === 0) {
-        ctx.lineTo(x, y);
-      } else {
-        const px = (i - 1) * stepX + stepX * 0.5 + shiftPx;
-        const py = baseY - Math.max(2, spectrumFrontBars[i - 1] * maxH * scaleH);
-        ctx.quadraticCurveTo(px, py, (px + x) * 0.5, (py + y) * 0.5);
-      }
+      spectrumFrontBars[i] = 0;
+      spectrumPeakDots[i] = 0;
+      spectrumPeakVel[i] = 0;
     }
-    ctx.lineTo(cssW, baseY);
-    ctx.closePath();
-    ctx.fill();
+    spectrumBassBreath = 0;
+    spectrumHighSparkle = 0;
+    spectrumNeedsDecay = false;
     ctx.restore();
-  };
-  drawWaveRibbon(secondaryColor, isLightTheme ? 0.12 : 0.20, 0.78, 3);
-  drawWaveRibbon(activeColor, isLightTheme ? 0.18 : 0.28, 0.96, 0);
-
-  // 第 3 层：56 根高精居中对称律动音柱（珍珠白冠顶 → 封面色中腰 → 透明微雾）
-  const barGrad = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
-  if (isLightTheme) {
-    barGrad.addColorStop(0, activeColor);
-    barGrad.addColorStop(0.58, 'rgba(24, 28, 38, 0.44)');
-    barGrad.addColorStop(1, 'rgba(24, 28, 38, 0.08)');
-  } else {
-    barGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-    barGrad.addColorStop(0.42, activeColor);
-    barGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
+    return;
   }
-  ctx.fillStyle = barGrad;
 
+  // 100% 透明画布：束柱纵向渐变光晕 + 疏密有层次的立体音柱 + 高频微闪峰点（零黑框/零边框/零暗角）
+  const rootCs = getComputedStyle(document.documentElement);
+  const tintRgbCsv = rootCs.getPropertyValue('--cover-tint-rgb').trim() || '250, 35, 59';
+  const secRgbCsv = rootCs.getPropertyValue('--cover-secondary-rgb').trim() || tintRgbCsv;
+  const baseY = cssH - 4;
+  const maxH = cssH - 12;
+
+  // 第 1 层：柔和纵向渐变光晕（仅包裹活跃束柱，顶部与底部均平滑衰减至 alpha=0，绝不触碰画布四角）
   for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
-    const h = Math.max(2.0, spectrumFrontBars[i] * maxH);
-    const x = i * stepX + (stepX - barW) * 0.5;
+    const val = spectrumFrontBars[i];
+    if (val < 0.04) continue;
+    const h = val * maxH * 0.94;
+    const bw = spectrumBarW[i];
+    const glowW = bw * 3.0;
+    const gx = spectrumBarX[i] + bw * 0.5 - glowW * 0.5;
+    const gy = Math.max(3, baseY - h - 5);
+    const gh = Math.max(4, baseY - gy);
+    const haloGrad = ctx.createLinearGradient(0, gy, 0, baseY);
+    const haloAlpha = (isLightTheme ? 0.16 : 0.24) * Math.min(1, val * 1.15);
+    haloGrad.addColorStop(0, 'rgba(' + tintRgbCsv + ', 0)');
+    haloGrad.addColorStop(0.28, isLightTheme ? ('rgba(' + tintRgbCsv + ', ' + haloAlpha.toFixed(3) + ')') : ('rgba(255, 255, 255, ' + (haloAlpha * 0.85).toFixed(3) + ')'));
+    haloGrad.addColorStop(0.65, 'rgba(' + tintRgbCsv + ', ' + (haloAlpha * 0.72).toFixed(3) + ')');
+    haloGrad.addColorStop(1, 'rgba(' + tintRgbCsv + ', 0)');
+    ctx.fillStyle = haloGrad;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(gx, gy, glowW, gh, glowW * 0.5);
+    else ctx.rect(gx, gy, glowW, gh);
+    ctx.fill();
+  }
+
+  // 第 2 层：疏密分明、纵向渐变发光的立体声波束柱（亮顶 → 饱和主色柱身 → 副色过渡 → 无缝淡出）
+  const tipSparkBoost = Math.min(0.10, spectrumHighSparkle * 0.12);
+  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    const val = spectrumFrontBars[i];
+    if (val < 0.004) continue;
+    const h = Math.max(1.8, val * maxH * 0.94);
+    const x = spectrumBarX[i];
+    const bw = spectrumBarW[i];
     const y = baseY - h;
+    const beamGrad = ctx.createLinearGradient(0, y, 0, baseY);
+    if (isLightTheme) {
+      beamGrad.addColorStop(0, 'rgba(' + tintRgbCsv + ', ' + Math.min(0.98, 0.86 + tipSparkBoost).toFixed(2) + ')');
+      beamGrad.addColorStop(0.48, 'rgba(' + tintRgbCsv + ', 0.48)');
+      beamGrad.addColorStop(0.82, 'rgba(' + secRgbCsv + ', 0.18)');
+      beamGrad.addColorStop(1, 'rgba(' + tintRgbCsv + ', 0)');
+    } else {
+      beamGrad.addColorStop(0, 'rgba(255, 255, 255, ' + Math.min(1, 0.90 + tipSparkBoost).toFixed(2) + ')');
+      beamGrad.addColorStop(0.36, 'rgba(' + tintRgbCsv + ', 0.78)');
+      beamGrad.addColorStop(0.76, 'rgba(' + secRgbCsv + ', 0.30)');
+      beamGrad.addColorStop(1, 'rgba(' + tintRgbCsv + ', 0)');
+    }
+    ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x, y, barW, h, 2) : ctx.rect(x, y, barW, h);
+    if (ctx.roundRect) ctx.roundRect(x, y, bw, h, bw * 0.5);
+    else ctx.rect(x, y, bw, h);
     ctx.fill();
   }
 
-  // 第 4 层：0.5px 极细发光地平线
-  const floorGrad = ctx.createLinearGradient(0, baseY, cssW, baseY);
-  floorGrad.addColorStop(0, 'rgba(255,255,255,0)');
-  floorGrad.addColorStop(0.5, isLightTheme ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.24)');
-  floorGrad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = floorGrad;
-  ctx.fillRect(0, baseY + 0.5, cssW, 0.6);
-
-  // 第 5 层：物理渐变玻璃桌面镜面倒影
-  ctx.save();
-  const refGrad = ctx.createLinearGradient(0, baseY + 1.5, 0, baseY + 11.5);
-  refGrad.addColorStop(0, isLightTheme ? activeColor : 'rgba(255, 255, 255, 0.44)');
-  refGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.globalAlpha = isLightTheme ? 0.24 : 0.34;
-  ctx.fillStyle = refGrad;
-  for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
-    const rh = Math.min(10, Math.max(1.2, spectrumFrontBars[i] * maxH * 0.24));
-    const x = i * stepX + (stepX - barW) * 0.5;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x, baseY + 1.8, barW, rh, 1.5) : ctx.rect(x, baseY + 1.8, barW, rh);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // 第 6 层：带重力下落与高频微闪的峰值珠点
+  // 第 3 层：高频镲片微闪峰值珠点（仅在能量活跃时轻盈浮现，随暂停自然消隐）
   for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
     const pVal = spectrumPeakDots[i];
-    if (pVal > 0.14) {
-      const py = baseY - Math.max(4, pVal * maxH) - 2.6;
-      const px = i * stepX + (stepX - barW) * 0.5;
-      if (py >= 1.5) {
-        const spark = Math.min(1, 0.58 + trebleSpark * 0.35 + (pVal - spectrumFrontBars[i]) * 2.2);
-        ctx.fillStyle = isLightTheme ? activeColor : ('rgba(255, 255, 255, ' + spark.toFixed(2) + ')');
+    if (pVal > 0.08) {
+      const py = baseY - Math.max(3, pVal * maxH * 0.94) - 2.8;
+      if (py >= 2.5) {
+        const bw = spectrumBarW[i];
+        const px = spectrumBarX[i] + bw * 0.5;
+        const spark = Math.min(0.95, 0.45 + spectrumHighSparkle * 0.38 + (pVal - spectrumFrontBars[i]) * 1.4);
+        ctx.fillStyle = isLightTheme
+          ? ('rgba(' + tintRgbCsv + ', ' + spark.toFixed(2) + ')')
+          : ('rgba(255, 255, 255, ' + spark.toFixed(2) + ')');
         ctx.beginPath();
-        ctx.arc(px + barW * 0.5, py, 0.95 + (spark > 0.85 ? 0.2 : 0), 0, Math.PI * 2);
+        ctx.arc(px, py, 0.85 + (spark > 0.78 ? 0.20 : 0), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -8503,50 +9754,997 @@ function renderLyricsSpectrumFrame(now) {
   ctx.restore();
 }
 
-(function initSmoothSeekScrubber() {
-  const wrap = document.getElementById('smoothSeekWrap');
-  if (!wrap) return;
+/* =========================================================================
+   100% 纯主题色 5 瓣 Apple Music（iOS 17–26 WebGL Shader）流体背景引擎 + 2D 自动降级
+   - 彻底移除任何封面纹理采样，绝不出现放大的专辑图轮廓或文字，只呈现纯净高级的五色流光色池！
+   - 单调连续相位 u_time += dt * flowRate（0% 播放/暂停闪烁），切歌 1.8s 精确烘焙平滑溶色
+   - 暗色模式宝石光泽与柔膝亮度守卫（luma ~0.48），浅色模式清透多色粉彩丝绸，8-bit 防色带微抖动
+   ========================================================================= */
+const appleMeshState = {
+  inited: false,
+  mode: 'none', // 'webgl' | '2d' | 'none'
+  readyMarked: false,
+  canvas: null,
+  gl: null,
+  ctx2d: null,
+  prog: null,
+  locs: null,
+  time: 12.0,
+  flowRate: 0.22,
+  warmth: 0,
+  isLight: 0,
+  crossfade: 1.0,
+  hasInitialPalette: false,
+  colorsOld: new Float32Array([
+    0.78, 0.20, 0.16,
+    0.45, 0.14, 0.24,
+    0.88, 0.38, 0.18,
+    0.66, 0.22, 0.34,
+    0.10, 0.05, 0.08
+  ]),
+  colorsNew: new Float32Array([
+    0.78, 0.20, 0.16,
+    0.45, 0.14, 0.24,
+    0.88, 0.38, 0.18,
+    0.66, 0.22, 0.34,
+    0.10, 0.05, 0.08
+  ])
+};
 
-  function calcRatio(clientX) {
-    const rect = wrap.getBoundingClientRect();
-    if (!rect.width) return 0;
-    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+function smoothstepCubic01(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+function createWebglShader(gl, type, src) {
+  const sh = gl.createShader(type);
+  if (!sh) return null;
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    try { gl.deleteShader(sh); } catch (_) {}
+    return null;
+  }
+  return sh;
+}
+
+function initAppleMeshWebgl() {
+  if (appleMeshState.inited) return appleMeshState.mode !== 'none';
+  const canvas = document.getElementById('appleMeshWebglCanvas');
+  if (!canvas) return false;
+  appleMeshState.inited = true;
+  appleMeshState.canvas = canvas;
+  appleMeshState.isLight = state.theme === 'light' ? 1.0 : 0.0;
+  canvas.width = 180;
+  canvas.height = 320;
+
+  let gl = null;
+  try {
+    const opts = { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, powerPreference: 'low-power' };
+    gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
+  } catch (_) {
+    gl = null;
   }
 
-  function previewAt(clientX) {
-    const r = calcRatio(clientX);
-    const pct = (r * 100).toFixed(2) + '%';
-    document.getElementById('smoothSeekFill').style.width = pct;
-    document.getElementById('smoothSeekThumb').style.left = pct;
-    document.getElementById('seekCurrentTime').textContent = formatTime(r * (state.duration || 30));
-    return r;
+  if (gl) {
+    const vertSrc = [
+      'attribute vec2 a_pos;',
+      'varying vec2 v_uv;',
+      'void main() {',
+      '  v_uv = a_pos * 0.5 + 0.5;',
+      '  gl_Position = vec4(a_pos, 0.0, 1.0);',
+      '}'
+    ].join('\n');
+
+    const fragSrc = [
+      'precision mediump float;',
+      'varying vec2 v_uv;',
+      'uniform float u_time;',
+      'uniform vec2 u_resolution;',
+      'uniform float u_crossfade;',
+      'uniform float u_isLight;',
+      'uniform vec3 u_colorsOld[5];',
+      'uniform vec3 u_colorsNew[5];',
+      'uniform float u_warmth;',
+      '',
+      'float softKnee(float x) {',
+      '  return x / (1.0 + x);',
+      '}',
+      '',
+      'vec3 evalPureFluidMesh(vec2 wp, vec3 c0, vec3 c1, vec3 c2, vec3 c3, vec3 c4, float t) {',
+      '  // 5 瓣大跨度宽幅李萨如流光轨道（横跨四角与边缘 ±0.54，拒绝聚团发灰）',
+      '  vec2 p0 = vec2(-0.34 + 0.24 * cos(t * 0.19 + 0.3),  0.42 + 0.18 * sin(t * 0.15 + 0.6));',
+      '  vec2 p1 = vec2( 0.36 + 0.22 * sin(t * 0.16 + 1.4),  0.24 + 0.28 * cos(t * 0.18 + 1.1));',
+      '  vec2 p2 = vec2(-0.32 + 0.26 * sin(t * 0.17 + 2.9), -0.36 + 0.22 * cos(t * 0.14 + 2.3));',
+      '  vec2 p3 = vec2( 0.32 + 0.24 * cos(t * 0.14 + 4.2), -0.34 + 0.24 * sin(t * 0.17 + 3.6));',
+      '  vec2 p4 = vec2( 0.18 * sin(t * 0.12 + 5.1),         0.20 * cos(t * 0.11 + 4.7));',
+      '  float w0 = exp(-dot(wp - p0, wp - p0) * 3.55);',
+      '  float w1 = exp(-dot(wp - p1, wp - p1) * 3.45);',
+      '  float w2 = exp(-dot(wp - p2, wp - p2) * 3.60);',
+      '  float w3 = exp(-dot(wp - p3, wp - p3) * 3.50);',
+      '  float w4 = exp(-dot(wp - p4, wp - p4) * 2.20) * 0.58;',
+      '  float wSum = w0 + w1 + w2 + w3 + w4 + 0.001;',
+      '  return (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / wSum;',
+      '}',
+      '',
+      'void main() {',
+      '  float aspect = u_resolution.x / max(1.0, u_resolution.y);',
+      '  vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);',
+      '  float r = length(p);',
+      '  float ang = 0.48 * sin(u_time * 0.16 + r * 1.75) + 0.28 * cos(u_time * 0.12 - p.y * 1.45);',
+      '  float ca = cos(ang);',
+      '  float sa = sin(ang);',
+      '  vec2 wp = mat2(ca, -sa, sa, ca) * p;',
+      '  wp.x += 0.16 * sin(wp.y * 2.2 + u_time * 0.22) + 0.08 * cos(wp.x * 1.8 - u_time * 0.17);',
+      '  wp.y += 0.16 * cos(wp.x * 2.0 - u_time * 0.19) + 0.08 * sin(wp.y * 1.6 + u_time * 0.15);',
+      '',
+      '  vec3 meshOld = evalPureFluidMesh(wp, u_colorsOld[0], u_colorsOld[1], u_colorsOld[2], u_colorsOld[3], u_colorsOld[4], u_time);',
+      '  vec3 meshNew = evalPureFluidMesh(wp, u_colorsNew[0], u_colorsNew[1], u_colorsNew[2], u_colorsNew[3], u_colorsNew[4], u_time);',
+      '  vec3 col = mix(meshOld, meshNew, u_crossfade);',
+      '',
+      '  // 鲜活宝石色饱和增强 + 暗色模式柔膝峰值保护（luma 上限 ~0.48，饱满清澈不发闷灰）',
+      '  float avgC = (col.r + col.g + col.b) / 3.0;',
+      '  vec3 satCol = clamp(vec3(avgC) + (col - vec3(avgC)) * 1.28, 0.0, 1.0);',
+      '  float luma = dot(satCol, vec3(0.2126, 0.7152, 0.0722));',
+      '  float excess = max(0.0, luma - 0.42);',
+      '  float guardedLuma = 0.42 + 0.14 * softKnee(excess * 2.8);',
+      '  float lumaScale = luma > 0.42 ? (guardedLuma / max(luma, 0.001)) : 0.94;',
+      '  float vig = 0.84 + 0.16 * (1.0 - clamp(r * 0.88, 0.0, 1.0));',
+      '  vec3 darkCol = clamp(satCol * lumaScale * vig * (1.0 + u_warmth), 0.03, 0.92);',
+      '',
+      '  // 浅色模式清透多色粉彩丝绸（保留清晰粉/蓝/金多色流动层次，同时深墨文字锐利可读）',
+      '  vec3 pastel = mix(vec3(0.958, 0.964, 0.986), clamp(satCol * 0.62 + vec3(0.38), 0.0, 1.0), 0.64);',
+      '  vec3 lightCol = clamp(pastel * (1.0 + u_warmth * 0.40), 0.68, 0.985);',
+      '',
+      '  vec3 finalCol = mix(darkCol, lightCol, u_isLight);',
+      '  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;',
+      '  gl_FragColor = vec4(clamp(finalCol + dither, 0.0, 1.0), 1.0);',
+      '}'
+    ].join('\n');
+
+    const vs = createWebglShader(gl, gl.VERTEX_SHADER, vertSrc);
+    const fs = createWebglShader(gl, gl.FRAGMENT_SHADER, fragSrc);
+    if (vs && fs) {
+      const prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+        const posLoc = gl.getAttribLocation(prog, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+
+        appleMeshState.gl = gl;
+        appleMeshState.prog = prog;
+        appleMeshState.locs = {
+          u_time: gl.getUniformLocation(prog, 'u_time'),
+          u_resolution: gl.getUniformLocation(prog, 'u_resolution'),
+          u_crossfade: gl.getUniformLocation(prog, 'u_crossfade'),
+          u_isLight: gl.getUniformLocation(prog, 'u_isLight'),
+          u_colorsOld: gl.getUniformLocation(prog, 'u_colorsOld[0]'),
+          u_colorsNew: gl.getUniformLocation(prog, 'u_colorsNew[0]'),
+          u_warmth: gl.getUniformLocation(prog, 'u_warmth')
+        };
+        appleMeshState.mode = 'webgl';
+        return true;
+      }
+    }
+  }
+
+  // 自动降级至 2D Canvas 同款 5 色纯主题流体渲染器（同样单调时间、零闪跳、无封面图）
+  try {
+    const ctx2d = canvas.getContext('2d');
+    if (ctx2d) {
+      appleMeshState.ctx2d = ctx2d;
+      appleMeshState.mode = '2d';
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
+function setAppleMeshTargetPalette(c0Rgb, c1Rgb, c2Rgb, c3Rgb, c4Rgb) {
+  const safeDeep = c4Rgb || [28, 22, 34];
+  const nextArr = [
+    (c0Rgb[0] || 180) / 255, (c0Rgb[1] || 50) / 255, (c0Rgb[2] || 40) / 255,
+    (c1Rgb[0] || 110) / 255, (c1Rgb[1] || 45) / 255, (c1Rgb[2] || 75) / 255,
+    (c2Rgb[0] || 200) / 255, (c2Rgb[1] || 80) / 255, (c2Rgb[2] || 50) / 255,
+    (c3Rgb[0] || 160) / 255, (c3Rgb[1] || 95) / 255, (c3Rgb[2] || 135) / 255,
+    (safeDeep[0] || 24) / 255, (safeDeep[1] || 18) / 255, (safeDeep[2] || 30) / 255
+  ];
+
+  if (!appleMeshState.hasInitialPalette) {
+    for (let i = 0; i < 15; i++) {
+      appleMeshState.colorsOld[i] = nextArr[i];
+      appleMeshState.colorsNew[i] = nextArr[i];
+    }
+    appleMeshState.crossfade = 1.0;
+    appleMeshState.hasInitialPalette = true;
+    return;
+  }
+
+  // 精确烘焙当前过渡中间色进 Old，再以 1.8s 丝滑溶入 New（连点下一首也 0 跳帧！）
+  const e = smoothstepCubic01(appleMeshState.crossfade);
+  for (let i = 0; i < 15; i++) {
+    appleMeshState.colorsOld[i] = appleMeshState.colorsOld[i] + (appleMeshState.colorsNew[i] - appleMeshState.colorsOld[i]) * e;
+    appleMeshState.colorsNew[i] = nextArr[i];
+  }
+  appleMeshState.crossfade = 0.0;
+}
+
+function renderAppleMesh2dFallback(easedCf) {
+  const ctx = appleMeshState.ctx2d;
+  const c = appleMeshState.canvas;
+  if (!ctx || !c) return;
+  const w = c.width;
+  const h = c.height;
+  const t = appleMeshState.time;
+  const isL = appleMeshState.isLight;
+  const mixCol = function (idx) {
+    const o = idx * 3;
+    const r = appleMeshState.colorsOld[o] + (appleMeshState.colorsNew[o] - appleMeshState.colorsOld[o]) * easedCf;
+    const g = appleMeshState.colorsOld[o + 1] + (appleMeshState.colorsNew[o + 1] - appleMeshState.colorsOld[o + 1]) * easedCf;
+    const b = appleMeshState.colorsOld[o + 2] + (appleMeshState.colorsNew[o + 2] - appleMeshState.colorsOld[o + 2]) * easedCf;
+    const dr = Math.min(0.68, r * 0.78), dg = Math.min(0.68, g * 0.78), db = Math.min(0.72, b * 0.78);
+    const lr = 0.958 * 0.36 + (r * 0.62 + 0.38) * 0.64;
+    const lg = 0.964 * 0.36 + (g * 0.62 + 0.38) * 0.64;
+    const lb = 0.986 * 0.36 + (b * 0.62 + 0.38) * 0.64;
+    const fr = Math.round((dr + (lr - dr) * isL) * 255);
+    const fg = Math.round((dg + (lg - dg) * isL) * 255);
+    const fb = Math.round((db + (lb - db) * isL) * 255);
+    return fr + ',' + fg + ',' + fb;
+  };
+  ctx.fillStyle = 'rgb(' + mixCol(4) + ')';
+  ctx.fillRect(0, 0, w, h);
+  const orbs = [
+    { x: w * (0.20 + 0.24 * Math.cos(t * 0.19)), y: h * (0.18 + 0.18 * Math.sin(t * 0.15)), r: w * 0.96, col: mixCol(0) },
+    { x: w * (0.82 + 0.20 * Math.sin(t * 0.16 + 1.4)), y: h * (0.34 + 0.24 * Math.cos(t * 0.18)), r: w * 0.94, col: mixCol(1) },
+    { x: w * (0.22 + 0.24 * Math.sin(t * 0.17 + 2.9)), y: h * (0.78 + 0.18 * Math.cos(t * 0.14)), r: w * 0.92, col: mixCol(2) },
+    { x: w * (0.80 + 0.22 * Math.cos(t * 0.14 + 4.2)), y: h * (0.76 + 0.20 * Math.sin(t * 0.17)), r: w * 0.90, col: mixCol(3) }
+  ];
+  for (let i = 0; i < orbs.length; i++) {
+    const o = orbs[i];
+    const g = ctx.createRadialGradient(o.x, o.y, 4, o.x, o.y, o.r);
+    g.addColorStop(0, 'rgba(' + o.col + ', 0.90)');
+    g.addColorStop(1, 'rgba(' + o.col + ', 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
+function renderAppleMeshFrame(now, dtSec, smoothedBass) {
+  if (!state.fullPlayerOpen) return;
+  if (!appleMeshState.inited) initAppleMeshWebgl();
+  if (appleMeshState.mode === 'none') return;
+
+  const dt = Math.min(0.05, Math.max(0.004, dtSec || 0.016));
+  const targetFlow = state.isPlaying ? (1.0 + smoothedBass * 0.18) : 0.22;
+  const targetWarmth = state.isPlaying ? (smoothedBass * 0.022) : 0.0;
+  const targetLight = state.theme === 'light' ? 1.0 : 0.0;
+
+  // 平滑惯性加减速（tau≈0.65s），播放/暂停 0% 亮度闪跳！
+  const flowAlpha = 1 - Math.exp(-dt / 0.65);
+  const warmthAlpha = 1 - Math.exp(-dt / 0.70);
+  const lightAlpha = 1 - Math.exp(-dt / 0.22);
+
+  appleMeshState.flowRate += (targetFlow - appleMeshState.flowRate) * flowAlpha;
+  appleMeshState.warmth += (targetWarmth - appleMeshState.warmth) * warmthAlpha;
+  appleMeshState.isLight += (targetLight - appleMeshState.isLight) * lightAlpha;
+  if (Math.abs(appleMeshState.isLight - targetLight) < 0.002) appleMeshState.isLight = targetLight;
+
+  appleMeshState.time += dt * appleMeshState.flowRate;
+
+  if (appleMeshState.crossfade < 1.0) {
+    appleMeshState.crossfade = Math.min(1.0, appleMeshState.crossfade + dt / 1.8);
+  }
+  const easedCf = smoothstepCubic01(appleMeshState.crossfade);
+
+  if (appleMeshState.mode === 'webgl' && appleMeshState.gl && appleMeshState.prog && appleMeshState.locs) {
+    const gl = appleMeshState.gl;
+    const locs = appleMeshState.locs;
+    const c = appleMeshState.canvas;
+    gl.viewport(0, 0, c.width, c.height);
+    gl.useProgram(appleMeshState.prog);
+    gl.uniform1f(locs.u_time, appleMeshState.time);
+    gl.uniform2f(locs.u_resolution, c.width, c.height);
+    gl.uniform1f(locs.u_crossfade, easedCf);
+    gl.uniform1f(locs.u_isLight, appleMeshState.isLight);
+    gl.uniform3fv(locs.u_colorsOld, appleMeshState.colorsOld);
+    gl.uniform3fv(locs.u_colorsNew, appleMeshState.colorsNew);
+    gl.uniform1f(locs.u_warmth, appleMeshState.warmth);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  } else if (appleMeshState.mode === '2d') {
+    renderAppleMesh2dFallback(easedCf);
+  }
+
+  if (!appleMeshState.readyMarked) {
+    appleMeshState.readyMarked = true;
+    if (appleMeshState.canvas) appleMeshState.canvas.classList.add('is-ready');
+    const meshBg = document.getElementById('fullAppleMeshBg');
+    if (meshBg) meshBg.classList.add('webgl-active');
+  }
+}
+
+let meshBeatPulseSmooth = 0;
+let meshDriftSpeedSmooth = 1.0;
+function updateBeatReactiveMesh(now, dtSec) {
+  const meshBg = document.getElementById('fullAppleMeshBg');
+  if (!meshBg) return;
+  let targetBeat = 0;
+  if (state.isPlaying && state.fpsMode !== '30') {
+    if ((now - lastNativeSpectrumTs) < 600) {
+      const bass = (liveNativeBands[0] + liveNativeBands[1] + liveNativeBands[2] + liveNativeBands[3]) * 0.25;
+      targetBeat = Math.max(0, Math.min(1.0, bass * 1.15));
+    } else if (webAudioReady && webAudioAnalyser && webAudioFreqData && ((audioEl && !audioEl.paused) || synthEngine.active)) {
+      try {
+        webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
+        const sr = (webAudioCtx && webAudioCtx.sampleRate) ? webAudioCtx.sampleRate : 44100;
+        const binHz = sr / webAudioAnalyser.fftSize;
+        const b0 = Math.max(1, Math.floor(36 / binHz));
+        const b1 = Math.min(webAudioFreqData.length - 1, Math.max(b0, Math.ceil(180 / binHz)));
+        let sum = 0;
+        let cnt = 0;
+        for (let i = b0; i <= b1; i++) {
+          sum += webAudioFreqData[i] || 0;
+          cnt++;
+        }
+        const avg = cnt > 0 ? (sum / (cnt * 255)) : 0;
+        targetBeat = Math.max(0, Math.min(1.0, avg * 1.25));
+      } catch (_) {}
+    }
+  }
+  // 极丝滑低频重度阻尼（起振 0.14、释放 0.92 保持率）：绝不闪跳，只为 WebGL 流体提供温润流速与 <=2.5% 微呼吸
+  const stepFactor = Math.max(0.4, Math.min(2.0, (dtSec || 0.016) * 60));
+  if (targetBeat > meshBeatPulseSmooth) {
+    meshBeatPulseSmooth += (targetBeat - meshBeatPulseSmooth) * Math.min(1, 0.14 * stepFactor);
+  } else {
+    const decayRetention = Math.pow(0.92, stepFactor);
+    meshBeatPulseSmooth = meshBeatPulseSmooth * decayRetention + targetBeat * (1 - decayRetention);
+  }
+  if (meshBeatPulseSmooth < 0.002) meshBeatPulseSmooth = 0;
+
+  meshDriftSpeedSmooth = 1.0 + meshBeatPulseSmooth * 0.22;
+  renderAppleMeshFrame(now, dtSec, meshBeatPulseSmooth);
+}
+
+/* =========================================================================
+   二阶阻尼弹簧物理求解器 + 程序化 Snell 定律光学透镜位移贴图（真折射 / 真凝结 / 真惯性回弹）
+   ========================================================================= */
+function stepDampedSpring(sp, dtSec) {
+  const step = Math.min(0.032, Math.max(0.001, dtSec || 0.016));
+  const subSteps = 2;
+  const h = step / subSteps;
+  for (let i = 0; i < subSteps; i++) {
+    const force = -sp.k * (sp.x - sp.target) - sp.c * sp.v;
+    const acc = force / (sp.m || 1);
+    sp.v += acc * h;
+    sp.x += sp.v * h;
+  }
+  return sp.x;
+}
+
+function isSpringSettled(sp, epsPos, epsVel) {
+  return Math.abs(sp.x - sp.target) < (epsPos || 0.001) && Math.abs(sp.v) < (epsVel || 0.002);
+}
+
+/* 程序化生成 Snell 定律圆角胶囊光学折射位移图（R=dx, G=dy）：边缘强弯折压缩 + 中心轻放大 */
+(function buildProceduralSeekLensMap() {
+  const mapImg = document.getElementById('lgSeekLensMapImg');
+  if (!mapImg) return;
+  try {
+    const W = 160;
+    const H = 80;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d');
+    const imgData = ctx.createImageData(W, H);
+    const d = imgData.data;
+    const halfW = W * 0.5;
+    const halfH = H * 0.5;
+    const rad = halfH - 2; // stadium cap radius
+    const boxHalfX = Math.max(0, halfW - rad - 2);
+    const bevelPx = rad * 0.52;
+
+    for (let y = 0; y < H; y++) {
+      const py = y + 0.5 - halfH;
+      for (let x = 0; x < W; x++) {
+        const px = x + 0.5 - halfW;
+        // Signed distance to rounded stadium
+        const qx = Math.abs(px) - boxHalfX;
+        const clampedX = Math.max(0, qx);
+        const distFromSpine = Math.sqrt(clampedX * clampedX + py * py);
+        const sdf = distFromSpine - rad; // < 0 inside
+
+        let dx = 0;
+        let dy = 0;
+        if (sdf < 0) {
+          const depth = -sdf;
+          const u = Math.min(1, depth / bevelPx); // 0 at outer glass rim -> 1 at inner dome
+          // Outward unit normal of the stadium rim
+          let nx = 0;
+          let ny = 0;
+          if (distFromSpine > 0.001) {
+            nx = (qx > 0 ? Math.sign(px) * clampedX : 0) / distFromSpine;
+            ny = py / distFromSpine;
+          }
+          // 边缘厚透镜 Snell 弯折（强径向折射） + 中心球面轻微放大（看清下方进度位置）
+          const rimBend = Math.pow(1 - u, 2.15) * 0.92;
+          const domeMag = u * 0.16;
+          dx = -nx * rimBend - (px / halfW) * domeMag;
+          dy = -ny * rimBend - (py / halfH) * domeMag * 1.15;
+        }
+        const idx = (y * W + x) * 4;
+        d[idx] = Math.max(0, Math.min(255, Math.round(128 + dx * 127)));
+        d[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 127)));
+        d[idx + 2] = 128;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    const url = c.toDataURL('image/png');
+    mapImg.setAttribute('href', url);
+    mapImg.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+  } catch (_) {}
+})();
+
+/* 120fps 纯合成层液态玻璃：已移除重排/卡顿的滚动 DOM 镜像克隆，仅保留无副作用兼容空钩子 */
+window.__refreshLiquidGlassMirrors = function () {};
+window.__refreshLiquidGlassRefraction = function () {};
+
+(function initSmoothSeekScrubber() {
+  const wrap = document.getElementById('smoothSeekWrap');
+  const trackEl = document.getElementById('smoothSeekTrack');
+  const fillEl = document.getElementById('smoothSeekFill');
+  const thumbEl = document.getElementById('smoothSeekThumb');
+  const lensTimeEl = document.getElementById('smoothSeekLensTime');
+  const mirrorTrackEl = document.getElementById('seekLensTrackMirror');
+  const mirrorFillEl = document.getElementById('seekLensFillMirror');
+  const dispMapEl = document.getElementById('lgSeekDispMap');
+  if (!wrap || !thumbEl) return;
+
+  // 五组耦合弹簧：位置（带惯性与越界橡皮筋回弹）、凝结折射度（0→1）、流体速度形变
+  const posSpring = { x: 0, v: 0, target: 0, k: 460, c: 28, m: 1 };
+  const matSpring = { x: 0, v: 0, target: 0, k: 340, c: 22, m: 1 };
+  const stretchSpring = { x: 0, v: 0, target: 0, k: 260, c: 18, m: 1 };
+  let springRaf = 0;
+  let lastSpringTs = 0;
+  let lastPointerX = 0;
+  let lastPointerTs = 0;
+  let fingerVelNorm = 0;
+
+  function calcRawRatio(clientX) {
+    const rect = wrap.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const raw = (clientX - rect.left) / rect.width;
+    // 超出 0~1 边界时触发物理橡皮筋阻尼越界（松手由弹簧回弹归位）
+    if (raw < 0) return -Math.min(0.055, Math.pow(-raw, 0.72) * 0.12);
+    if (raw > 1) return 1 + Math.min(0.055, Math.pow(raw - 1, 0.72) * 0.12);
+    return raw;
+  }
+
+  function renderLensPhysicsFrame(now) {
+    const dt = lastSpringTs ? Math.min(0.032, (now - lastSpringTs) / 1000) : 0.016;
+    lastSpringTs = now;
+
+    stepDampedSpring(posSpring, dt);
+    stepDampedSpring(matSpring, dt);
+    stepDampedSpring(stretchSpring, dt);
+
+    const m = Math.max(0, Math.min(1.18, matSpring.x));
+    const clampedM = Math.max(0, Math.min(1, m));
+    const displayPos = Math.max(-0.045, Math.min(1.045, posSpring.x));
+    const clampedRatio = Math.max(0, Math.min(1, displayPos));
+    const trackW = (trackEl && trackEl.offsetWidth) ? trackEl.offsetWidth : (wrap.offsetWidth || 300);
+    const lensW = 68;
+    const centerPx = displayPos * trackW;
+    const clampedCenterPx = Math.max(lensW * 0.44, Math.min(trackW - lensW * 0.44, centerPx));
+
+    // 1) Materialize（材质凝结）：实时驱动 SVG 位移折射强度 scale (0 → 26px → 0)，而非简单淡入淡出！
+    if (dispMapEl) {
+      const refractScale = state.surfaceStyle === 'glass' ? (clampedM * 26) : 0;
+      dispMapEl.setAttribute('scale', refractScale.toFixed(2));
+    }
+
+    // 2) 轨道随凝结度自然增厚，与滑块形成连体形变
+    const trackH = 6 + clampedM * 5;
+    wrap.style.setProperty('--seek-track-h', trackH.toFixed(2) + 'px');
+
+    // 3) 速度耦合流体形变（拉得越快横向越伸展并轻微倾斜，停下由弹簧弹性回正）
+    const stretch = Math.max(-0.24, Math.min(0.24, stretchSpring.x));
+    const sx = (0.24 + m * 0.76) * (1 + Math.abs(stretch) * 0.65);
+    const sy = (0.18 + m * 0.82) * (1 - Math.abs(stretch) * 0.38);
+    const tiltDeg = stretch * 22;
+
+    thumbEl.style.left = clampedCenterPx.toFixed(2) + 'px';
+    thumbEl.style.opacity = Math.min(1, m * 1.45).toFixed(3);
+    thumbEl.style.setProperty('--lens-mat', clampedM.toFixed(3));
+    thumbEl.style.transform =
+      'translate3d(-50%, -50%, 0) scale(' + sx.toFixed(4) + ', ' + sy.toFixed(4) + ') rotate(' + tiltDeg.toFixed(2) + 'deg)';
+
+    // 4) 实时像素对齐透镜内部轨道镜像：让下方真实的进度分界线在玻璃边缘被弯折放大！
+    if (mirrorTrackEl && mirrorFillEl && m > 0.01) {
+      const mirrorOffsetLeft = -(clampedCenterPx - lensW * 0.5);
+      mirrorTrackEl.style.width = trackW.toFixed(1) + 'px';
+      mirrorTrackEl.style.transform = 'translate3d(' + mirrorOffsetLeft.toFixed(2) + 'px, 0, 0)';
+      mirrorFillEl.style.width = (clampedRatio * trackW).toFixed(2) + 'px';
+    }
+
+    if (state.isScrubbing || m > 0.02) {
+      if (fillEl) fillEl.style.width = (clampedRatio * 100).toFixed(2) + '%';
+      const fmt = formatTime(clampedRatio * (state.duration || 30));
+      if (lensTimeEl) lensTimeEl.textContent = fmt;
+      const curEl = document.getElementById('seekCurrentTime');
+      if (curEl) curEl.textContent = fmt;
+    }
+
+    const done = !state.isScrubbing &&
+      isSpringSettled(matSpring, 0.003, 0.005) &&
+      isSpringSettled(posSpring, 0.001, 0.002) &&
+      isSpringSettled(stretchSpring, 0.003, 0.005);
+    if (!done) {
+      springRaf = requestAnimationFrame(renderLensPhysicsFrame);
+    } else {
+      springRaf = 0;
+      lastSpringTs = 0;
+      if (matSpring.target === 0) {
+        thumbEl.style.opacity = '0';
+        if (dispMapEl) dispMapEl.setAttribute('scale', '0');
+        wrap.style.setProperty('--seek-track-h', '6px');
+      }
+    }
+  }
+
+  function ensureSpringLoop() {
+    if (!springRaf) {
+      lastSpringTs = performance.now();
+      springRaf = requestAnimationFrame(renderLensPhysicsFrame);
+    }
+  }
+
+  window.__syncSeekLensRest = function (ratio) {
+    if (state.isScrubbing || springRaf) return;
+    posSpring.x = ratio;
+    posSpring.target = ratio;
+    posSpring.v = 0;
+  };
+
+  function updateTouchIllumination(clientX, clientY) {
+    const rect = thumbEl.getBoundingClientRect();
+    if (rect.width > 8 && rect.height > 8) {
+      const lx = Math.max(12, Math.min(88, ((clientX - rect.left) / rect.width) * 100));
+      const ly = Math.max(15, Math.min(85, ((clientY - rect.top) / rect.height) * 100));
+      thumbEl.style.setProperty('--lens-lx', lx.toFixed(1) + '%');
+      thumbEl.style.setProperty('--lens-ly', ly.toFixed(1) + '%');
+    }
   }
 
   wrap.addEventListener('pointerdown', (e) => {
     state.isScrubbing = true;
     wrap.classList.add('dragging');
-    wrap.setPointerCapture(e.pointerId);
-    previewAt(e.clientX);
+    try { wrap.setPointerCapture(e.pointerId); } catch (_) {}
+    const r = calcRawRatio(e.clientX);
+    posSpring.x = Math.max(0, Math.min(1, r));
+    posSpring.target = r;
+    posSpring.v = 0;
+    matSpring.target = 1;
+    matSpring.v += 3.2; // 凝结升起初速脉冲
+    stretchSpring.target = 0;
+    lastPointerX = e.clientX;
+    lastPointerTs = performance.now();
+    fingerVelNorm = 0;
+    updateTouchIllumination(e.clientX, e.clientY);
+    ensureSpringLoop();
   });
 
   wrap.addEventListener('pointermove', (e) => {
     if (!state.isScrubbing) return;
-    previewAt(e.clientX);
+    const now = performance.now();
+    const dtMs = Math.max(4, now - lastPointerTs);
+    const rect = wrap.getBoundingClientRect();
+    const dxNorm = rect.width ? ((e.clientX - lastPointerX) / rect.width) : 0;
+    const instVel = dxNorm / (dtMs / 1000);
+    fingerVelNorm = fingerVelNorm * 0.55 + instVel * 0.45;
+    lastPointerX = e.clientX;
+    lastPointerTs = now;
+
+    posSpring.target = calcRawRatio(e.clientX);
+    stretchSpring.target = Math.max(-0.22, Math.min(0.22, fingerVelNorm * 0.085));
+    updateTouchIllumination(e.clientX, e.clientY);
+    ensureSpringLoop();
   });
 
   const finishScrub = (e) => {
     if (!state.isScrubbing) return;
-    const r = previewAt(e.clientX);
+    const raw = (e && typeof e.clientX === 'number') ? calcRawRatio(e.clientX) : posSpring.target;
+    // 惯性滑行：根据松手瞬时速度投射一小段自然余速，再由弹簧回弹归入 [0, 1]
+    const projected = Math.max(0, Math.min(1, raw + Math.max(-0.04, Math.min(0.04, fingerVelNorm * 0.032))));
     state.isScrubbing = false;
     wrap.classList.remove('dragging');
-    seekToTime(r * (state.duration || 30));
+    posSpring.v += Math.max(-2.5, Math.min(2.5, fingerVelNorm * 0.45));
+    posSpring.target = projected;
+    matSpring.target = 0; // 反向收回：折射强度回落至 0
+    stretchSpring.target = 0;
+    ensureSpringLoop();
+    seekToTime(projected * (state.duration || 30));
   };
 
   wrap.addEventListener('pointerup', finishScrub);
   wrap.addEventListener('pointercancel', () => {
     state.isScrubbing = false;
     wrap.classList.remove('dragging');
+    posSpring.target = Math.max(0, Math.min(1, posSpring.target));
+    matSpring.target = 0;
+    stretchSpring.target = 0;
+    ensureSpringLoop();
   });
+})();
+
+/* 计算菜单未变换视口坐标并写入按钮锚定展开原点（--menu-origin-x / --menu-origin-y） */
+function getElementUntransformedRect(el) {
+  if (!el) return null;
+  const w = el.offsetWidth || 0;
+  const h = el.offsetHeight || 0;
+  const op = el.offsetParent;
+  if (op && typeof op.getBoundingClientRect === 'function') {
+    const pRect = op.getBoundingClientRect();
+    return {
+      left: pRect.left + (el.offsetLeft || 0) - (op.scrollLeft || 0),
+      top: pRect.top + (el.offsetTop || 0) - (op.scrollTop || 0),
+      width: w,
+      height: h
+    };
+  }
+  return {
+    left: el.offsetLeft || 0,
+    top: el.offsetTop || 0,
+    width: w,
+    height: h
+  };
+}
+
+function applyMenuOriginFromTrigger(menuEl, triggerOrEvent, fallbackBtnId) {
+  if (!menuEl) return;
+  let triggerEl = null;
+  if (triggerOrEvent) {
+    if (typeof triggerOrEvent.getBoundingClientRect === 'function') {
+      triggerEl = triggerOrEvent;
+    } else if (triggerOrEvent.currentTarget && typeof triggerOrEvent.currentTarget.getBoundingClientRect === 'function') {
+      triggerEl = triggerOrEvent.currentTarget;
+    } else if (triggerOrEvent.target && typeof triggerOrEvent.target.closest === 'function') {
+      triggerEl = triggerOrEvent.target.closest('button, [role="button"]') || triggerOrEvent.target;
+    }
+  }
+  if (!triggerEl && typeof window !== 'undefined' && window.event) {
+    const we = window.event;
+    if (we.currentTarget && typeof we.currentTarget.getBoundingClientRect === 'function') {
+      triggerEl = we.currentTarget;
+    } else if (we.target && typeof we.target.closest === 'function') {
+      triggerEl = we.target.closest('button, [role="button"]') || we.target;
+    }
+  }
+  if (!triggerEl && fallbackBtnId) {
+    triggerEl = document.getElementById(fallbackBtnId);
+  }
+  if (!triggerEl || typeof triggerEl.getBoundingClientRect !== 'function') return;
+
+  const tRect = triggerEl.getBoundingClientRect();
+  if (!tRect || (!tRect.width && !tRect.height)) return;
+  const cx = tRect.left + tRect.width * 0.5;
+  const cy = tRect.top + tRect.height * 0.5;
+
+  const mRect = getElementUntransformedRect(menuEl);
+  if (mRect && mRect.width > 16 && mRect.height > 16) {
+    const ox = Math.max(4, Math.min(96, ((cx - mRect.left) / mRect.width) * 100));
+    const oy = Math.max(0, Math.min(100, ((cy - mRect.top) / mRect.height) * 100));
+    menuEl.style.setProperty('--menu-origin-x', ox.toFixed(1) + '%');
+    menuEl.style.setProperty('--menu-origin-y', oy.toFixed(1) + '%');
+    return;
+  }
+
+  const appRoot = document.getElementById('appRoot');
+  const rootRect = appRoot ? appRoot.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth || 390, height: window.innerHeight || 844 };
+  const oxFallback = Math.max(6, Math.min(94, ((cx - rootRect.left) / Math.max(1, rootRect.width)) * 100));
+  const oyFallback = Math.max(6, Math.min(96, ((cy - rootRect.top) / Math.max(1, rootRect.height)) * 100));
+  menuEl.style.setProperty('--menu-origin-x', oxFallback.toFixed(1) + '%');
+  menuEl.style.setProperty('--menu-origin-y', oyFallback.toFixed(1) + '%');
+}
+
+/* =========================================================================
+   Apple Music iOS 26「Liquid Glass · Regular」五层实时光学交互引擎：
+   - 指尖内部发光漫射 + 邻近悬浮玻璃耦合反射（同一块悬浮平面）
+   - 指针交互、滚动动量与移动端陀螺仪倾斜驱动曲面轮廓高光角（--lg-angle）
+   - 滚动内容密度感知驱动自适应分离阴影（--lg-shadow-strength: 0.42 → 0.95）
+   - 底部导航选中透镜 Materialize 凝结发光弹簧（--glider-illum: 0.35 → 1.0 → 0.42）
+   ========================================================================= */
+(function initLiquidGlassOptics() {
+  const appRoot = document.getElementById('appRoot');
+  const navWrap = document.getElementById('floatingNavWrap');
+  const miniCapsule = document.getElementById('capsuleMiniPlayer');
+  const tabBar = document.getElementById('iosTabBar');
+  const navGlider = document.getElementById('iosNavGlider');
+  const colPill = document.getElementById('collapsedMiniPill');
+  const colLeft = document.getElementById('collapsedTabBtn');
+  const colRight = document.getElementById('collapsedSearchBtn');
+  if (!appRoot) return;
+
+  let currentLgAngle = 136;
+  let scrollTiltAngle = 0;
+  let scrollTiltDecayRaf = 0;
+
+  function applyLgAngle(nextAngle) {
+    const clamped = Math.max(96, Math.min(184, nextAngle));
+    currentLgAngle = currentLgAngle + (clamped - currentLgAngle) * 0.35;
+    appRoot.style.setProperty('--lg-angle', currentLgAngle.toFixed(1) + 'deg');
+  }
+
+  function setTouchLight(el, clientX, clientY) {
+    if (!el || state.surfaceStyle !== 'glass') return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const xPct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+    const yPct = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+    el.style.setProperty('--lg-tx', xPct.toFixed(1) + '%');
+    el.style.setProperty('--lg-ty', yPct.toFixed(1) + '%');
+    // 高光层随指尖横向位置沿轮廓流动
+    const dynAngle = 112 + (xPct / 100) * 56 + scrollTiltAngle;
+    applyLgAngle(dynAngle);
+    return xPct;
+  }
+
+  function bindGlassGlow(el, neighborConfigs) {
+    if (!el) return;
+    let lit = false;
+    const clearAll = () => {
+      lit = false;
+      el.classList.remove('lg-lit');
+      (neighborConfigs || []).forEach((nc) => {
+        if (nc.el) nc.el.classList.remove(nc.cls);
+      });
+    };
+    const updateAt = (clientX, clientY) => {
+      if (state.surfaceStyle !== 'glass') return;
+      const xPct = setTouchLight(el, clientX, clientY);
+      el.classList.add('lg-lit');
+      (neighborConfigs || []).forEach((nc) => {
+        if (nc.el && typeof xPct === 'number') {
+          nc.el.style.setProperty('--lg-spill-x', (nc.fixedX || (xPct.toFixed(1) + '%')));
+          nc.el.classList.add(nc.cls);
+        }
+      });
+    };
+    el.addEventListener('pointerdown', (e) => {
+      lit = true;
+      updateAt(e.clientX, e.clientY);
+    }, { passive: true });
+    el.addEventListener('pointermove', (e) => {
+      if (!lit) return;
+      updateAt(e.clientX, e.clientY);
+    }, { passive: true });
+    el.addEventListener('pointerup', clearAll, { passive: true });
+    el.addEventListener('pointercancel', clearAll, { passive: true });
+    el.addEventListener('pointerleave', clearAll, { passive: true });
+  }
+
+  bindGlassGlow(miniCapsule, [{ el: tabBar, cls: 'lg-spill-top' }]);
+  bindGlassGlow(tabBar, [{ el: miniCapsule, cls: 'lg-spill-bottom' }]);
+  bindGlassGlow(colPill, [
+    { el: colLeft, cls: 'lg-spill-side', fixedX: '100%' },
+    { el: colRight, cls: 'lg-spill-side', fixedX: '0%' }
+  ]);
+  bindGlassGlow(colLeft, [{ el: colPill, cls: 'lg-spill-side', fixedX: '0%' }]);
+  bindGlassGlow(colRight, [{ el: colPill, cls: 'lg-spill-side', fixedX: '100%' }]);
+
+  // 桌面/触控全局指针轻流光（32ms 节流，低开销驱动曲面顶部轮廓高光随视角呼吸流转）
+  let lastGlobalPtrTs = 0;
+  appRoot.addEventListener('pointermove', (e) => {
+    if (state.surfaceStyle !== 'glass' || state.fpsMode === '30') return;
+    const now = performance.now();
+    if (now - lastGlobalPtrTs < 32) return;
+    lastGlobalPtrTs = now;
+    const w = appRoot.clientWidth || window.innerWidth || 390;
+    const normX = Math.max(0, Math.min(1, e.clientX / Math.max(1, w)));
+    applyLgAngle(110 + normX * 56 + scrollTiltAngle);
+  }, { passive: true });
+
+  // 原生 iOS 26 液态玻璃指示器弹簧：静止时纯平克制（--glider-active: 0, 无塑料反光），仅在按压/拖拽/切换瞬间触发透镜发光与水滴拉伸
+  const gliderActiveSpring = { x: 0.0, v: 0, target: 0.0, k: 240, c: 24, m: 1 };
+  const gliderSxSpring = { x: 1.0, v: 0, target: 1.0, k: 260, c: 22, m: 1 };
+  const gliderSySpring = { x: 1.0, v: 0, target: 1.0, k: 260, c: 22, m: 1 };
+  let gliderActiveRaf = 0;
+  let gliderActiveLastTs = 0;
+  let gliderPulseTimer = null;
+
+  function writeGliderOptics(activeVal, sxVal, syVal) {
+    const clampedAct = Math.max(0.0, Math.min(1.0, activeVal));
+    const sAct = clampedAct.toFixed(3);
+    const sSx = Math.max(0.92, Math.min(1.18, sxVal)).toFixed(4);
+    const sSy = Math.max(0.86, Math.min(1.08, syVal)).toFixed(4);
+    const isInteracting = clampedAct > 0.04 || gliderActiveSpring.target > 0.5;
+    if (navGlider) {
+      navGlider.style.setProperty('--glider-active', sAct);
+      navGlider.style.setProperty('--glider-illum', sAct);
+      navGlider.style.setProperty('--glider-sx', sSx);
+      navGlider.style.setProperty('--glider-sy', sSy);
+      navGlider.classList.toggle('is-interacting', isInteracting);
+    }
+    if (tabBar) {
+      tabBar.style.setProperty('--glider-active', sAct);
+      tabBar.style.setProperty('--glider-illum', sAct);
+      tabBar.style.setProperty('--glider-sx', sSx);
+      tabBar.style.setProperty('--glider-sy', sSy);
+    }
+  }
+  writeGliderOptics(0.0, 1.0, 1.0);
+
+  function stepGliderActiveFrame(now) {
+    const dt = gliderActiveLastTs ? Math.min(0.032, (now - gliderActiveLastTs) / 1000) : 0.016;
+    gliderActiveLastTs = now;
+    stepDampedSpring(gliderActiveSpring, dt);
+    stepDampedSpring(gliderSxSpring, dt);
+    stepDampedSpring(gliderSySpring, dt);
+    writeGliderOptics(gliderActiveSpring.x, gliderSxSpring.x, gliderSySpring.x);
+    if (!isSpringSettled(gliderActiveSpring, 0.004, 0.008) ||
+        !isSpringSettled(gliderSxSpring, 0.002, 0.006) ||
+        !isSpringSettled(gliderSySpring, 0.002, 0.006)) {
+      gliderActiveRaf = requestAnimationFrame(stepGliderActiveFrame);
+    } else {
+      gliderActiveSpring.x = gliderActiveSpring.target;
+      gliderActiveSpring.v = 0;
+      gliderSxSpring.x = gliderSxSpring.target;
+      gliderSxSpring.v = 0;
+      gliderSySpring.x = gliderSySpring.target;
+      gliderSySpring.v = 0;
+      writeGliderOptics(gliderActiveSpring.x, gliderSxSpring.x, gliderSySpring.x);
+      gliderActiveRaf = 0;
+      gliderActiveLastTs = 0;
+    }
+  }
+
+  function ensureGliderActiveLoop() {
+    if (!gliderActiveRaf) {
+      gliderActiveLastTs = performance.now();
+      gliderActiveRaf = requestAnimationFrame(stepGliderActiveFrame);
+    }
+  }
+
+  window.__setNavGliderIllumMode = function (mode, speedOrSpan) {
+    if (gliderPulseTimer) {
+      clearTimeout(gliderPulseTimer);
+      gliderPulseTimer = null;
+    }
+    if (mode === 'press') {
+      gliderActiveSpring.target = 0.78;
+      gliderSxSpring.target = 1.04;
+      gliderSySpring.target = 0.97;
+      ensureGliderActiveLoop();
+    } else if (mode === 'drag') {
+      const velMag = Math.abs(speedOrSpan || 0);
+      const stretch = Math.min(0.14, velMag * 0.075);
+      gliderActiveSpring.target = 1.0;
+      gliderSxSpring.target = 1.04 + stretch;
+      gliderSySpring.target = 0.96 - stretch * 0.42;
+      if (gliderActiveSpring.x < 0.85) gliderActiveSpring.v += 2.8;
+      ensureGliderActiveLoop();
+    } else if (mode === 'release') {
+      gliderActiveSpring.target = 0.0;
+      gliderSxSpring.target = 1.0;
+      gliderSySpring.target = 1.0;
+      ensureGliderActiveLoop();
+    } else {
+      // 点击切换标签：瞬间抬升透镜微光 (0 -> 1 -> 0) 与水滴速度拉伸 (1.00 -> 1.14 -> 1.00)，落位后回归静谧平透
+      const spanBoost = Math.min(0.04, Math.max(0, (Number(speedOrSpan || 1) - 1) * 0.02));
+      gliderActiveSpring.target = 1.0;
+      gliderActiveSpring.v += 5.2;
+      gliderSxSpring.target = 1.13 + spanBoost;
+      gliderSxSpring.v += 1.8;
+      gliderSySpring.target = 0.91 - spanBoost * 0.4;
+      gliderSySpring.v -= 1.2;
+      ensureGliderActiveLoop();
+      gliderPulseTimer = setTimeout(function () {
+        gliderPulseTimer = null;
+        gliderActiveSpring.target = 0.0;
+        gliderSxSpring.target = 1.0;
+        gliderSySpring.target = 1.0;
+        ensureGliderActiveLoop();
+      }, 135);
+    }
+  };
+
+  // 内容感知自适应阴影（--lg-shadow-strength: 0.38 清爽顶部 → 0.85 密集内容滑过悬浮玻璃下方）+ 滚动动量高光角偏转
+  const mainScroll = document.getElementById('mainScrollArea');
+  const plScroll = document.querySelector('#playlistDetailPage .playlist-detail-scroll');
+  let lastShadowVal = 0.38;
+
+  function applyShadowStrength(val) {
+    const clamped = Math.max(0.38, Math.min(0.85, val));
+    lastShadowVal = clamped;
+    const str = clamped.toFixed(3);
+    appRoot.style.setProperty('--lg-shadow-strength', str);
+    if (navWrap) navWrap.style.setProperty('--lg-shadow-strength', str);
+    if (miniCapsule) miniCapsule.style.setProperty('--lg-shadow-strength', str);
+    if (colPill) colPill.style.setProperty('--lg-shadow-strength', str);
+  }
+  applyShadowStrength(0.38);
+
+  function computeAdaptiveShadow(sc) {
+    if (!sc) return 0.38;
+    const scrollTop = Math.max(0, sc.scrollTop || 0);
+    if (scrollTop <= 4) return 0.38;
+    const maxScroll = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+    // 顶部向下滚动 4..150px 平滑从 0.38 升至 0.85；配合克制减半阴影，浮空清透不厚重
+    const progress = Math.min(1, scrollTop / 145);
+    const hasRichOverflow = maxScroll > 90 ? 1.0 : (0.65 + 0.35 * (maxScroll / 90));
+    const nearEmptyTail = (maxScroll > 160 && (maxScroll - scrollTop) < 36) ? 0.86 : 1.0;
+    return 0.38 + (0.85 - 0.38) * progress * hasRichOverflow * nearEmptyTail;
+  }
+
+  function decayScrollTilt() {
+    scrollTiltAngle *= 0.84;
+    if (Math.abs(scrollTiltAngle) < 0.25) {
+      scrollTiltAngle = 0;
+      scrollTiltDecayRaf = 0;
+      return;
+    }
+    applyLgAngle(136 + scrollTiltAngle);
+    scrollTiltDecayRaf = requestAnimationFrame(decayScrollTilt);
+  }
+
+  function bindAdaptiveScroll(sc, isPlaylistScroller) {
+    if (!sc) return;
+    let prevTop = sc.scrollTop || 0;
+    let rafPending = 0;
+    sc.addEventListener('scroll', () => {
+      if (isPlaylistScroller && !state.activePlaylistDetail) return;
+      if (rafPending) return;
+      rafPending = requestAnimationFrame(() => {
+        rafPending = 0;
+        const curTop = sc.scrollTop || 0;
+        const delta = curTop - prevTop;
+        prevTop = curTop;
+        appRoot.classList.toggle('lg-over-content', curTop > 8);
+        const nextShadow = computeAdaptiveShadow(sc);
+        if (Math.abs(nextShadow - lastShadowVal) > 0.004) {
+          applyShadowStrength(nextShadow);
+        }
+        if (state.surfaceStyle === 'glass' && Math.abs(delta) > 1.5) {
+          scrollTiltAngle = Math.max(-18, Math.min(18, scrollTiltAngle * 0.5 + delta * 0.32));
+          applyLgAngle(136 + scrollTiltAngle);
+          if (!scrollTiltDecayRaf) {
+            scrollTiltDecayRaf = requestAnimationFrame(decayScrollTilt);
+          }
+        }
+      });
+    }, { passive: true });
+  }
+
+  bindAdaptiveScroll(mainScroll, false);
+  bindAdaptiveScroll(plScroll, true);
+
+  window.__syncAdaptiveGlassShadow = function () {
+    const activeSc = state.activePlaylistDetail ? plScroll : mainScroll;
+    const curTop = activeSc ? (activeSc.scrollTop || 0) : 0;
+    appRoot.classList.toggle('lg-over-content', curTop > 8);
+    applyShadowStrength(computeAdaptiveShadow(activeSc));
+  };
+
+  // 移动端倾斜虚拟光源流转（轻量节流，遵循系统减弱动效偏好，熄屏/切后台自动停歇）
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reducedMotion && typeof window.DeviceOrientationEvent !== 'undefined') {
+    let lastTiltTs = 0;
+    window.addEventListener('deviceorientation', (e) => {
+      if (document.hidden || state.surfaceStyle !== 'glass' || state.fpsMode === '30') return;
+      const now = Date.now();
+      if (now - lastTiltTs < 65) return;
+      lastTiltTs = now;
+      const gamma = typeof e.gamma === 'number' ? Math.max(-40, Math.min(40, e.gamma)) : 0;
+      const beta = typeof e.beta === 'number' ? Math.max(-30, Math.min(30, e.beta - 45)) : 0;
+      applyLgAngle(138 + gamma * 0.85 + beta * 0.35 + scrollTiltAngle);
+    }, { passive: true });
+  }
 })();
 
 /* =========================================================================
@@ -8568,9 +10766,15 @@ function computeLyricsCornerTransform() {
   void carrier.offsetWidth;
   carrier.classList.remove('no-anim');
 
+  // 与 @ui-glass 舒展歌词顶栏严格对齐：.lyrics-compact-header (top:0, left:84px, height:80px, padding:14px 0)
+  // 52×52 缩略封面垂直居中停靠于 sRect.left + 20, sRect.top + 14（中心点 left+46, top+40）
   const targetSize = 52;
-  const targetCenterX = sRect.left + 18 + targetSize / 2;
-  const targetCenterY = sRect.top + 6 + targetSize / 2;
+  const compactHeader = stage.querySelector('.lyrics-compact-header');
+  const headerMidOffset = (compactHeader && compactHeader.offsetHeight >= 60)
+    ? ((compactHeader.offsetTop || 0) + compactHeader.offsetHeight * 0.5)
+    : 40;
+  const targetCenterX = sRect.left + 20 + targetSize * 0.5;
+  const targetCenterY = sRect.top + headerMidOffset;
   const curCenterX = cRect.left + cRect.width / 2;
   const curCenterY = cRect.top + cRect.height / 2;
   const dx = targetCenterX - curCenterX;
@@ -8635,6 +10839,7 @@ function applyLyricsViewTransform(instant) {
   const overlay = document.getElementById('fullPlayerOverlay');
   const carrier = document.getElementById('fullVinylCarrier');
   if (!overlay || !carrier) return;
+  cancelVinylHandoffAnims();
 
   if (instant) carrier.classList.add('no-anim');
   if (state.lyricsViewOpen) {
@@ -8705,6 +10910,14 @@ function handleStageTap(e) {
     let scrollWakeThrottle = 0;
     let touchStartY = 0;
     let touchMoved = false;
+    let lyricsBrowsingTimer = null;
+    const markLyricsBrowsing = () => {
+      stage.classList.add('lyrics-browsing');
+      if (lyricsBrowsingTimer) clearTimeout(lyricsBrowsingTimer);
+      lyricsBrowsingTimer = setTimeout(() => {
+        stage.classList.remove('lyrics-browsing');
+      }, 1400);
+    };
     stage.addEventListener('touchstart', (e) => {
       if (!state.lyricsViewOpen) return;
       lyricsUserTouchActive = true;
@@ -8717,6 +10930,7 @@ function handleStageTap(e) {
       if (Math.abs(y - touchStartY) > 10) {
         touchMoved = true;
         lyricsUserScrollIntentUntil = Date.now() + 1400;
+        markLyricsBrowsing();
         if (state.lyricsImmersiveHidden) {
           wakeLyricsControls();
         } else {
@@ -8728,6 +10942,7 @@ function handleStageTap(e) {
       lyricsUserTouchActive = false;
       if (touchMoved) {
         lyricsUserScrollIntentUntil = Date.now() + 850;
+        markLyricsBrowsing();
         if (state.lyricsViewOpen) scheduleLyricsImmersiveHide();
       }
       touchMoved = false;
@@ -8737,6 +10952,7 @@ function handleStageTap(e) {
     stage.addEventListener('wheel', () => {
       if (!state.lyricsViewOpen) return;
       lyricsUserScrollIntentUntil = Date.now() + 1200;
+      markLyricsBrowsing();
       const now = Date.now();
       if (now - scrollWakeThrottle > 450) {
         scrollWakeThrottle = now;
@@ -9234,27 +11450,67 @@ function closeFullPlayer() {
   let startX = 0;
   let pulling = false;
   let pullDy = 0;
+  let lastPullY = 0;
+  let lastPullTs = 0;
+  let pullVelY = 0;
+  let snapRaf = 0;
+
+  function runPullSpringBack(fromDy, fromVel) {
+    if (snapRaf) cancelAnimationFrame(snapRaf);
+    const sp = { x: fromDy, v: fromVel || 0, target: 0, k: 380, c: 26, m: 1 };
+    let lastTs = performance.now();
+    const tick = (now) => {
+      const dt = Math.min(0.032, (now - lastTs) / 1000);
+      lastTs = now;
+      stepDampedSpring(sp, dt);
+      const y = Math.max(-14, sp.x);
+      const sc = Math.max(0.9, 1 - Math.max(0, y) / 1500);
+      const rad = Math.max(0, Math.min(38, (Math.max(0, y) / 140) * 38));
+      overlay.style.transform = 'translate3d(0, ' + y.toFixed(2) + 'px, 0) scale(' + sc.toFixed(4) + ')';
+      overlay.style.borderRadius = rad.toFixed(1) + 'px';
+      if (!isSpringSettled(sp, 0.35, 1.5)) {
+        snapRaf = requestAnimationFrame(tick);
+      } else {
+        snapRaf = 0;
+        overlay.style.transform = '';
+        overlay.style.borderRadius = '';
+      }
+    };
+    snapRaf = requestAnimationFrame(tick);
+  }
 
   overlay.addEventListener('touchstart', (e) => {
     if (!state.fullPlayerOpen || e.touches.length !== 1) return;
     if (e.target.closest('#smoothSeekWrap') || e.target.closest('.utility-popover')) return;
     if (state.lyricsViewOpen && lyricsStage && lyricsStage.contains(e.target) && lyricsStage.scrollTop > 2) return;
+    if (snapRaf) { cancelAnimationFrame(snapRaf); snapRaf = 0; }
     startY = e.touches[0].clientY;
     startX = e.touches[0].clientX;
+    lastPullY = startY;
+    lastPullTs = performance.now();
+    pullVelY = 0;
     pulling = true;
     pullDy = 0;
   }, { passive: true });
 
   overlay.addEventListener('touchmove', (e) => {
     if (!pulling || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - startY;
+    const cy = e.touches[0].clientY;
+    const dy = cy - startY;
     const dx = e.touches[0].clientX - startX;
+    const now = performance.now();
+    const dtMs = Math.max(4, now - lastPullTs);
+    pullVelY = pullVelY * 0.5 + ((cy - lastPullY) / (dtMs / 1000)) * 0.5;
+    lastPullY = cy;
+    lastPullTs = now;
     if (dy > 10 && dy > Math.abs(dx) * 1.2) {
       pullDy = dy;
-      const damped = Math.min(180, dy * 0.58);
-      const sc = Math.max(0.9, 1 - damped / 1400);
+      const damped = Math.min(220, dy * 0.62);
+      const sc = Math.max(0.9, 1 - damped / 1500);
+      const rad = Math.min(38, (damped / 140) * 38);
       overlay.style.transition = 'none';
-      overlay.style.transform = 'translate3d(0, ' + damped.toFixed(1) + 'px, 0) scale(' + sc.toFixed(3) + ')';
+      overlay.style.transform = 'translate3d(0, ' + damped.toFixed(1) + 'px, 0) scale(' + sc.toFixed(4) + ')';
+      overlay.style.borderRadius = rad.toFixed(1) + 'px';
     } else if (dy < -10) {
       pulling = false;
     }
@@ -9264,10 +11520,11 @@ function closeFullPlayer() {
     if (!pulling) return;
     pulling = false;
     overlay.style.transition = '';
-    if (pullDy > 88) {
+    if (pullDy > 86 || (pullDy > 36 && pullVelY > 520)) {
+      overlay.style.borderRadius = '';
       closeFullPlayer();
     } else if (pullDy > 0) {
-      overlay.style.transform = '';
+      runPullSpringBack(Math.min(220, pullDy * 0.62), Math.min(800, pullVelY * 0.35));
     }
     pullDy = 0;
   });
@@ -9393,12 +11650,12 @@ function handleNavTabTap(idx) {
     const relX = Math.max(0, Math.min(innerWidth, clientX - rect.left - 5));
     const maxOffset = slotW * 3;
     const rawOffset = Math.max(0, Math.min(maxOffset, relX - slotW * 0.5));
-    const stretch = Math.min(0.14, Math.abs(velocity || 0) * 0.08);
-    const sx = (1.06 + stretch).toFixed(3);
-    const sy = (1.05 - stretch * 0.35).toFixed(3);
-    glider.style.transform = 'translate3d(' + rawOffset.toFixed(1) + 'px, 0, 0) scale(' + sx + ', ' + sy + ')';
+    glider.style.transform = 'translate3d(' + rawOffset.toFixed(1) + 'px, 0, 0)';
 
     const nextHover = Math.max(0, Math.min(3, Math.floor(relX / slotW)));
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('drag', velocity);
+    }
     if (nextHover !== hoverIdx) {
       hoverIdx = nextHover;
       highlightTabButtons(hoverIdx);
@@ -9412,6 +11669,9 @@ function handleNavTabTap(idx) {
     hoverIdx = state.activeTab;
     glider.classList.add('dragging');
     try { navBar.setPointerCapture(pointerId); } catch (_) {}
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('drag', 0);
+    }
     triggerDetentHaptic();
     moveGliderToClientX(clientX, 0);
   }
@@ -9425,6 +11685,9 @@ function handleNavTabTap(idx) {
     lastMoveTs = performance.now();
     hoverIdx = state.activeTab;
     const pid = e.pointerId;
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('press', 0);
+    }
     if (longPressTimer) clearTimeout(longPressTimer);
     longPressTimer = setTimeout(() => {
       if (pointerActive && !isDragging) {
@@ -9455,12 +11718,20 @@ function handleNavTabTap(idx) {
     if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
     if (!pointerActive) return;
     pointerActive = false;
-    if (!isDragging) return;
+    if (!isDragging) {
+      if (typeof window.__setNavGliderIllumMode === 'function') {
+        window.__setNavGliderIllumMode('release', 0);
+      }
+      return;
+    }
     isDragging = false;
     navLastDragTs = Date.now();
     glider.classList.remove('dragging');
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('release', 0);
+    }
     const targetIdx = hoverIdx;
-    // 弹簧磁吸回标准百分比槽位
+    // 弹簧磁吸回标准百分比槽位（内部 .ios-nav-glider-lens 独立承接水滴 --glider-sx / --glider-sy 弹性形变）
     glider.style.transform = 'translate3d(' + (targetIdx * 100) + '%, 0, 0)';
     highlightTabButtons(targetIdx);
     if (targetIdx !== state.activeTab) {
@@ -9794,19 +12065,11 @@ function switchTab(idx, fromBack, fromDrag) {
 
   const glider = document.getElementById('iosNavGlider');
   if (glider) {
-    const fromPct = prevTabIdx * 100;
     const toPct = idx * 100;
-    const midPct = (fromPct + toPct) * 0.5;
+    const span = Math.abs(idx - prevTabIdx);
     glider.style.transform = 'translate3d(' + toPct + '%, 0, 0)';
-    if (!fromDrag && typeof glider.animate === 'function' && prevTabIdx !== idx) {
-      const span = Math.abs(idx - prevTabIdx);
-      const sx = (1.10 + Math.min(0.10, (span - 1) * 0.045)).toFixed(3);
-      glider.animate([
-        { transform: 'translate3d(' + fromPct + '%, 0, 0) scale(1, 1)' },
-        { transform: 'translate3d(' + midPct + '%, 0, 0) scale(' + sx + ', 0.90)', offset: 0.45 },
-        { transform: 'translate3d(' + toPct + '%, 0, 0) scale(0.97, 1.03)', offset: 0.80 },
-        { transform: 'translate3d(' + toPct + '%, 0, 0) scale(1, 1)' }
-      ], { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    if (!fromDrag && typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('tap', span);
     }
   }
 
@@ -9825,6 +12088,9 @@ function switchTab(idx, fromBack, fromDrag) {
 
   const scrollArea = document.getElementById('mainScrollArea');
   if (scrollArea) scrollArea.scrollTop = 0;
+  if (typeof window.__syncAdaptiveGlassShadow === 'function') {
+    window.__syncAdaptiveGlassShadow();
+  }
   syncSearchStageMode();
   syncCollapsedTabIcon(idx);
 
@@ -10056,7 +12322,7 @@ function setAppVolumeTier(tier) {
   updateVolumePopoverUI(true);
 }
 
-function toggleVolumePopover() {
+function toggleVolumePopover(triggerEv) {
   const icon = document.getElementById('volumeIconSvg');
   if (icon) {
     icon.classList.remove('vol-icon-feedback');
@@ -10064,7 +12330,12 @@ function toggleVolumePopover() {
     icon.classList.add('vol-icon-feedback');
   }
   const volPop = document.getElementById('volumePopover');
-  if (volPop) volPop.classList.toggle('open');
+  if (volPop) {
+    if (!volPop.classList.contains('open')) {
+      applyMenuOriginFromTrigger(volPop, triggerEv, 'volumeTriggerBtn');
+    }
+    volPop.classList.toggle('open');
+  }
 }
 
 function closeUtilityPopovers() {
@@ -10099,10 +12370,10 @@ function updateSmartTransitionUI() {
   if (label) {
     if (sec === -1) {
       label.textContent = 'AutoMix 自适应';
-      label.style.color = '#38bdf8';
+      label.style.color = 'var(--accent-blue, #0A84FF)';
     } else if (sec > 0) {
       label.textContent = '已开启 · ' + sec + ' 秒无缝衔接';
-      label.style.color = '#38bdf8';
+      label.style.color = 'var(--accent-blue, #0A84FF)';
     } else {
       label.textContent = '已关闭';
       label.style.color = 'var(--text-muted)';
@@ -10171,7 +12442,7 @@ function touchSleepInteractionActivity() {
   lastSleepUserInteractTs = Date.now();
 }
 
-function openMoreActionDrawer() {
+function openMoreActionDrawer(triggerEv) {
   closeUtilityPopovers();
   closeAllDrawers();
   updateSleepTimerUI();
@@ -10179,7 +12450,10 @@ function openMoreActionDrawer() {
   updateLyricsSpectrumToggleUI();
   openBackdrop();
   const d = document.getElementById('moreActionDrawer');
-  if (d) d.classList.add('open');
+  if (d) {
+    applyMenuOriginFromTrigger(d, triggerEv, 'moreActionTriggerBtn');
+    d.classList.add('open');
+  }
   if (state.fullPlayerOpen) {
     document.getElementById('fullPlayerOverlay').classList.add('recessed');
   }
@@ -10447,7 +12721,7 @@ function applyCustomSleepTimer() {
   setSleepTimer(mins);
 }
 
-function openQualitySourceDrawer() {
+function openQualitySourceDrawer(triggerEv) {
   closeUtilityPopovers();
   closeAllDrawers();
   const track = state.queue[state.currentIndex];
@@ -10473,7 +12747,10 @@ function openQualitySourceDrawer() {
   });
   openBackdrop();
   const d = document.getElementById('qualitySourceDrawer');
-  if (d) d.classList.add('open');
+  if (d) {
+    applyMenuOriginFromTrigger(d, triggerEv, 'qualitySelectorBtn');
+    d.classList.add('open');
+  }
   if (state.fullPlayerOpen) {
     document.getElementById('fullPlayerOverlay').classList.add('recessed');
   }
@@ -10505,10 +12782,12 @@ async function selectAudioQuality(br) {
         return;
       }
     }
+    ensureWebAudioAnalyserForUrl(url);
     audioEl.src = url;
     audioEl.volume = state.actualGain;
     try {
       await audioEl.play();
+      resumeWebAudioIfSuspended();
       if (resumeSec > 1) seekToTime(resumeSec);
       if (!wasPlaying) audioEl.pause();
       showMiniNotice('已切换为 ' + (track.qualityTag || formatQualityBadge(state.preferredQuality)));
@@ -10588,10 +12867,12 @@ async function switchCurrentTrackProvider(targetProv) {
         return;
       }
     }
+    ensureWebAudioAnalyserForUrl(url);
     audioEl.src = url;
     audioEl.volume = state.actualGain;
     try {
       await audioEl.play();
+      resumeWebAudioIfSuspended();
       if (resumeSec > 1) seekToTime(resumeSec);
       if (!wasPlaying) audioEl.pause();
       showMiniNotice(isResetAuto ? ('已智能寻优至 ' + (track.source || '')) : ('已锁定 ' + (track.source || targetProv) + '（切歌/重进均记住）'));
@@ -10906,10 +13187,12 @@ async function cycleTrackPluginSource() {
         return;
       }
     }
+    ensureWebAudioAnalyserForUrl(nextUrl);
     audioEl.src = nextUrl;
     audioEl.volume = state.actualGain;
     try {
       await audioEl.play();
+      resumeWebAudioIfSuspended();
       if (resumeSec > 1) seekToTime(resumeSec);
       if (!wasPlaying) audioEl.pause();
       showMiniNotice('已锁定 ' + track.source + '（切歌/收藏/重启均记住）');
@@ -15660,6 +17943,7 @@ function openFullPlayerFromCollapsed() {
     let accumDown = 0;
     let accumUp = 0;
     let rafId = null;
+    let fabCheckTimer = null;
     sc.addEventListener('scroll', () => {
       if (rafId) return;
       rafId = requestAnimationFrame(() => {
@@ -15703,7 +17987,13 @@ function openFullPlayerFromCollapsed() {
           }
         }
         lastTop = curTop;
-        updateLocatePlayingFab();
+        // 避免在 120Hz 活跃滚动帧中调用 getBoundingClientRect，节流至滚动停顿/间隔 140ms 后更新定位浮标
+        if (!fabCheckTimer) {
+          fabCheckTimer = setTimeout(function () {
+            fabCheckTimer = null;
+            updateLocatePlayingFab();
+          }, 140);
+        }
       });
     }, { passive: true });
   });
@@ -16143,7 +18433,7 @@ function openPersonalizeDrawer() {
   }
   selectCoverStyle(state.coverStyle || 'vinyl', true);
   selectPlayRingMode(state.playRingMode || 'show', true);
-  selectSurfaceStyle(state.surfaceStyle || 'solid', true);
+  selectSurfaceStyle(state.surfaceStyle || 'glass', true);
   updatePersonalizeSummaryUI();
   openBackdrop();
   const drawer = document.getElementById('personalizeDrawer');

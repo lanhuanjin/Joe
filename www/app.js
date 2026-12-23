@@ -4188,7 +4188,7 @@ var state = {
   tabHistory: [0],
   searchHistory: [],
   theme: 'dark',
-  surfaceStyle: 'solid',
+  surfaceStyle: 'glass',
   // 'solid' | 'glass'
   nativeExoActive: false,
   nativeExoBuffering: false,
@@ -5541,25 +5541,37 @@ var synthEngine = {
   virtualDuration: 30,
   step: 0,
   ensureContext: function ensureContext() {
-    if (!this.ctx) {
+    var sharedCtx = typeof ensureSharedWebAudioPipeline === 'function' ? ensureSharedWebAudioPipeline() : null;
+    if (sharedCtx) {
+      if (this.ctx !== sharedCtx) {
+        this.ctx = sharedCtx;
+        this.masterGain = null;
+      }
+    } else if (!this.ctx) {
       var AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = state.actualGain * 0.22;
-      this.masterGain.connect(this.ctx.destination);
     }
-    if (this.ctx.state === 'suspended') {
+    if (!this.masterGain && this.ctx) {
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = state.actualGain * 0.24;
+      if (webAudioAnalyser && webAudioCtx === this.ctx) {
+        this.masterGain.connect(webAudioAnalyser);
+      } else {
+        this.masterGain.connect(this.ctx.destination);
+      }
+    }
+    if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(function () {});
     }
     return this.ctx;
   },
   setGain: function setGain(g) {
     if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(g * 0.22, this.ctx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(g * 0.24, this.ctx.currentTime, 0.06);
     }
   },
-  playChordNote: function playChordNote(freq, dur) {
+  playChordNote: function playChordNote(freq, dur, isRoot) {
     var ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
     var now = ctx.currentTime;
@@ -5568,12 +5580,38 @@ var synthEngine = {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(freq, now);
     noteGain.gain.setValueAtTime(0.001, now);
-    noteGain.gain.exponentialRampToValueAtTime(0.28, now + 0.06);
+    noteGain.gain.exponentialRampToValueAtTime(0.28, now + 0.05);
     noteGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
     osc.connect(noteGain);
     noteGain.connect(this.masterGain);
     osc.start(now);
-    osc.stop(now + dur + 0.05);
+    osc.stop(now + dur + 0.06);
+
+    // 柔和低频根音与轻盈高频泛音：让真实 AnalyserNode 低/中/高频段均有自然音乐能量
+    if (isRoot) {
+      var subOsc = ctx.createOscillator();
+      var subGain = ctx.createGain();
+      subOsc.type = 'sine';
+      subOsc.frequency.setValueAtTime(Math.max(55, freq * 0.5), now);
+      subGain.gain.setValueAtTime(0.001, now);
+      subGain.gain.exponentialRampToValueAtTime(0.22, now + 0.04);
+      subGain.gain.exponentialRampToValueAtTime(0.001, now + dur * 0.85);
+      subOsc.connect(subGain);
+      subGain.connect(this.masterGain);
+      subOsc.start(now);
+      subOsc.stop(now + dur * 0.88);
+    }
+    var overOsc = ctx.createOscillator();
+    var overGain = ctx.createGain();
+    overOsc.type = 'triangle';
+    overOsc.frequency.setValueAtTime(freq * 3.0, now);
+    overGain.gain.setValueAtTime(0.0005, now);
+    overGain.gain.exponentialRampToValueAtTime(0.045, now + 0.025);
+    overGain.gain.exponentialRampToValueAtTime(0.0005, now + Math.min(0.42, dur * 0.38));
+    overOsc.connect(overGain);
+    overGain.connect(this.masterGain);
+    overOsc.start(now);
+    overOsc.stop(now + Math.min(0.45, dur * 0.42));
   },
   start: function start(fromTime, totalDur) {
     var _this37 = this;
@@ -5581,14 +5619,14 @@ var synthEngine = {
     this.active = true;
     this.virtualTime = fromTime || 0;
     this.virtualDuration = totalDur || 30;
-    var chords = [[261.63, 329.63, 392.0], [220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [196.0, 246.94, 293.66]];
+    var chords = [[261.63, 329.63, 392.0, 523.25], [220.0, 261.63, 329.63, 440.0], [174.61, 220.0, 261.63, 349.23], [196.0, 246.94, 293.66, 392.0]];
     var triggerArp = function triggerArp() {
       if (!_this37.active) return;
       var chord = chords[_this37.step % chords.length];
       chord.forEach(function (f, idx) {
         setTimeout(function () {
-          if (_this37.active) _this37.playChordNote(f, 1.35);
-        }, idx * 140);
+          if (_this37.active) _this37.playChordNote(f, 1.35, idx === 0);
+        }, idx * 135);
       });
       _this37.step++;
     };
@@ -5769,6 +5807,12 @@ function createTrackRowHTML(track, listType, idx) {
     var tk = normalizeMusicText(track.title + '|' + (track.artist || '').split('/')[0]);
     return !!(lk && tk && lk === tk);
   });
+
+  // 歌单详情 / 我喜欢的音乐页：极简苹果风行布局（64px 高、48×48 圆角封面、零灰底零红字，当前曲目加粗配 3 柱单色律动图标，红心为唯一红色元素）
+  if (listType === 'playlist') {
+    var plHeartHtml = isLikedRow ? '<svg class="pl-track-heart row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-label="已收藏"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>' : '';
+    return '<div data-track-id="' + escapeHTML(track.id) + '" onclick="playTrackFromList(\'playlist\', ' + idx + ')" class="pl-track-row' + (isCurrent ? ' pl-track-row-active' : '') + '">' + '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover w-12 h-12 rounded-lg object-cover shrink-0 bg-white/5" loading="lazy" />' + '<div class="pl-track-meta min-w-0 flex-1">' + '<div class="pl-track-title truncate">' + escapeHTML(track.title) + '</div>' + '<div class="pl-track-artist truncate">' + escapeHTML(subParts.join(' · ')) + '</div>' + '</div>' + '<div class="pl-track-right flex items-center shrink-0">' + (isCurrent ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>' : '') + plHeartHtml + '<span class="pl-track-duration tabular-nums">' + durLabel + '</span>' + '</div>' + '</div>';
+  }
   var likedHeartHtml = isLikedRow ? '<svg class="row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-label="已收藏"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>' : '';
   return '<div data-track-id="' + escapeHTML(track.id) + '" onclick="playTrackFromList(\'' + escapeHTML(listType) + '\', ' + idx + ')" class="am-track-row">' + '<img src="' + escapeHTML(track.cover || fallbackCover) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="w-12 h-12 rounded-[10px] object-cover shrink-0 shadow-sm bg-white/5" loading="lazy" />' + '<div class="min-w-0 flex-1">' + '<div class="text-[14.5px] font-semibold leading-snug truncate" style="' + activeColor + '">' + escapeHTML(track.title) + '</div>' + '<div class="text-[12px] truncate mt-0.5" style="color: var(--text-sub);">' + reasonTag + escapeHTML(subParts.join(' · ')) + '</div>' + '</div>' + '<div class="flex items-center gap-1.5 shrink-0 pl-1">' + likedHeartHtml + '<span class="text-[11.5px] font-medium tabular-nums" style="color: var(--text-muted);">' + durLabel + '</span>' + (isCurrent && state.isPlaying ? '<div class="flex items-end gap-[2px] h-3.5 playing"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' : '') + dislikeBtn + '</div>' + '</div>';
 }
@@ -7946,6 +7990,9 @@ function closePlaylistDetail() {
   syncFloatingGearVisibility();
   syncSearchStageMode();
   updateLocatePlayingFab();
+  if (typeof window.__syncAdaptiveGlassShadow === 'function') {
+    window.__syncAdaptiveGlassShadow();
+  }
 }
 function playActivePlaylist(shuffleMode) {
   var detail = state.activePlaylistDetail;
@@ -7992,9 +8039,9 @@ function renderAccountsAndPlugins() {
     var previewList = connectedCount > 0 ? connectedAccs.slice(0, 4) : state.accounts.slice(0, 4);
     dotsEl.innerHTML = previewList.map(function (a) {
       if (a.connected && a.avatar) {
-        return '<span class="acc-preview-dot" style="background:' + a.color + ';"><img src="' + escapeHTML(a.avatar) + '" alt="" class="w-full h-full object-cover" /></span>';
+        return '<span class="acc-preview-dot"><img src="' + escapeHTML(a.avatar) + '" alt="" class="w-full h-full object-cover" /></span>';
       }
-      return '<span class="acc-preview-dot" style="background:' + a.color + ';' + (a.connected ? '' : 'opacity:0.65;') + '">' + escapeHTML(a.shortTag.slice(0, 1)) + '</span>';
+      return '<span class="acc-preview-dot"' + (a.connected ? '' : ' style="opacity:0.72;"') + '>' + escapeHTML(a.shortTag.slice(0, 1)) + '</span>';
     }).join('');
   }
   if (accGrid) {
@@ -8031,12 +8078,12 @@ function renderAccountsAndPlugins() {
       var protoLabel = p.isCustomPlugin ? p.protocol === 'lx' ? 'LX 音源' : p.protocol === 'json-api' ? 'JSON API' : 'MF 插件' : '内置直连';
       var protoColor = p.isCustomPlugin ? p._compileError ? 'rgba(245,158,11,0.18); color:#fbbf24;' : 'rgba(56,189,248,0.16); color:#38bdf8;' : 'rgba(148,163,184,0.14); color:var(--text-muted);';
       var healthBadge = p._healthStatus === 'ok' ? '<span class="text-[9.5px] px-1.5 py-0.5 rounded-md font-semibold shrink-0" style="background:rgba(16,185,129,0.16); color:#34d399;">' + (p._healthMs ? p._healthMs + 'ms' : '在线') + '</span>' : p._healthStatus === 'down' ? '<span class="text-[9.5px] px-1.5 py-0.5 rounded-md font-semibold shrink-0" style="background:rgba(244,63,94,0.14); color:#fb7185;">波动</span>' : '';
-      return '<div class="am-grouped-row gap-2">' + '<div class="min-w-0 flex-1">' + '<div class="flex items-center gap-1.5 min-w-0">' + '<span class="text-[14px] font-semibold truncate">' + escapeHTML(p.name) + '</span>' + '<span class="text-[9.5px] px-1.5 py-0.5 rounded-md font-semibold shrink-0" style="background:' + protoColor + '">' + protoLabel + '</span>' + healthBadge + '</div>' + '<div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">' + escapeHTML(p.desc || '第三方扩展音源') + '</div>' + '</div>' + '<div class="flex items-center gap-1.5 shrink-0">' + (p.isCustomPlugin ? '<button type="button" onclick="testCustomPlugin(' + idx + ')" class="px-2 py-1 rounded-lg text-[10.5px] font-semibold active:scale-95 transition-transform" style="background: rgba(56,189,248,0.14); color:#38bdf8;">试搜</button>' + '<button type="button" onclick="removeCustomPlugin(' + idx + ')" aria-label="删除插件" class="w-7 h-7 rounded-lg flex items-center justify-center active:scale-90 transition-transform" style="background: rgba(239,68,68,0.12); color:#f87171;">' + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6M14 11v6"></path></svg>' + '</button>' : '') + '<button type="button" onclick="togglePluginEnabled(' + idx + ')" aria-label="切换音源开关" class="w-11 rounded-full p-0.5 transition-colors shrink-0 flex items-center ' + (p.enabled ? 'bg-emerald-500 justify-end' : 'justify-start') + '" style="height:24px;' + (p.enabled ? '' : 'background: var(--input-bg); border: 1px solid var(--card-border);') + '">' + '<span class="w-5 h-5 rounded-full bg-white shadow"></span>' + '</button>' + '</div>' + '</div>';
+      return '<div class="am-grouped-row gap-2">' + '<div class="min-w-0 flex-1">' + '<div class="flex items-center gap-1.5 min-w-0">' + '<span class="text-[14px] font-semibold truncate">' + escapeHTML(p.name) + '</span>' + '<span class="text-[9.5px] px-1.5 py-0.5 rounded-md font-semibold shrink-0" style="background:' + protoColor + '">' + protoLabel + '</span>' + healthBadge + '</div>' + '<div class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">' + escapeHTML(p.desc || '第三方扩展音源') + '</div>' + '</div>' + '<div class="flex items-center gap-1.5 shrink-0">' + (p.isCustomPlugin ? '<button type="button" onclick="testCustomPlugin(' + idx + ')" class="px-2 py-1 rounded-lg text-[10.5px] font-semibold active:scale-95 transition-transform" style="background: rgba(56,189,248,0.14); color:#38bdf8;">试搜</button>' + '<button type="button" onclick="removeCustomPlugin(' + idx + ')" aria-label="删除插件" class="w-7 h-7 rounded-lg flex items-center justify-center active:scale-90 transition-transform" style="background: rgba(239,68,68,0.12); color:#f87171;">' + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6M14 11v6"></path></svg>' + '</button>' : '') + '<button type="button" onclick="togglePluginEnabled(' + idx + ')" aria-label="切换音源开关" class="w-11 rounded-full p-0.5 transition-colors shrink-0 flex items-center ' + (p.enabled ? 'bg-emerald-500 justify-end' : 'justify-start') + '" style="height:24px;' + (p.enabled ? 'background: #10b981;' : 'background: var(--input-bg); border: 1px solid var(--card-border);') + '">' + '<span class="w-5 h-5 rounded-full bg-white shadow"></span>' + '</button>' + '</div>' + '</div>';
     }).join('');
   }
 }
 
-/* 通透原生「待播清单」UI */
+/* 通透原生「待播清单」UI（Liquid Glass · 留白分隔 + 无灰底无橙字 + 加粗标题配 3 柱律动图标） */
 function renderQueueDrawerList() {
   var box = document.getElementById('queueListContainer');
   var countEl = document.getElementById('queueCountText');
@@ -8045,7 +8092,7 @@ function renderQueueDrawerList() {
   box.innerHTML = state.queue.map(function (t, idx) {
     var isCur = idx === state.currentIndex;
     var durLabel = formatTime(t.isPreview ? t.duration || 30 : t.duration || t.originDuration || 30);
-    return '<div data-queue-idx="' + idx + '" onclick="playQueueIndex(' + idx + ')" class="queue-item-row px-2.5 py-2.5 rounded-xl flex items-center gap-3 cursor-pointer transition-colors" style="' + (isCur ? 'background: var(--nav-pill);' : '') + (idx < state.queue.length - 1 ? 'border-bottom: 0.5px solid var(--divider);' : '') + '">' + '<img src="' + escapeHTML(t.cover) + '" alt="" class="w-9 h-9 rounded-lg object-cover shrink-0" />' + '<div class="min-w-0 flex-1">' + '<div class="text-[13px] font-semibold truncate" style="' + (isCur ? 'color: #f59e0b;' : '') + '">' + escapeHTML(t.title) + '<span class="font-normal text-[12px]" style="color: var(--text-sub);"> - ' + escapeHTML(t.artist) + '</span>' + '</div>' + '<div class="flex items-center gap-2 mt-0.5 text-[10.5px]" style="color: var(--text-muted);">' + '<span>' + escapeHTML(t.source || '聚合源') + '</span>' + '<span>·</span>' + '<span class="tabular-nums">' + durLabel + '</span>' + '</div>' + '</div>' + (isCur ? '<div class="flex items-end gap-[2px] h-3.5 mr-1 ' + (state.isPlaying ? 'playing' : 'paused') + '"><span class="eq-bar"></span><span class="eq-bar"></span><span class="eq-bar"></span></div>' : '') + '<button type="button" onclick="event.stopPropagation(); removeQueueTrack(' + idx + ')" aria-label="移出队列" class="w-7 h-7 rounded-full flex items-center justify-center" style="color: var(--text-muted);">' + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' + '</button>' + '</div>';
+    return '<div data-queue-idx="' + idx + '" onclick="playQueueIndex(' + idx + ')" class="queue-row' + (isCur ? ' queue-row-active' : '') + '">' + '<img src="' + escapeHTML(t.cover) + '" alt="" class="queue-row-cover w-[38px] h-[38px] rounded-lg object-cover shrink-0" />' + '<div class="min-w-0 flex-1">' + '<div class="queue-row-title truncate">' + escapeHTML(t.title) + '</div>' + '<div class="queue-row-artist flex items-center gap-1.5 mt-0.5 truncate">' + '<span class="truncate">' + escapeHTML(t.artist) + '</span>' + '<span class="opacity-50">·</span>' + '<span class="shrink-0 tabular-nums">' + durLabel + '</span>' + '</div>' + '</div>' + (isCur ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>' : '') + '<button type="button" onclick="event.stopPropagation(); removeQueueTrack(' + idx + ')" aria-label="移出队列" class="queue-row-remove w-7 h-7 rounded-full flex items-center justify-center shrink-0" style="color: var(--text-muted);">' + '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>' + '</button>' + '</div>';
   }).join('');
 }
 
@@ -8053,117 +8100,369 @@ function renderQueueDrawerList() {
    7. 核心音频播放、封面动态取色、LRCLIB 在线同步歌词、完整 MediaSession
    ========================================================================= */
 var audioEl = document.getElementById('coreAudioPlayer');
-function applyCoverPaletteVars(primary, secondary) {
+function parseHexOrRgbToCsv(colorStr) {
+  var s = String(colorStr || '').trim();
+  var hex6 = s.match(/^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i);
+  if (hex6) {
+    return parseInt(hex6[1], 16) + ', ' + parseInt(hex6[2], 16) + ', ' + parseInt(hex6[3], 16);
+  }
+  var hex3 = s.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
+  if (hex3) {
+    return parseInt(hex3[1] + hex3[1], 16) + ', ' + parseInt(hex3[2] + hex3[2], 16) + ', ' + parseInt(hex3[3] + hex3[3], 16);
+  }
+  var rgb = s.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) return rgb[1] + ', ' + rgb[2] + ', ' + rgb[3];
+  return '200, 50, 30';
+}
+function parseRgbTuple(str) {
+  var csv = parseHexOrRgbToCsv(str);
+  var parts = csv.split(',');
+  return [Math.max(0, Math.min(255, parseInt(parts[0], 10) || 200)), Math.max(0, Math.min(255, parseInt(parts[1], 10) || 50)), Math.max(0, Math.min(255, parseInt(parts[2], 10) || 30))];
+}
+function computeRelativeLuma(r, g, b) {
+  return Math.max(0, Math.min(1, (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255));
+}
+function boostOrbChroma(rgb, satBoost) {
+  var avg = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  var k = satBoost || 1.28;
+  return [Math.max(24, Math.min(242, Math.round(avg + (rgb[0] - avg) * k))), Math.max(22, Math.min(238, Math.round(avg + (rgb[1] - avg) * k))), Math.max(28, Math.min(246, Math.round(avg + (rgb[2] - avg) * k)))];
+}
+function rgbTupleToStr(t) {
+  return 'rgb(' + Math.round(t[0]) + ',' + Math.round(t[1]) + ',' + Math.round(t[2]) + ')';
+}
+function applyCoverPaletteVars(primary, secondary, tertiary, deep, lumaVal, accent) {
   var root = document.documentElement;
-  root.style.setProperty('--cover-tint', primary || '#c8321e');
-  root.style.setProperty('--cover-secondary', secondary || primary || '#64748b');
+  var p = primary || '#c8321e';
+  var s = secondary || p || '#64748b';
+  var pRgb = parseRgbTuple(p);
+  var sRgb = parseRgbTuple(s);
+  var t = tertiary || rgbTupleToStr([Math.min(238, Math.max(36, Math.round(pRgb[0] * 0.58 + sRgb[0] * 0.42 + 22))), Math.min(234, Math.max(34, Math.round(pRgb[1] * 0.44 + sRgb[1] * 0.56 + 14))), Math.min(244, Math.max(44, Math.round(pRgb[2] * 0.36 + sRgb[2] * 0.64 + 28)))]);
+  var d = deep || rgbTupleToStr([Math.max(12, Math.round(Math.min(pRgb[0], sRgb[0]) * 0.34)), Math.max(12, Math.round(Math.min(pRgb[1], sRgb[1]) * 0.34)), Math.max(18, Math.round(Math.min(pRgb[2], sRgb[2]) * 0.40))]);
+  var tRgb = parseRgbTuple(t);
+  var dRgb = parseRgbTuple(d);
+  var aRgb = accent ? Array.isArray(accent) ? accent : parseRgbTuple(accent) : boostOrbChroma([Math.min(246, Math.max(48, Math.round(pRgb[0] * 0.45 + tRgb[0] * 0.55 + 24))), Math.min(242, Math.max(44, Math.round(pRgb[1] * 0.45 + tRgb[1] * 0.55 + 18))), Math.min(248, Math.max(52, Math.round(sRgb[2] * 0.55 + tRgb[2] * 0.45 + 24)))], 1.24);
+  var computedLuma = typeof lumaVal === 'number' && isFinite(lumaVal) ? Math.max(0, Math.min(1, lumaVal)) : computeRelativeLuma((pRgb[0] + sRgb[0]) * 0.5, (pRgb[1] + sRgb[1]) * 0.5, (pRgb[2] + sRgb[2]) * 0.5);
+  root.style.setProperty('--cover-tint', p);
+  root.style.setProperty('--cover-tint-rgb', parseHexOrRgbToCsv(p));
+  root.style.setProperty('--cover-secondary', s);
+  root.style.setProperty('--cover-secondary-rgb', parseHexOrRgbToCsv(s));
+  root.style.setProperty('--cover-tertiary', t);
+  root.style.setProperty('--cover-tertiary-rgb', parseHexOrRgbToCsv(t));
+  root.style.setProperty('--cover-deep', d);
+  root.style.setProperty('--cover-deep-rgb', parseHexOrRgbToCsv(d));
+  root.style.setProperty('--cover-luma', computedLuma.toFixed(3));
+  var overlay = document.getElementById('fullPlayerOverlay');
+  if (overlay) {
+    if (computedLuma > 0.60) {
+      overlay.setAttribute('data-mesh-bright', '1');
+    } else {
+      overlay.removeAttribute('data-mesh-bright');
+    }
+  }
+
+  // 驱动 100% 纯主题色 5 瓣 Apple Music WebGL 流体背景（严禁放大专辑图，1.8s 丝滑溶色）
+  if (typeof setAppleMeshTargetPalette === 'function') {
+    setAppleMeshTargetPalette(pRgb, sRgb, tRgb, aRgb, dRgb);
+  }
 }
 function buildFallbackAlbumPalette(fallbackTint, seedStr) {
   if (fallbackTint && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(fallbackTint)) {
+    var rgb = parseRgbTuple(fallbackTint);
+    var luma = computeRelativeLuma(rgb[0], rgb[1], rgb[2]);
     return {
       primary: fallbackTint,
-      secondary: fallbackTint
+      secondary: rgbTupleToStr([Math.max(28, Math.min(230, rgb[0] * 0.78 + 20)), Math.max(26, Math.min(225, rgb[1] * 0.74 + 14)), Math.max(36, Math.min(235, rgb[2] * 0.88 + 26))]),
+      tertiary: rgbTupleToStr([Math.max(32, Math.min(235, rgb[2] * 0.45 + rgb[0] * 0.55)), Math.max(30, Math.min(230, rgb[0] * 0.35 + rgb[1] * 0.65)), Math.max(40, Math.min(240, rgb[1] * 0.35 + rgb[2] * 0.65 + 16))]),
+      deep: rgbTupleToStr([Math.max(14, rgb[0] * 0.30), Math.max(14, rgb[1] * 0.30), Math.max(20, rgb[2] * 0.36)]),
+      luma: luma
     };
   }
   var palettes = [{
     primary: '#c2410c',
-    secondary: '#7c2d12'
+    secondary: '#7c2d12',
+    tertiary: '#ea580c',
+    deep: '#2a120a',
+    luma: 0.28
   }, {
     primary: '#2563eb',
-    secondary: '#4338ca'
+    secondary: '#4338ca',
+    tertiary: '#0ea5e9',
+    deep: '#0f172a',
+    luma: 0.31
   }, {
     primary: '#0f766e',
-    secondary: '#155e75'
+    secondary: '#155e75',
+    tertiary: '#14b8a6',
+    deep: '#0b2226',
+    luma: 0.30
   }, {
     primary: '#9f1239',
-    secondary: '#6b21a8'
+    secondary: '#6b21a8',
+    tertiary: '#e11d48',
+    deep: '#240b19',
+    luma: 0.24
   }, {
     primary: '#6d28d9',
-    secondary: '#1d4ed8'
+    secondary: '#1d4ed8',
+    tertiary: '#a855f7',
+    deep: '#171033',
+    luma: 0.26
   }, {
     primary: '#b45309',
-    secondary: '#9a3412'
+    secondary: '#9a3412',
+    tertiary: '#f59e0b',
+    deep: '#291509',
+    luma: 0.34
   }, {
     primary: '#334155',
-    secondary: '#475569'
+    secondary: '#475569',
+    tertiary: '#64748b',
+    deep: '#0f172a',
+    luma: 0.26
   }];
   var h = 0;
   var s = String(seedStr || 'joefree');
   for (var i = 0; i < s.length; i++) h = h * 31 + s.charCodeAt(i) | 0;
   return palettes[Math.abs(h) % palettes.length];
 }
-function extractCoverTint(imgUrl, fallbackTint) {
-  var curTrack = state.queue[state.currentIndex];
-  var seedKey = (curTrack ? curTrack.album || curTrack.title || '' : '') + '|' + (imgUrl || '');
-  var fb = buildFallbackAlbumPalette(fallbackTint, seedKey);
-  if (!imgUrl || imgUrl.startsWith('data:image/svg') || imgUrl.startsWith('data:image/gif')) {
-    applyCoverPaletteVars(fb.primary, fb.secondary);
-    return;
+var lastExtractedCoverUrl = '';
+var coverExtractToken = 0;
+function extractFiveThemeColorsFromImage(img) {
+  var S = 40;
+  var c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  var ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, S, S);
+  var data = ctx.getImageData(0, 0, S, S).data;
+
+  // 12 色相聚类桶（30°/桶）+ 明暗无彩色桶 + 深影桶：真实还原封面标志性多色组合（如 Lover 粉/天蓝/浅金、Black 深红/炭黑/暖焰）
+  var hueBuckets = [];
+  for (var h = 0; h < 12; h++) {
+    hueBuckets.push({
+      r: 0,
+      g: 0,
+      b: 0,
+      w: 0,
+      score: 0,
+      count: 0
+    });
   }
-  var img = new Image();
-  img.crossOrigin = 'Anonymous';
-  img.referrerPolicy = 'no-referrer';
-  img.onload = function () {
-    try {
-      var c = document.createElement('canvas');
-      c.width = 24;
-      c.height = 24;
-      var ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 24, 24);
-      var data = ctx.getImageData(0, 0, 24, 24).data;
-      var r1 = 0,
-        g1 = 0,
-        b1 = 0,
-        w1 = 0;
-      var r2 = 0,
-        g2 = 0,
-        b2 = 0,
-        w2 = 0;
-      for (var py = 0; py < 24; py += 2) {
-        for (var px = 0; px < 24; px += 2) {
-          var idx = (py * 24 + px) * 4;
-          var r = data[idx],
-            g = data[idx + 1],
-            b = data[idx + 2],
-            a = data[idx + 3];
-          if (a < 120) continue;
-          var maxC = Math.max(r, g, b);
-          var minC = Math.min(r, g, b);
-          var chroma = maxC - minC;
-          var luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          var weight = (chroma > 22 ? 1.5 + chroma / 48 : 0.45) * (luma > 24 && luma < 238 ? 1.2 : 0.45);
-          if (py < 12) {
-            r1 += r * weight;
-            g1 += g * weight;
-            b1 += b * weight;
-            w1 += weight;
-          } else {
-            r2 += r * weight;
-            g2 += g * weight;
-            b2 += b * weight;
-            w2 += weight;
+  var neutralBuckets = [{
+    r: 0,
+    g: 0,
+    b: 0,
+    w: 0
+  },
+  // dark
+  {
+    r: 0,
+    g: 0,
+    b: 0,
+    w: 0
+  },
+  // mid
+  {
+    r: 0,
+    g: 0,
+    b: 0,
+    w: 0
+  } // light
+  ];
+  var deepR = 0,
+    deepG = 0,
+    deepB = 0,
+    deepW = 0;
+  var totalLuma = 0;
+  var brightPixels = 0;
+  var opaqueCount = 0;
+  for (var py = 0; py < S; py++) {
+    for (var px = 0; px < S; px++) {
+      var idx = (py * S + px) * 4;
+      var r = data[idx],
+        g = data[idx + 1],
+        b = data[idx + 2],
+        a = data[idx + 3];
+      if (a < 128) continue;
+      opaqueCount++;
+      var relLuma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+      totalLuma += relLuma;
+      if (relLuma > 0.62) brightPixels++;
+      var maxC = Math.max(r, g, b);
+      var minC = Math.min(r, g, b);
+      var chroma = maxC - minC;
+      if (relLuma < 0.38) {
+        var dw = (0.42 - relLuma) * (1 + chroma / 75);
+        deepR += r * dw;
+        deepG += g * dw;
+        deepB += b * dw;
+        deepW += dw;
+      }
+      if (chroma >= 18 && relLuma > 0.07 && relLuma < 0.96) {
+        var hueDeg = 0;
+        if (maxC === r) hueDeg = 60 * ((g - b) / chroma % 6);else if (maxC === g) hueDeg = 60 * ((b - r) / chroma + 2);else hueDeg = 60 * ((r - g) / chroma + 4);
+        if (hueDeg < 0) hueDeg += 360;
+        var bIdx = Math.floor(hueDeg / 30) % 12;
+        var lumaPref = 1.0 - Math.abs(relLuma - 0.54) * 0.75;
+        var satNorm = chroma / Math.max(1, maxC);
+        var w = (0.55 + satNorm * 2.2 + chroma / 120) * Math.max(0.28, lumaPref);
+        var hb = hueBuckets[bIdx];
+        hb.r += r * w;
+        hb.g += g * w;
+        hb.b += b * w;
+        hb.w += w;
+        hb.score += w * (0.75 + satNorm * 0.9);
+        hb.count++;
+      } else {
+        var nIdx = relLuma < 0.34 ? 0 : relLuma < 0.72 ? 1 : 2;
+        var nb = neutralBuckets[nIdx];
+        nb.r += r;
+        nb.g += g;
+        nb.b += b;
+        nb.w += 1;
+      }
+    }
+  }
+  if (opaqueCount === 0) return null;
+  var colorDist = function colorDist(a, b) {
+    var dr = a[0] - b[0];
+    var dg = a[1] - b[1];
+    var db = a[2] - b[2];
+    return Math.sqrt(dr * dr + dg * dg + db * db);
+  };
+  var clusters = [];
+  for (var _h = 0; _h < 12; _h++) {
+    var _hb = hueBuckets[_h];
+    if (_hb.w > 0 && _hb.count >= 3) {
+      var rgb = [Math.min(244, Math.max(24, Math.round(_hb.r / _hb.w))), Math.min(240, Math.max(22, Math.round(_hb.g / _hb.w))), Math.min(246, Math.max(28, Math.round(_hb.b / _hb.w)))];
+      clusters.push({
+        rgb: rgb,
+        score: _hb.score,
+        hue: _h
+      });
+    }
+  }
+  clusters.sort(function (a, b) {
+    return b.score - a.score;
+  });
+
+  // 若为纯黑白/极低饱和封面，回退使用封面真实的明暗无彩色聚类
+  if (clusters.length === 0) {
+    for (var n = 0; n < 3; n++) {
+      var _nb = neutralBuckets[n];
+      if (_nb.w > 0) {
+        clusters.push({
+          rgb: [Math.round(_nb.r / _nb.w), Math.round(_nb.g / _nb.w), Math.round(_nb.b / _nb.w)],
+          score: _nb.w,
+          hue: -1
+        });
+      }
+    }
+    clusters.sort(function (a, b) {
+      return b.score - a.score;
+    });
+  }
+  if (clusters.length === 0) return null;
+  var picked = [clusters[0].rgb];
+  var thresholds = [62, 42, 24];
+  for (var need = 1; need < 4; need++) {
+    var bestCand = null;
+    var bestMetric = -1;
+    for (var ti = 0; ti < thresholds.length && !bestCand; ti++) {
+      var minGap = thresholds[ti];
+      for (var i = 1; i < clusters.length; i++) {
+        var cand = clusters[i].rgb;
+        var minD = 9999;
+        for (var p = 0; p < picked.length; p++) {
+          var d = colorDist(picked[p], cand);
+          if (d < minD) minD = d;
+        }
+        if (minD >= minGap) {
+          var metric = clusters[i].score * (0.55 + Math.min(1.2, minD / 110));
+          if (metric > bestMetric) {
+            bestMetric = metric;
+            bestCand = cand;
           }
         }
       }
-      if (w1 > 0) {
-        var cr1 = Math.min(228, Math.max(46, Math.round(r1 / w1)));
-        var cg1 = Math.min(212, Math.max(40, Math.round(g1 / w1)));
-        var cb1 = Math.min(228, Math.max(46, Math.round(b1 / w1)));
-        var cr2 = w2 > 0 ? Math.min(220, Math.max(42, Math.round(r2 / w2))) : cr1;
-        var cg2 = w2 > 0 ? Math.min(208, Math.max(38, Math.round(g2 / w2))) : cg1;
-        var cb2 = w2 > 0 ? Math.min(224, Math.max(44, Math.round(b2 / w2))) : cb1;
-        applyCoverPaletteVars('rgb(' + cr1 + ',' + cg1 + ',' + cb1 + ')', 'rgb(' + cr2 + ',' + cg2 + ',' + cb2 + ')');
-      } else {
-        applyCoverPaletteVars(fb.primary, fb.secondary);
-      }
-    } catch (_) {
-      applyCoverPaletteVars(fb.primary, fb.secondary);
     }
+    if (bestCand) {
+      picked.push(bestCand);
+    } else {
+      var base = picked[0];
+      var alt = picked[picked.length - 1];
+      if (need === 1) {
+        picked.push([Math.min(242, Math.max(28, Math.round(base[0] * 0.62 + base[2] * 0.38 + 20))), Math.min(238, Math.max(26, Math.round(base[1] * 0.72 + base[0] * 0.28 - 10))), Math.min(246, Math.max(36, Math.round(base[2] * 0.60 + base[1] * 0.40 + 28)))]);
+      } else if (need === 2) {
+        picked.push([Math.min(244, Math.max(32, Math.round(base[0] * 0.48 + alt[2] * 0.52 + 18))), Math.min(240, Math.max(30, Math.round(base[1] * 0.46 + alt[0] * 0.54 + 14))), Math.min(246, Math.max(38, Math.round(base[2] * 0.50 + alt[1] * 0.50 + 22)))]);
+      } else {
+        picked.push([Math.min(246, Math.max(42, Math.round(base[0] * 0.78 + 32))), Math.min(242, Math.max(38, Math.round(base[1] * 0.78 + 26))), Math.min(248, Math.max(46, Math.round(alt[2] * 0.78 + 34)))]);
+      }
+    }
+  }
+  var c0 = boostOrbChroma(picked[0], 1.20);
+  var c1 = boostOrbChroma(picked[1], 1.26);
+  var c2 = boostOrbChroma(picked[2], 1.24);
+  var c3 = boostOrbChroma(picked[3], 1.18);
+  var c4Deep = deepW > 0 ? [Math.min(88, Math.max(12, Math.round(deepR / deepW * 0.82))), Math.min(84, Math.max(12, Math.round(deepG / deepW * 0.82))), Math.min(98, Math.max(16, Math.round(deepB / deepW * 0.88)))] : [Math.max(12, Math.round(Math.min(c0[0], c1[0]) * 0.28)), Math.max(12, Math.round(Math.min(c0[1], c1[1]) * 0.28)), Math.max(16, Math.round(Math.min(c0[2], c1[2]) * 0.34))];
+  var meanLuma = totalLuma / opaqueCount;
+  var brightRatio = brightPixels / opaqueCount;
+  var perceivedLuma = Math.max(0, Math.min(1, meanLuma * 0.78 + brightRatio * 0.22));
+  return {
+    c0: c0,
+    c1: c1,
+    c2: c2,
+    c3: c3,
+    c4: c4Deep,
+    luma: perceivedLuma
   };
-  img.onerror = function () {
-    applyCoverPaletteVars(fb.primary, fb.secondary);
-  };
-  img.src = imgUrl;
+}
+function extractCoverTint(imgUrl, fallbackTint) {
+  var curTrack = state.queue[state.currentIndex];
+  var seedKey = (curTrack ? curTrack.album || curTrack.title || '' : '') + '|' + (imgUrl || '');
+  if (imgUrl && imgUrl === lastExtractedCoverUrl) return;
+  lastExtractedCoverUrl = imgUrl || '';
+  var myExtractToken = ++coverExtractToken;
+  var fb = buildFallbackAlbumPalette(fallbackTint, seedKey);
+  if (!imgUrl || imgUrl.startsWith('data:image/svg') || imgUrl.startsWith('data:image/gif')) {
+    applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    return;
+  }
+  var isLocalDev = typeof window !== 'undefined' && window.location && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.protocol === 'http:';
+  var canProxyRetry = isLocalDev && /^https?:\/\//i.test(imgUrl) && imgUrl.indexOf('/__dev_proxy') === -1;
+  function loadAndSample(srcUrl, triedProxy) {
+    var img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = function () {
+      if (myExtractToken !== coverExtractToken) return;
+      try {
+        var pal = extractFiveThemeColorsFromImage(img);
+        if (pal) {
+          applyCoverPaletteVars(rgbTupleToStr(pal.c0), rgbTupleToStr(pal.c1), rgbTupleToStr(pal.c2), rgbTupleToStr(pal.c4), pal.luma, pal.c3);
+          return;
+        }
+      } catch (_) {
+        if (!triedProxy && canProxyRetry) {
+          loadAndSample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+          return;
+        }
+      }
+      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    };
+    img.onerror = function () {
+      if (myExtractToken !== coverExtractToken) return;
+      if (!triedProxy && canProxyRetry) {
+        loadAndSample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+        return;
+      }
+      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    };
+    img.src = srcUrl;
+  }
+
+  // 切歌时保持上一首流体色盘，等真实新封面解码完成后一次性 1.8s 丝滑溶色，绝不先闪随机兜底色！
+  loadAndSample(imgUrl, false);
 }
 function isInstrumentalTrack(track) {
   var combined = ((track.title || '') + ' ' + (track.album || '')).toLowerCase();
@@ -8201,7 +8500,16 @@ function parseLrcText(lrcStr) {
           text: wm[4]
         });
       }
-      if (parsedWords.length >= 2) words = parsedWords;
+      if (parsedWords.length >= 2) {
+        for (var wi = 0; wi < parsedWords.length; wi++) {
+          var curW = parsedWords[wi];
+          var nxtW = parsedWords[wi + 1];
+          if (nxtW && nxtW.time > curW.time) {
+            curW.duration = Math.max(0.08, nxtW.time - curW.time);
+          }
+        }
+        words = parsedWords;
+      }
     }
     var cleanText = rawBody.replace(/<\d{1,2}:\d{2}(?:\.\d{1,3})?>/g, '').trim();
     if (!cleanText) return;
@@ -8220,6 +8528,53 @@ function parseLrcText(lrcStr) {
       result.push(entry);
     }
   });
+  result.sort(function (a, b) {
+    return a.time - b.time;
+  });
+  return result;
+}
+
+/* 解析网易云官方 YRC 逐字精确时间轴：[lineStartMs,lineDurMs](wordStartMs,wordDurMs,0)字 */
+function parseYrcText(yrcStr) {
+  if (!yrcStr || typeof yrcStr !== 'string') return [];
+  var rawLines = yrcStr.split('\n');
+  var result = [];
+  var lineRe = /^\[(\d+),(\d+)\](.*)$/;
+  var tokenRe = /\((\d+),(\d+),\d+\)([^(\r\n]*)/g;
+  for (var i = 0; i < rawLines.length; i++) {
+    var line = rawLines[i].trim();
+    if (!line || line.charAt(0) === '{') continue;
+    var lm = line.match(lineRe);
+    if (!lm) continue;
+    var lineStart = parseInt(lm[1], 10) / 1000;
+    var lineDur = Math.max(0.25, parseInt(lm[2], 10) / 1000);
+    var body = lm[3] || '';
+    var words = [];
+    var fullText = '';
+    var tm = void 0;
+    tokenRe.lastIndex = 0;
+    while ((tm = tokenRe.exec(body)) !== null) {
+      var wStart = parseInt(tm[1], 10) / 1000;
+      var wDur = Math.max(0.06, parseInt(tm[2], 10) / 1000);
+      var wText = tm[3];
+      if (wText) {
+        words.push({
+          time: wStart,
+          duration: wDur,
+          text: wText
+        });
+        fullText += wText;
+      }
+    }
+    var cleanText = fullText.trim();
+    if (!cleanText || words.length === 0) continue;
+    result.push({
+      time: lineStart,
+      duration: lineDur,
+      text: cleanText,
+      words: words
+    });
+  }
   result.sort(function (a, b) {
     return a.time - b.time;
   });
@@ -8521,17 +8876,24 @@ function _resolveNeteaseAuthenticatedUrl() {
   }));
   return _resolveNeteaseAuthenticatedUrl.apply(this, arguments);
 }
-/* QQ 音乐四阶真实完整曲直连解析器（彻底告别已停服返回 400 的 GD tencent 通道！）
-   1) 官方 CgiGetVkey（带用户已登录 QQ Cookie 直接解锁绿钻无损 / 免登录免费全曲）
-   2) Vkeys QQ mid 精准通道（严格剔除 RS02 试听片段）
-   3) 已安装的第三方 LX / MusicFree QQ 插件
-   4) 腾讯系姊妹母带库 JOOX 原唱严格匹配桥接（周杰伦/王力宏/林俊杰/陈奕迅同源母带 320K/FLAC） */
-function resolveTencentTrackUrl(_x17, _x18, _x19) {
+function cleanTrackSearchTitle(rawTitle) {
+  var s = String(rawTitle || '').trim();
+  if (!s) return '';
+  var stripped = s.replace(/\s*[\(\[（【][^)\]）】]*(?:feat|ft\.|live|ver|version|remix|edit|remaster|伴奏|纯音乐|试听|现场|电影|电视剧|主题曲|插曲|片尾曲|片头曲)[^)\]）】]*[\)\]）】]/gi, '').replace(/\s*[\(\[（【][^\)\]）】]{1,28}[\)\]）】]\s*$/g, '').replace(/\s+/g, ' ').trim();
+  return stripped || s;
+}
+
+/* QQ 音乐五阶真实曲流解析器（根因修复版）：
+   1) 官方 CgiGetVkey：修复原 filename 双倍 songMid 拼接缺陷，先获取真实 media_mid 再传单份 mediaMid（含裸 songmid 兜底）
+   2) Vkeys QQ 通道：支持 quality 级联降档（10/8 -> 6 -> 4）+ mid 返回 503 时自动降级 word+choose=1 精准检索；保留 RS02 试听兜底
+   3) 腾讯系姊妹母带库 JOOX 原唱桥接（VIP 曲目免登录 320K/FLAC）
+   4) 当用户显式切到 QQ 音乐且 VIP 曲目暂无全长镜像时，透明回退官方 QQ RS02 试听流（HTTP 200 + ACAO:*，绝不死链） */
+function resolveTencentTrackUrl(_x17, _x18, _x19, _x20) {
   return _resolveTencentTrackUrl.apply(this, arguments);
 }
 function _resolveTencentTrackUrl() {
-  _resolveTencentTrackUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee53(trackOrMid, overrideBr, metaHint) {
-    var pref, isObj, track, songMid, title, artist, primaryArtist, album, q, found, best, cacheKey, cached, qqAcc, ck, uinMatch, uin, wantLossless, specs, bodyStr, headers, respJson, nr, wr, data, sip, infos, i, purl, fullUrl, result, qNum, vr, vd, isTrial, _result, _q, jList, mapped, sorted, _i7, resolved, bridged, _t42, _t43, _t44, _t45;
+  _resolveTencentTrackUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee53(trackOrMid, overrideBr, metaHint, allowTrialFallback) {
+    var pref, isObj, track, songMid, title, artist, primaryArtist, album, searchQuery, found, best, cacheKey, cached, inferBrFromQqUrl, qqTrialFallback, qqAcc, ck, uinMatch, uin, headers, mediaMid, probeBody, pr, pj, pData, pInfo, mMatch, pSip, pUrl, res0, wantLossless, specs, bodyStr, nr, respJson, data, sip, infos, i, purl, fullUrl, result, prefQ, qCascade, parseVkeysCandidate, qi, qVal, vr, parsed, vrWord, parsedW, jList, mapped, sorted, _i12, resolved, bridged, _t42, _t43, _t44, _t45, _t46, _t47;
     return _regenerator().w(function (_context53) {
       while (1) switch (_context53.p = _context53.n) {
         case 0:
@@ -8542,15 +8904,15 @@ function _resolveTencentTrackUrl() {
           title = track && track.title || metaHint && metaHint.title || '';
           artist = track && track.artist || metaHint && metaHint.artist || '';
           primaryArtist = String(artist || '').split(/[/,&、]/)[0].trim();
-          album = track && track.album || metaHint && metaHint.album || ''; // 若仅有数字 songid 或歌名，先通过实测可用的 vkeys QQ 通道拿到标准 14 位 songmid（避免 c.y.qq.com 500 拖慢 6 秒）
+          album = track && track.album || metaHint && metaHint.album || '';
+          searchQuery = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
           if (!(!songMid && title)) {
             _context53.n = 6;
             break;
           }
           _context53.p = 1;
-          q = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
           _context53.n = 2;
-          return searchVkeysTencent(q, 8, '');
+          return searchVkeysTencent(searchQuery, 8, '');
         case 2:
           found = _context53.v;
           if (found.length) {
@@ -8558,7 +8920,7 @@ function _resolveTencentTrackUrl() {
             break;
           }
           _context53.n = 3;
-          return searchTencentOfficial(q, 8, '');
+          return searchTencentOfficial(searchQuery, 8, '');
         case 3:
           found = _context53.v;
         case 4:
@@ -8577,7 +8939,7 @@ function _resolveTencentTrackUrl() {
           _context53.p = 5;
           _t42 = _context53.v;
         case 6:
-          cacheKey = 'tencent:' + (songMid || title) + ':' + pref;
+          cacheKey = 'tencent:' + (songMid || title) + ':' + pref + ':' + (allowTrialFallback ? '1' : '0');
           cached = sourceCache.url.get(cacheKey);
           if (!(cached && Date.now() - cached.ts < 12 * 60 * 1000)) {
             _context53.n = 7;
@@ -8585,8 +8947,15 @@ function _resolveTencentTrackUrl() {
           }
           return _context53.a(2, cached.value);
         case 7:
-          if (!songMid) {
-            _context53.n = 22;
+          inferBrFromQqUrl = function inferBrFromQqUrl(u, fallbackBr) {
+            if (/\/F000/i.test(u)) return 999;
+            if (/\/M800/i.test(u)) return 320;
+            if (/\/M500|\/C600|\/C400/i.test(u)) return 128;
+            return fallbackBr || 320;
+          };
+          qqTrialFallback = null; // 1) QQ 官方 musicu.fcg CgiGetVkey（原生 Android 环境直连；桌面浏览器无 CORS 头不发空错请求）
+          if (!(songMid && nativeBridge.isNativeAndroid())) {
+            _context53.n = 20;
             break;
           }
           _context53.p = 8;
@@ -8596,6 +8965,87 @@ function _resolveTencentTrackUrl() {
           ck = qqAcc ? String(qqAcc.localToken) : '';
           uinMatch = ck.match(/(?:^|;\s*)(?:p_uin|uin)=o?0*(\d+)/i);
           uin = uinMatch ? uinMatch[1] : '0';
+          headers = {
+            'Content-Type': 'application/json',
+            Referer: 'https://y.qq.com/'
+          };
+          if (ck) headers.Cookie = ck;
+
+          // 先获取该曲真实的 media_mid（QQ 音乐 media_mid 与 songmid 常常不同，原代码误拼接 songMid+songMid 导致恒返回空 purl）
+          mediaMid = songMid;
+          _context53.p = 9;
+          probeBody = JSON.stringify({
+            req_0: {
+              module: 'vkey.GetVkeyServer',
+              method: 'CgiGetVkey',
+              param: {
+                guid: '10000',
+                songmid: [songMid],
+                songtype: [0],
+                uin: uin,
+                loginflag: 1,
+                platform: '20'
+              }
+            },
+            comm: {
+              uin: uin,
+              format: 'json',
+              ct: 24,
+              cv: 0
+            }
+          });
+          _context53.n = 10;
+          return nativeBridge.httpRequest({
+            url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+            method: 'POST',
+            body: probeBody,
+            headers: headers,
+            timeoutMs: 5500
+          });
+        case 10:
+          pr = _context53.v;
+          if (!(pr && pr.ok && pr.body)) {
+            _context53.n = 11;
+            break;
+          }
+          pj = JSON.parse(pr.body);
+          pData = pj && pj.req_0 && pj.req_0.data;
+          pInfo = pData && Array.isArray(pData.midurlinfo) ? pData.midurlinfo[0] : null;
+          if (pInfo && pInfo.filename) {
+            mMatch = String(pInfo.filename).match(/^[A-Z]\d{3}([0-9A-Za-z]{12,18})\./);
+            if (mMatch && mMatch[1]) mediaMid = mMatch[1];
+          }
+          if (!(pInfo && pInfo.purl)) {
+            _context53.n = 11;
+            break;
+          }
+          pSip = pData && Array.isArray(pData.sip) && pData.sip[0] ? pData.sip[0] : 'https://aqqmusic.tc.qq.com/';
+          pUrl = ((pSip.endsWith('/') ? pSip : pSip + '/') + String(pInfo.purl)).replace(/^http:\/\//, 'https://');
+          if (!(!String(pInfo.purl).startsWith('RS02') && pref === '128')) {
+            _context53.n = 11;
+            break;
+          }
+          res0 = {
+            url: pUrl,
+            br: 128,
+            size: 0,
+            source: 'tencent-official',
+            referer: 'https://y.qq.com/',
+            mid: songMid,
+            isPreview: false
+          };
+          sourceCache.url.set(cacheKey, {
+            ts: Date.now(),
+            value: res0
+          });
+          return _context53.a(2, res0);
+        case 11:
+          _context53.n = 13;
+          break;
+        case 12:
+          _context53.p = 12;
+          _t43 = _context53.v;
+        case 13:
           wantLossless = pref === '999' || pref === '740';
           specs = wantLossless ? [{
             p: 'F000',
@@ -8639,7 +9089,7 @@ function _resolveTencentTrackUrl() {
                   return 0;
                 }),
                 filename: specs.map(function (s) {
-                  return s.p + songMid + songMid + s.e;
+                  return s.p + mediaMid + s.e;
                 }),
                 uin: uin,
                 loginflag: 1,
@@ -8653,17 +9103,7 @@ function _resolveTencentTrackUrl() {
               cv: 0
             }
           });
-          headers = {
-            'Content-Type': 'application/json',
-            Referer: 'https://y.qq.com/'
-          };
-          if (ck) headers.Cookie = ck;
-          respJson = null;
-          if (!nativeBridge.isNativeAndroid()) {
-            _context53.n = 10;
-            break;
-          }
-          _context53.n = 9;
+          _context53.n = 14;
           return nativeBridge.httpRequest({
             url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
             method: 'POST',
@@ -8671,127 +9111,199 @@ function _resolveTencentTrackUrl() {
             headers: headers,
             timeoutMs: 7500
           });
-        case 9:
+        case 14:
           nr = _context53.v;
-          if (nr && nr.ok && nr.body) respJson = JSON.parse(nr.body);
-          _context53.n = 13;
-          break;
-        case 10:
-          _context53.n = 11;
-          return fetch('https://u.y.qq.com/cgi-bin/musicu.fcg', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json'
-            },
-            body: bodyStr
-          });
-        case 11:
-          wr = _context53.v;
-          if (!(wr && wr.ok)) {
-            _context53.n = 13;
-            break;
-          }
-          _context53.n = 12;
-          return wr.json();
-        case 12:
-          respJson = _context53.v;
-        case 13:
+          respJson = nr && nr.ok && nr.body ? JSON.parse(nr.body) : null;
           data = respJson && respJson.req_0 && respJson.req_0.data;
           sip = data && Array.isArray(data.sip) && data.sip[0] ? data.sip[0] : 'https://aqqmusic.tc.qq.com/';
           infos = data && Array.isArray(data.midurlinfo) ? data.midurlinfo : [];
           i = 0;
-        case 14:
+        case 15:
           if (!(i < infos.length)) {
-            _context53.n = 16;
+            _context53.n = 18;
             break;
           }
           purl = infos[i] && infos[i].purl ? String(infos[i].purl) : '';
-          if (!(purl && !purl.startsWith('RS02'))) {
-            _context53.n = 15;
+          if (!purl) {
+            _context53.n = 17;
             break;
           }
-          fullUrl = (sip.endsWith('/') ? sip : sip + '/') + purl;
+          fullUrl = ((sip.endsWith('/') ? sip : sip + '/') + purl).replace(/^http:\/\//, 'https://');
+          if (purl.startsWith('RS02')) {
+            _context53.n = 16;
+            break;
+          }
           result = {
-            url: fullUrl.replace(/^http:\/\//, 'https://'),
-            br: specs[i] && specs[i].br || 320,
+            url: fullUrl,
+            br: specs[i] && specs[i].br || inferBrFromQqUrl(fullUrl, 320),
             size: 0,
             source: 'tencent-official',
             referer: 'https://y.qq.com/',
-            mid: songMid
+            mid: songMid,
+            isPreview: false
           };
           sourceCache.url.set(cacheKey, {
             ts: Date.now(),
             value: result
           });
           return _context53.a(2, result);
-        case 15:
-          i++;
-          _context53.n = 14;
-          break;
         case 16:
-          _context53.n = 18;
-          break;
+          if (!qqTrialFallback) {
+            qqTrialFallback = {
+              url: fullUrl,
+              br: 128,
+              size: 0,
+              source: 'tencent-vip-trial',
+              referer: 'https://y.qq.com/',
+              mid: songMid,
+              isPreview: true
+            };
+          }
         case 17:
-          _context53.p = 17;
-          _t43 = _context53.v;
+          i++;
+          _context53.n = 15;
+          break;
         case 18:
-          _context53.p = 18;
-          qNum = pref === '999' || pref === '740' ? 10 : pref === '128' ? 4 : 8;
-          _context53.n = 19;
-          return smartFetchJson(VKEYS_BASE + '/tencent?mid=' + encodeURIComponent(songMid) + '&quality=' + qNum, 6500);
+          _context53.n = 20;
+          break;
         case 19:
-          vr = _context53.v;
-          vd = vr && vr.ok && vr.data && vr.data.data;
-          if (!(vd && vd.url && /^https?:\/\//i.test(vd.url))) {
-            _context53.n = 20;
-            break;
-          }
-          isTrial = /\/RS02/i.test(vd.url) || /试听/.test(String(vd.quality || ''));
-          if (isTrial) {
-            _context53.n = 20;
-            break;
-          }
-          _result = {
-            url: vd.url.replace(/^http:\/\//, 'https://'),
-            br: qNum >= 10 ? 740 : qNum >= 8 ? 320 : 128,
-            size: 0,
-            source: 'vkeys-tencent',
-            referer: 'https://y.qq.com/',
-            mid: songMid
+          _context53.p = 19;
+          _t44 = _context53.v;
+        case 20:
+          // 2) Vkeys QQ 通道（支持 quality 级联降档 + mid 返回 503 时自动降级 word&choose=1）
+          prefQ = pref === '999' || pref === '740' ? 10 : pref === '128' ? 6 : 8;
+          qCascade = [prefQ, 8, 6, 4].filter(function (v, idx, arr) {
+            return arr.indexOf(v) === idx;
+          });
+          parseVkeysCandidate = function parseVkeysCandidate(vr, qVal) {
+            var vd = vr && vr.ok && vr.data && vr.data.code === 200 && vr.data.data ? vr.data.data : null;
+            if (!vd || !vd.url || !/^https?:\/\//i.test(vd.url)) return {
+              status: 'miss'
+            };
+            var cleanUrl = vd.url.replace(/^http:\/\//, 'https://');
+            var isTrial = /\/RS02/i.test(cleanUrl) || /试听/.test(String(vd.quality || ''));
+            var brVal = inferBrFromQqUrl(cleanUrl, qVal >= 10 ? 740 : qVal >= 8 ? 320 : 128);
+            if (isTrial) {
+              return {
+                status: 'trial',
+                result: {
+                  url: cleanUrl,
+                  br: 128,
+                  size: 0,
+                  source: 'tencent-vip-trial',
+                  referer: 'https://y.qq.com/',
+                  mid: String(vd.mid || songMid),
+                  isPreview: true
+                }
+              };
+            }
+            return {
+              status: 'full',
+              result: {
+                url: cleanUrl,
+                br: brVal,
+                size: 0,
+                source: 'vkeys-tencent',
+                referer: 'https://y.qq.com/',
+                mid: String(vd.mid || songMid),
+                isPreview: false
+              }
+            };
           };
+          if (!songMid) {
+            _context53.n = 28;
+            break;
+          }
+          qi = 0;
+        case 21:
+          if (!(qi < qCascade.length)) {
+            _context53.n = 28;
+            break;
+          }
+          _context53.p = 22;
+          qVal = qCascade[qi];
+          _context53.n = 23;
+          return smartFetchJson(VKEYS_BASE + '/tencent?mid=' + encodeURIComponent(songMid) + '&quality=' + qVal, 6500);
+        case 23:
+          vr = _context53.v;
+          parsed = parseVkeysCandidate(vr, qVal);
+          if (!(parsed.status === 'full')) {
+            _context53.n = 24;
+            break;
+          }
           sourceCache.url.set(cacheKey, {
             ts: Date.now(),
-            value: _result
+            value: parsed.result
           });
-          return _context53.a(2, _result);
-        case 20:
-          _context53.n = 22;
-          break;
-        case 21:
-          _context53.p = 21;
-          _t44 = _context53.v;
-        case 22:
-          if (!title) {
-            _context53.n = 32;
+          return _context53.a(2, parsed.result);
+        case 24:
+          if (!(parsed.status === 'trial')) {
+            _context53.n = 25;
             break;
           }
-          _context53.p = 23;
-          _q = (cleanTrackSearchTitle(title) + ' ' + primaryArtist).trim();
-          _context53.n = 24;
+          if (!qqTrialFallback) qqTrialFallback = parsed.result;
+          return _context53.a(3, 28);
+        case 25:
+          _context53.n = 27;
+          break;
+        case 26:
+          _context53.p = 26;
+          _t45 = _context53.v;
+        case 27:
+          qi++;
+          _context53.n = 21;
+          break;
+        case 28:
+          if (!(!qqTrialFallback && searchQuery)) {
+            _context53.n = 33;
+            break;
+          }
+          _context53.p = 29;
+          _context53.n = 30;
+          return smartFetchJson(VKEYS_BASE + '/tencent?word=' + encodeURIComponent(searchQuery) + '&choose=1&quality=' + qCascade[0], 6500);
+        case 30:
+          vrWord = _context53.v;
+          parsedW = parseVkeysCandidate(vrWord, qCascade[0]);
+          if (!(parsedW.status === 'full')) {
+            _context53.n = 31;
+            break;
+          }
+          if (track && parsedW.result.mid && !track.tencentMid) track.tencentMid = parsedW.result.mid;
+          sourceCache.url.set(cacheKey, {
+            ts: Date.now(),
+            value: parsedW.result
+          });
+          return _context53.a(2, parsedW.result);
+        case 31:
+          if (parsedW.status === 'trial' && !qqTrialFallback) {
+            qqTrialFallback = parsedW.result;
+          }
+          _context53.n = 33;
+          break;
+        case 32:
+          _context53.p = 32;
+          _t46 = _context53.v;
+        case 33:
+          if (!title) {
+            _context53.n = 43;
+            break;
+          }
+          _context53.p = 34;
+          _context53.n = 35;
           return gdApiRequest({
             types: 'search',
             source: 'joox',
-            name: _q,
+            name: searchQuery,
             count: '14',
             pages: '1'
           });
-        case 24:
+        case 35:
           jList = _context53.v;
           if (!((!Array.isArray(jList) || !jList.length) && cleanTrackSearchTitle(title))) {
-            _context53.n = 26;
+            _context53.n = 37;
             break;
           }
-          _context53.n = 25;
+          _context53.n = 36;
           return gdApiRequest({
             types: 'search',
             source: 'joox',
@@ -8799,11 +9311,11 @@ function _resolveTencentTrackUrl() {
             count: '14',
             pages: '1'
           });
-        case 25:
+        case 36:
           jList = _context53.v;
-        case 26:
+        case 37:
           if (!(Array.isArray(jList) && jList.length > 0)) {
-            _context53.n = 30;
+            _context53.n = 41;
             break;
           }
           mapped = jList.map(function (item) {
@@ -8821,56 +9333,67 @@ function _resolveTencentTrackUrl() {
           }).sort(function (a, b) {
             return scoreOriginalMatchPair(b, title, primaryArtist, album) - scoreOriginalMatchPair(a, title, primaryArtist, album);
           });
-          _i7 = 0;
-        case 27:
-          if (!(_i7 < Math.min(2, sorted.length))) {
-            _context53.n = 30;
+          _i12 = 0;
+        case 38:
+          if (!(_i12 < Math.min(2, sorted.length))) {
+            _context53.n = 41;
             break;
           }
-          _context53.n = 28;
-          return resolveGdTrackUrl('joox', sorted[_i7].id, pref);
-        case 28:
+          _context53.n = 39;
+          return resolveGdTrackUrl('joox', sorted[_i12].id, pref);
+        case 39:
           resolved = _context53.v;
           if (!(resolved && resolved.url)) {
-            _context53.n = 29;
+            _context53.n = 40;
             break;
           }
-          if (track) track.jooxId = sorted[_i7].id;
+          if (track) track.jooxId = sorted[_i12].id;
           bridged = {
             url: resolved.url,
             br: resolved.br || 320,
             size: resolved.size || 0,
             source: 'tencent-joox-bridge',
-            mid: songMid
+            mid: songMid,
+            isPreview: false
           };
           sourceCache.url.set(cacheKey, {
             ts: Date.now(),
             value: bridged
           });
           return _context53.a(2, bridged);
-        case 29:
-          _i7++;
-          _context53.n = 27;
+        case 40:
+          _i12++;
+          _context53.n = 38;
           break;
-        case 30:
-          _context53.n = 32;
+        case 41:
+          _context53.n = 43;
           break;
-        case 31:
-          _context53.p = 31;
-          _t45 = _context53.v;
-        case 32:
+        case 42:
+          _context53.p = 42;
+          _t47 = _context53.v;
+        case 43:
+          if (!(allowTrialFallback && qqTrialFallback && qqTrialFallback.url)) {
+            _context53.n = 44;
+            break;
+          }
+          sourceCache.url.set(cacheKey, {
+            ts: Date.now(),
+            value: qqTrialFallback
+          });
+          return _context53.a(2, qqTrialFallback);
+        case 44:
           return _context53.a(2, null);
       }
-    }, _callee53, null, [[23, 31], [18, 21], [8, 17], [1, 5]]);
+    }, _callee53, null, [[34, 42], [29, 32], [22, 26], [9, 12], [8, 19], [1, 5]]);
   }));
   return _resolveTencentTrackUrl.apply(this, arguments);
 }
-function resolveGdTrackUrl(_x20, _x21, _x22) {
+function resolveGdTrackUrl(_x21, _x22, _x23) {
   return _resolveGdTrackUrl.apply(this, arguments);
 }
 function _resolveGdTrackUrl() {
   _resolveGdTrackUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee54(source, trackId, overrideBr) {
-    var pref, cacheKey, cached, official, allOrder, startIdx, bitrates, i, data, sizeBytes, minBytes, result, metingUrl, probe, cl, finalUrl, estBr, _result2, _t46;
+    var pref, cacheKey, cached, official, allOrder, startIdx, bitrates, i, data, sizeBytes, minBytes, result, metingUrl, probe, cl, finalUrl, estBr, _result, _t48;
     return _regenerator().w(function (_context54) {
       while (1) switch (_context54.p = _context54.n) {
         case 0:
@@ -8996,7 +9519,7 @@ function _resolveGdTrackUrl() {
             break;
           }
           estBr = cl > 15000000 ? 740 : cl > 6500000 ? 320 : 192;
-          _result2 = {
+          _result = {
             url: finalUrl,
             br: estBr,
             size: cl,
@@ -9004,15 +9527,15 @@ function _resolveGdTrackUrl() {
           };
           sourceCache.url.set(cacheKey, {
             ts: Date.now(),
-            value: _result2
+            value: _result
           });
-          return _context54.a(2, _result2);
+          return _context54.a(2, _result);
         case 15:
           _context54.n = 17;
           break;
         case 16:
           _context54.p = 16;
-          _t46 = _context54.v;
+          _t48 = _context54.v;
         case 17:
           return _context54.a(2, null);
       }
@@ -9276,7 +9799,7 @@ function pinResolvedSourceToTrack(track, prov, provId, br, sizeBytes, isManual) 
   });
   if (touched || manualFlag) persistUserVault();
 }
-function resolveGdTrackPic(_x23, _x24) {
+function resolveGdTrackPic(_x24, _x25) {
   return _resolveGdTrackPic.apply(this, arguments);
 }
 function _resolveGdTrackPic() {
@@ -9480,12 +10003,12 @@ function getActiveLyricTranslationArray(track) {
   }
   return null;
 }
-function translateLinesViaYoudao(_x25, _x26, _x27) {
+function translateLinesViaYoudao(_x26, _x27, _x28) {
   return _translateLinesViaYoudao.apply(this, arguments);
 }
 function _translateLinesViaYoudao() {
   _translateLinesViaYoudao = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee56(lines, targetLang, hintSrcCode) {
-    var meta, srcLang, typeParam, joined, body, html, r, resp, ul, liMatches, liRe, lm, clean, merged, _t47;
+    var meta, srcLang, typeParam, joined, body, html, r, resp, ul, liMatches, liRe, lm, clean, merged, _t49;
     return _regenerator().w(function (_context56) {
       while (1) switch (_context56.p = _context56.n) {
         case 0:
@@ -9570,7 +10093,7 @@ function _translateLinesViaYoudao() {
           break;
         case 11:
           _context56.p = 11;
-          _t47 = _context56.v;
+          _t49 = _context56.v;
         case 12:
           if (html) {
             _context56.n = 13;
@@ -9609,12 +10132,12 @@ function _translateLinesViaYoudao() {
   return _translateLinesViaYoudao.apply(this, arguments);
 }
 /* 跨源补查网易云官方人工精校双语 tlyric / 罗马音 romalrc（哪怕当前播的是 JOOX/QQ/Deezer/酷狗 也能拿到官方神翻译！） */
-function tryHydrateOfficialNeteaseTlyric(_x28) {
+function tryHydrateOfficialNeteaseTlyric(_x29) {
   return _tryHydrateOfficialNeteaseTlyric.apply(this, arguments);
 }
 function _tryHydrateOfficialNeteaseTlyric() {
   _tryHydrateOfficialNeteaseTlyric = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee57(track) {
-    var neId, primaryArt, hits, best, r, tStr, romaStr, gotAny, _t48;
+    var neId, primaryArt, hits, best, r, tStr, romaStr, gotAny, _t50;
     return _regenerator().w(function (_context57) {
       while (1) switch (_context57.p = _context57.n) {
         case 0:
@@ -9681,14 +10204,14 @@ function _tryHydrateOfficialNeteaseTlyric() {
           return _context57.a(2, gotAny);
         case 8:
           _context57.p = 8;
-          _t48 = _context57.v;
+          _t50 = _context57.v;
           return _context57.a(2, false);
       }
     }, _callee57, null, [[2, 8]]);
   }));
   return _tryHydrateOfficialNeteaseTlyric.apply(this, arguments);
 }
-function translateLinesViaGoogleGtx(_x29, _x30) {
+function translateLinesViaGoogleGtx(_x30, _x31) {
   return _translateLinesViaGoogleGtx.apply(this, arguments);
 }
 function _translateLinesViaGoogleGtx() {
@@ -9748,7 +10271,7 @@ function _translateLinesViaGoogleGtx() {
   }));
   return _translateLinesViaGoogleGtx.apply(this, arguments);
 }
-function ensureTrackLyricTranslation(_x31) {
+function ensureTrackLyricTranslation(_x32) {
   return _ensureTrackLyricTranslation.apply(this, arguments);
 }
 function _ensureTrackLyricTranslation() {
@@ -10016,6 +10539,7 @@ function toggleLyricLangPopover(e) {
   var willOpen = !pop.classList.contains('open');
   closeUtilityPopovers();
   if (willOpen) {
+    applyMenuOriginFromTrigger(pop, e, 'lyricTranslateBtn');
     pop.classList.add('open');
     updateLyricTranslationUI();
     clearLyricsImmersiveTimer();
@@ -10039,12 +10563,12 @@ function selectLyricTargetLang(lang) {
   if (track) ensureTrackLyricTranslation(track);
   renderLyricsStage();
 }
-function fetchRealLyricsIfNeeded(_x32) {
+function fetchRealLyricsIfNeeded(_x33) {
   return _fetchRealLyricsIfNeeded.apply(this, arguments);
 }
 function _fetchRealLyricsIfNeeded() {
   _fetchRealLyricsIfNeeded = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee60(track) {
-    var applyParsedLyrics, neId, r, tStr, romaStr, qqLrcUrl, _r, _r2, lrcData, q, _r3, arr, best, plainLines, dur, _t49, _t50, _t51, _t52;
+    var applyParsedLyrics, neId, r, hasLrc, hasYrc, tStr, romaStr, yrcStr, qqLrcUrl, _r3, _r4, lrcData, q, _r5, arr, best, plainLines, dur, _t51, _t52, _t53, _t54;
     return _regenerator().w(function (_context61) {
       while (1) switch (_context61.p = _context61.n) {
         case 0:
@@ -10066,8 +10590,9 @@ function _fetchRealLyricsIfNeeded() {
           }
           return _context61.a(2);
         case 2:
-          applyParsedLyrics = function applyParsedLyrics(lrcStr, tlyricStr, romaStr) {
-            var parsed = parseLrcText(lrcStr);
+          applyParsedLyrics = function applyParsedLyrics(lrcStr, tlyricStr, romaStr, yrcStr) {
+            var yrcParsed = yrcStr ? parseYrcText(yrcStr) : [];
+            var parsed = yrcParsed.length >= 3 ? yrcParsed : parseLrcText(lrcStr);
             if (parsed.length >= 3) {
               if (tlyricStr && attachSyncedSubLyrics(parsed, tlyricStr, 'tlyric')) {
                 track.hasOfficialTlyric = true;
@@ -10076,6 +10601,9 @@ function _fetchRealLyricsIfNeeded() {
                 track.hasOfficialRoma = true;
               }
               track.lyrics = parsed;
+              track.hasWordTiming = yrcParsed.length >= 3 || parsed.some(function (l) {
+                return Array.isArray(l.words) && l.words.length >= 2;
+              });
               if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
                 renderLyricsStage();
                 if (state.lyricTransEnabled) ensureTrackLyricTranslation(track);
@@ -10083,7 +10611,7 @@ function _fetchRealLyricsIfNeeded() {
               return true;
             }
             return false;
-          }; // 0. 最高优先：网易云官方直连歌词接口（同步返回原词 + 官方人工中文翻译 tlyric + 日韩官方罗马音 romalrc）
+          }; // 0. 最高优先：网易云官方直连歌词接口（同步返回原词 + 官方 YRC 逐字时间轴 + 人工中文翻译 tlyric + 日韩罗马音 romalrc）
           _context61.p = 3;
           neId = track.neteaseId || (track.provider === 'netease' ? track.lyricId || track.providerTrackId : '');
           if (!(neId && /^\d+$/.test(String(neId)))) {
@@ -10091,18 +10619,21 @@ function _fetchRealLyricsIfNeeded() {
             break;
           }
           _context61.n = 4;
-          return smartFetchJson('https://music.163.com/api/song/lyric?id=' + encodeURIComponent(String(neId)) + '&lv=1&tv=1&rv=1', 6000, {
+          return smartFetchJson('https://music.163.com/api/song/lyric?id=' + encodeURIComponent(String(neId)) + '&lv=1&tv=1&rv=1&yv=1', 6000, {
             Referer: 'https://music.163.com/'
           });
         case 4:
           r = _context61.v;
-          if (!(r.ok && r.data && r.data.lrc && r.data.lrc.lyric)) {
+          hasLrc = r.ok && r.data && r.data.lrc && r.data.lrc.lyric;
+          hasYrc = r.ok && r.data && r.data.yrc && r.data.yrc.lyric;
+          if (!(hasLrc || hasYrc)) {
             _context61.n = 5;
             break;
           }
           tStr = r.data.tlyric && r.data.tlyric.lyric ? r.data.tlyric.lyric : '';
           romaStr = r.data.romalrc && r.data.romalrc.lyric ? r.data.romalrc.lyric : '';
-          if (!applyParsedLyrics(r.data.lrc.lyric, tStr, romaStr)) {
+          yrcStr = hasYrc ? r.data.yrc.lyric : '';
+          if (!applyParsedLyrics(hasLrc ? r.data.lrc.lyric : '', tStr, romaStr, yrcStr)) {
             _context61.n = 5;
             break;
           }
@@ -10112,7 +10643,7 @@ function _fetchRealLyricsIfNeeded() {
           break;
         case 6:
           _context61.p = 6;
-          _t49 = _context61.v;
+          _t51 = _context61.v;
         case 7:
           _context61.p = 7;
           if (!track.tencentMid) {
@@ -10125,8 +10656,8 @@ function _fetchRealLyricsIfNeeded() {
             Referer: 'https://y.qq.com/'
           });
         case 8:
-          _r = _context61.v;
-          if (!(_r.ok && _r.data && _r.data.lyric && applyParsedLyrics(_r.data.lyric, _r.data.trans || '', ''))) {
+          _r3 = _context61.v;
+          if (!(_r3.ok && _r3.data && _r3.data.lyric && applyParsedLyrics(_r3.data.lyric, _r3.data.trans || '', ''))) {
             _context61.n = 9;
             break;
           }
@@ -10139,8 +10670,8 @@ function _fetchRealLyricsIfNeeded() {
           _context61.n = 10;
           return smartFetchJson(VKEYS_BASE + '/tencent/lyric?id=' + encodeURIComponent(track.tencentId), 5500);
         case 10:
-          _r2 = _context61.v;
-          if (!(_r2.ok && _r2.data && _r2.data.data && _r2.data.data.lrc && applyParsedLyrics(_r2.data.data.lrc, _r2.data.data.trans || '', _r2.data.data.roma || ''))) {
+          _r4 = _context61.v;
+          if (!(_r4.ok && _r4.data && _r4.data.data && _r4.data.data.lrc && applyParsedLyrics(_r4.data.data.lrc, _r4.data.data.trans || '', _r4.data.data.roma || ''))) {
             _context61.n = 11;
             break;
           }
@@ -10150,7 +10681,7 @@ function _fetchRealLyricsIfNeeded() {
           break;
         case 12:
           _context61.p = 12;
-          _t50 = _context61.v;
+          _t52 = _context61.v;
         case 13:
           _context61.p = 13;
           if (!((track.provider === 'netease' || track.provider === 'joox') && (track.lyricId || track.providerTrackId))) {
@@ -10175,15 +10706,15 @@ function _fetchRealLyricsIfNeeded() {
           break;
         case 16:
           _context61.p = 16;
-          _t51 = _context61.v;
+          _t53 = _context61.v;
         case 17:
           _context61.p = 17;
           q = encodeURIComponent((track.title + ' ' + track.artist.split('/')[0]).trim());
           _context61.n = 18;
           return smartFetchJson('https://lrclib.net/api/search?q=' + q, 4500);
         case 18:
-          _r3 = _context61.v;
-          arr = _r3.ok ? _r3.data : null;
+          _r5 = _context61.v;
+          arr = _r5.ok ? _r5.data : null;
           if (!(Array.isArray(arr) && arr.length > 0)) {
             _context61.n = 22;
             break;
@@ -10230,7 +10761,7 @@ function _fetchRealLyricsIfNeeded() {
           break;
         case 23:
           _context61.p = 23;
-          _t52 = _context61.v;
+          _t54 = _context61.v;
         case 24:
           return _context61.a(2);
       }
@@ -10257,7 +10788,7 @@ function getBilibiliHeaders() {
 }
 function _getBilibiliHeaders() {
   _getBilibiliHeaders = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee61() {
-    var spi, b3, b4, cookie, _t53;
+    var spi, b3, b4, cookie, _t55;
     return _regenerator().w(function (_context62) {
       while (1) switch (_context62.p = _context62.n) {
         case 0:
@@ -10283,7 +10814,7 @@ function _getBilibiliHeaders() {
           break;
         case 3:
           _context62.p = 3;
-          _t53 = _context62.v;
+          _t55 = _context62.v;
         case 4:
           cookie = biliCookieCache || 'buvid3=JOEFREE-' + Date.now() + 'infoc';
           return _context62.a(2, {
@@ -10296,12 +10827,12 @@ function _getBilibiliHeaders() {
   }));
   return _getBilibiliHeaders.apply(this, arguments);
 }
-function probeBiliStreamReachable(_x33) {
+function probeBiliStreamReachable(_x34) {
   return _probeBiliStreamReachable.apply(this, arguments);
 }
 function _probeBiliStreamReachable() {
   _probeBiliStreamReachable = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee62(streamUrl) {
-    var res, st, _t54;
+    var res, st, _t56;
     return _regenerator().w(function (_context63) {
       while (1) switch (_context63.p = _context63.n) {
         case 0:
@@ -10335,14 +10866,14 @@ function _probeBiliStreamReachable() {
           return _context63.a(2, st === 200 || st === 206);
         case 4:
           _context63.p = 4;
-          _t54 = _context63.v;
+          _t56 = _context63.v;
           return _context63.a(2, false);
       }
     }, _callee62, null, [[2, 4]]);
   }));
   return _probeBiliStreamReachable.apply(this, arguments);
 }
-function resolveBilibiliAudioByBvid(_x34, _x35) {
+function resolveBilibiliAudioByBvid(_x35, _x36) {
   return _resolveBilibiliAudioByBvid.apply(this, arguments);
 }
 function _resolveBilibiliAudioByBvid() {
@@ -10519,7 +11050,7 @@ function _resolveBilibiliAudioByBvid() {
   return _resolveBilibiliAudioByBvid.apply(this, arguments);
 }
 /* 零登录完整音频原唱兜底：B 站纯音频流（严格校验原唱歌手名 + 排除翻唱/AI/鬼畜，周杰伦/王力宏/小众歌手免 VIP 完整原版！） */
-function resolveBilibiliDirectAudio(_x36, _x37, _x38) {
+function resolveBilibiliDirectAudio(_x37, _x38, _x39) {
   return _resolveBilibiliDirectAudio.apply(this, arguments);
 }
 function _resolveBilibiliDirectAudio() {
@@ -10603,12 +11134,12 @@ function _resolveBilibiliDirectAudio() {
   }));
   return _resolveBilibiliDirectAudio.apply(this, arguments);
 }
-function hydrateTrackAudioIfNeeded(_x39, _x40) {
+function hydrateTrackAudioIfNeeded(_x40, _x41) {
   return _hydrateTrackAudioIfNeeded.apply(this, arguments);
 }
 function _hydrateTrackAudioIfNeeded() {
   _hydrateTrackAudioIfNeeded = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee68(track, forceRetry) {
-    var strictProv, forceAutoOpt, activeUserPin, failedProviders, primaryArtist, baseCleanTitle, searchTerm, altSearchTerm, pinManualFlag, pinnedProbe, pinnedUrl, pluginId, mod, pMeta, hit, found, mediaRes, mHeaders, lxUrl, direct, candidates, mapped, best, bestScore, resolved, _direct, gdList, _mapped, sorted, j, item, _resolved, _resolved2, bRes, biliRes, gdBili, _mapped2, _best, _resolved3, _gdList, _mapped3, _sorted, _j4, _item, _resolved4, audId, audList, normT, _hit, origProviderAtStart, deadUrlSet, markHealedIfSwitched, _mod, _mediaRes, _mHeaders, mRef, mUa, trackBvid, _bRes, directCandidates, triedDirect, d, cand, key, _resolved5, provNames, _lxUrl, customHealPlugins, cp, p, _mod2, _found, _best2, _bestScore, _mediaRes2, _mHeaders2, qqConnected, raceTasks, racedBuckets, scoredPool, b, arr, _j5, c, sc, neConnected, triedRaceKeys, r, _item2, rk, qqRes, _resolved6, _resolved7, jooxCover, _biliRes, res, data, _hit2, _t58, _t59, _t60, _t61, _t62, _t63, _t64;
+    var strictProv, forceAutoOpt, activeUserPin, failedProviders, primaryArtist, baseCleanTitle, searchTerm, altSearchTerm, pinManualFlag, pinnedProbe, pinnedUrl, pluginId, mod, pMeta, hit, found, mediaRes, mHeaders, lxUrl, direct, candidates, mapped, best, bestScore, resolved, _direct, gdList, _mapped, sorted, j, item, _resolved, _resolved2, bRes, biliRes, gdBili, _mapped2, _best, _resolved3, _gdList, _mapped3, _sorted, _j4, _item, _resolved4, audId, audList, normT, _hit, origProviderAtStart, deadUrlSet, markHealedIfSwitched, _mod, _mediaRes, _mHeaders, mRef, mUa, trackBvid, _bRes, directCandidates, triedDirect, d, cand, key, _resolved5, provNames, _lxUrl, customHealPlugins, cp, p, _mod2, _found, _best2, _bestScore, _mediaRes2, _mHeaders2, qqConnected, raceTasks, racedBuckets, scoredPool, b, arr, _j5, c, sc, neConnected, triedRaceKeys, r, _item2, rk, qqRes, _resolved6, _resolved7, jooxCover, _biliRes, res, data, _hit2, _t60, _t61, _t62, _t63, _t64, _t65, _t66;
     return _regenerator().w(function (_context69) {
       while (1) switch (_context69.p = _context69.n) {
         case 0:
@@ -10968,7 +11499,7 @@ function _hydrateTrackAudioIfNeeded() {
             break;
           }
           _context69.n = 37;
-          return resolveTencentTrackUrl(track);
+          return resolveTencentTrackUrl(track, null, null, true);
         case 37:
           _resolved2 = _context69.v;
           if (!(_resolved2 && _resolved2.url)) {
@@ -10978,9 +11509,9 @@ function _hydrateTrackAudioIfNeeded() {
           track.audioUrl = _resolved2.url;
           track.audioReferer = _resolved2.referer || '';
           track.audioUserAgent = '';
-          track.isPreview = false;
+          track.isPreview = !!_resolved2.isPreview;
           track.customPluginId = '';
-          track.source = _resolved2.source === 'tencent-joox-bridge' ? 'QQ/JOOX 腾讯母带 ' + formatQualityBadge(_resolved2.br) : 'QQ音乐官方 ' + formatQualityBadge(_resolved2.br);
+          track.source = _resolved2.source === 'tencent-joox-bridge' ? 'QQ/JOOX 腾讯母带 ' + formatQualityBadge(_resolved2.br) : _resolved2.source === 'tencent-vip-trial' ? 'QQ音乐 VIP试听' : 'QQ音乐官方 ' + formatQualityBadge(_resolved2.br);
           pinResolvedSourceToTrack(track, 'tencent', track.tencentMid || track.tencentId || _resolved2.mid || track.id, _resolved2.br, _resolved2.size, pinManualFlag);
           return _context69.a(2, track.audioUrl);
         case 38:
@@ -11214,7 +11745,7 @@ function _hydrateTrackAudioIfNeeded() {
           break;
         case 60:
           _context69.p = 60;
-          _t58 = _context69.v;
+          _t60 = _context69.v;
         case 61:
           return _context69.a(2, '');
         case 62:
@@ -11258,7 +11789,7 @@ function _hydrateTrackAudioIfNeeded() {
           break;
         case 66:
           _context69.p = 66;
-          _t59 = _context69.v;
+          _t61 = _context69.v;
         case 67:
           failedProviders['custom-plugin'] = true;
         case 68:
@@ -11296,7 +11827,7 @@ function _hydrateTrackAudioIfNeeded() {
           break;
         case 72:
           _context69.p = 72;
-          _t60 = _context69.v;
+          _t62 = _context69.v;
         case 73:
           failedProviders.bilibili = true;
         case 74:
@@ -11383,16 +11914,16 @@ function _hydrateTrackAudioIfNeeded() {
           _context69.n = 79;
           return resolveTencentTrackUrl(track);
         case 79:
-          _t61 = _context69.v;
+          _t63 = _context69.v;
           _context69.n = 82;
           break;
         case 80:
           _context69.n = 81;
           return resolveGdTrackUrl(cand.prov, cand.id);
         case 81:
-          _t61 = _context69.v;
+          _t63 = _context69.v;
         case 82:
-          _resolved5 = _t61;
+          _resolved5 = _t63;
           if (!(_resolved5 && _resolved5.url && !deadUrlSet[_resolved5.url])) {
             _context69.n = 83;
             break;
@@ -11496,7 +12027,7 @@ function _hydrateTrackAudioIfNeeded() {
           break;
         case 95:
           _context69.p = 95;
-          _t62 = _context69.v;
+          _t64 = _context69.v;
         case 96:
           cp++;
           _context69.n = 89;
@@ -11512,7 +12043,7 @@ function _hydrateTrackAudioIfNeeded() {
           raceTasks = [];
           if (isProviderEnabled('netease') && !failedProviders.netease) {
             raceTasks.push(_asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee65() {
-              var _candidates, _t55;
+              var _candidates, _t57;
               return _regenerator().w(function (_context66) {
                 while (1) switch (_context66.p = _context66.n) {
                   case 0:
@@ -11552,7 +12083,7 @@ function _hydrateTrackAudioIfNeeded() {
                     }));
                   case 6:
                     _context66.p = 6;
-                    _t55 = _context66.v;
+                    _t57 = _context66.v;
                     return _context66.a(2, []);
                 }
               }, _callee65, null, [[0, 6]]);
@@ -11560,7 +12091,7 @@ function _hydrateTrackAudioIfNeeded() {
           }
           if (isProviderEnabled('joox') && !failedProviders.joox) {
             raceTasks.push(_asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee66() {
-              var _gdList2, _t56;
+              var _gdList2, _t58;
               return _regenerator().w(function (_context67) {
                 while (1) switch (_context67.p = _context67.n) {
                   case 0:
@@ -11609,7 +12140,7 @@ function _hydrateTrackAudioIfNeeded() {
                     }));
                   case 5:
                     _context67.p = 5;
-                    _t56 = _context67.v;
+                    _t58 = _context67.v;
                     return _context67.a(2, []);
                 }
               }, _callee66, null, [[0, 5]]);
@@ -11617,7 +12148,7 @@ function _hydrateTrackAudioIfNeeded() {
           }
           if (isProviderEnabled('tencent') && !failedProviders.tencent && qqConnected) {
             raceTasks.push(_asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee67() {
-              var list, _t57;
+              var list, _t59;
               return _regenerator().w(function (_context68) {
                 while (1) switch (_context68.p = _context68.n) {
                   case 0:
@@ -11641,7 +12172,7 @@ function _hydrateTrackAudioIfNeeded() {
                     }));
                   case 2:
                     _context68.p = 2;
-                    _t57 = _context68.v;
+                    _t59 = _context68.v;
                     return _context68.a(2, []);
                 }
               }, _callee67, null, [[0, 2]]);
@@ -11844,7 +12375,7 @@ function _hydrateTrackAudioIfNeeded() {
           break;
         case 122:
           _context69.p = 122;
-          _t63 = _context69.v;
+          _t65 = _context69.v;
         case 123:
           failedProviders.bilibili = true;
         case 124:
@@ -11884,7 +12415,7 @@ function _hydrateTrackAudioIfNeeded() {
           break;
         case 128:
           _context69.p = 128;
-          _t64 = _context69.v;
+          _t66 = _context69.v;
         case 129:
           return _context69.a(2, track.audioUrl || '');
       }
@@ -11945,20 +12476,23 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
   cancelVinylHandoffAnims();
   var stageRect = stage.getBoundingClientRect();
   var cRect = carrier.getBoundingClientRect();
+  var isArtworkMode = state.coverStyle === 'artwork';
   if (cRect.width > 80 && prevCoverSrc && prevCoverSrc.indexOf('data:image/gif') !== 0) {
     var ghost = document.createElement('div');
-    ghost.className = 'vinyl-handoff-ghost vinyl-disc-shell p-[13.5%]';
+    ghost.className = isArtworkMode ? 'vinyl-handoff-ghost rounded-[18px] overflow-hidden shadow-2xl' : 'vinyl-handoff-ghost vinyl-disc-shell p-[13.5%]';
     ghost.style.width = cRect.width + 'px';
     ghost.style.height = cRect.height + 'px';
     ghost.style.left = cRect.left - stageRect.left + 'px';
     ghost.style.top = cRect.top - stageRect.top + 'px';
     var gRotor = document.createElement('div');
-    gRotor.className = 'w-full h-full rounded-full overflow-hidden shadow-inner';
-    gRotor.style.transform = 'rotate(' + state.vinylAngle.toFixed(1) + 'deg)';
+    gRotor.className = isArtworkMode ? 'w-full h-full overflow-hidden' : 'w-full h-full rounded-full overflow-hidden shadow-inner';
+    if (!isArtworkMode) {
+      gRotor.style.transform = 'rotate(' + state.vinylAngle.toFixed(1) + 'deg)';
+    }
     var gImg = document.createElement('img');
     gImg.src = prevCoverSrc;
     gImg.alt = '';
-    gImg.className = 'w-full h-full object-cover rounded-full';
+    gImg.className = isArtworkMode ? 'w-full h-full object-cover' : 'w-full h-full object-cover rounded-full';
     gImg.referrerPolicy = 'no-referrer';
     gRotor.appendChild(gImg);
     ghost.appendChild(gRotor);
@@ -11967,10 +12501,10 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
       transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)',
       opacity: 1
     }, {
-      transform: 'translate3d(' + -dir * 136 + 'px, 10px, 0) scale(0.76) rotate(' + -dir * 16 + 'deg)',
+      transform: 'translate3d(' + -dir * 124 + 'px, 8px, 0) scale(0.8) rotate(' + (isArtworkMode ? 0 : -dir * 12) + 'deg)',
       opacity: 0
     }], {
-      duration: 360,
+      duration: 340,
       easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
       fill: 'forwards'
     });
@@ -11980,18 +12514,24 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
     };
     setTimeout(function () {
       if (ghost.parentNode) ghost.remove();
-    }, 420);
+    }, 400);
   }
   var inAnim = carrier.animate([{
-    transform: 'translate3d(' + dir * 140 + 'px, 10px, 0) scale(0.78) rotate(' + dir * 14 + 'deg)',
-    opacity: 0
+    transform: 'translate3d(' + dir * 124 + 'px, 8px, 0) scale(0.84) rotate(' + (isArtworkMode ? 0 : dir * 10) + 'deg)',
+    opacity: 0.15
   }, {
     transform: 'translate3d(0, 0, 0) scale(1) rotate(0deg)',
     opacity: 1
   }], {
-    duration: 420,
-    easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+    duration: 380,
+    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    fill: 'none'
   });
+  inAnim.onfinish = function () {
+    try {
+      inAnim.cancel();
+    } catch (_) {}
+  };
   vinylHandoffBusyAnims.push(inAnim);
   if (metaBlock) {
     var cls = dir > 0 ? 'meta-handoff-next' : 'meta-handoff-prev';
@@ -12000,14 +12540,14 @@ function animateFullVinylHandoff(prevCoverSrc, slideDir) {
     metaBlock.classList.add(cls);
   }
 }
-function syncAppleMeshCover(coverUrl) {
-  var mesh = document.getElementById('fullAppleMeshBg');
-  if (!mesh || !coverUrl) return;
-  var safeUrl = String(coverUrl).replace(/"/g, '\\"');
-  mesh.style.setProperty('--apple-mesh-cover', 'url("' + safeUrl + '")');
-  var blobIds = ['appleMeshBlob1', 'appleMeshBlob2', 'appleMeshBlob3'];
-  for (var i = 0; i < blobIds.length; i++) {
-    var imgEl = document.getElementById(blobIds[i]);
+var activeAppleMeshSlot = 'A';
+var activeAppleMeshUrl = '';
+var pendingAppleMeshUrl = '';
+var appleMeshSwapToken = 0;
+function applyCoverToMeshSlot(slot, coverUrl) {
+  var ids = slot === 'A' ? ['appleMeshBlob1', 'appleMeshBlob2', 'appleMeshBlob3'] : ['appleMeshBlobB1', 'appleMeshBlobB2', 'appleMeshBlobB3'];
+  for (var i = 0; i < ids.length; i++) {
+    var imgEl = document.getElementById(ids[i]);
     if (imgEl && imgEl.tagName === 'IMG') {
       imgEl.style.visibility = '';
       imgEl.onerror = function () {
@@ -12019,20 +12559,103 @@ function syncAppleMeshCover(coverUrl) {
     }
   }
 }
-function syncTrackMetaToUI(slideDir) {
+
+/* 双缓冲 A/B 预解码流体封面切换：先离屏完整加载并解码新封面，再写入隐藏层并纯 GPU 溶图交叉淡化，彻底杜绝切歌黑屏/闪烁！ */
+function syncAppleMeshCover(coverUrl) {
+  var mesh = document.getElementById('fullAppleMeshBg');
+  var layerA = document.getElementById('appleMeshLayerA');
+  var layerB = document.getElementById('appleMeshLayerB');
+  if (!mesh || !coverUrl) return;
+  if (coverUrl === activeAppleMeshUrl || coverUrl === pendingAppleMeshUrl) return;
+  var safeUrl = String(coverUrl).replace(/"/g, '\\"');
+  mesh.style.setProperty('--apple-mesh-cover', 'url("' + safeUrl + '")');
+  if (!layerA || !layerB) {
+    applyCoverToMeshSlot('A', coverUrl);
+    activeAppleMeshUrl = coverUrl;
+    return;
+  }
+  pendingAppleMeshUrl = coverUrl;
+  var myToken = ++appleMeshSwapToken;
+  var commitSwap = function commitSwap() {
+    if (myToken !== appleMeshSwapToken) return;
+    if (!activeAppleMeshUrl) {
+      applyCoverToMeshSlot('A', coverUrl);
+      layerA.classList.add('is-active');
+      layerB.classList.remove('is-active');
+      activeAppleMeshSlot = 'A';
+      activeAppleMeshUrl = coverUrl;
+      pendingAppleMeshUrl = '';
+      return;
+    }
+    var nextSlot = activeAppleMeshSlot === 'A' ? 'B' : 'A';
+    var nextLayer = nextSlot === 'A' ? layerA : layerB;
+    var prevLayer = nextSlot === 'A' ? layerB : layerA;
+    applyCoverToMeshSlot(nextSlot, coverUrl);
+    requestAnimationFrame(function () {
+      if (myToken !== appleMeshSwapToken) return;
+      requestAnimationFrame(function () {
+        if (myToken !== appleMeshSwapToken) return;
+        nextLayer.classList.add('is-active');
+        prevLayer.classList.remove('is-active');
+        activeAppleMeshSlot = nextSlot;
+        activeAppleMeshUrl = coverUrl;
+        pendingAppleMeshUrl = '';
+      });
+    });
+  };
+  if (String(coverUrl).indexOf('data:') === 0) {
+    commitSwap();
+    return;
+  }
+  var preloader = new Image();
+  preloader.referrerPolicy = 'no-referrer';
+  var done = false;
+  var finishOnce = function finishOnce() {
+    if (done) return;
+    done = true;
+    commitSwap();
+  };
+  preloader.onload = function () {
+    if (typeof preloader.decode === 'function') {
+      preloader.decode().then(finishOnce).catch(finishOnce);
+    } else {
+      finishOnce();
+    }
+  };
+  preloader.onerror = function () {
+    if (myToken === appleMeshSwapToken) pendingAppleMeshUrl = '';
+  };
+  preloader.src = coverUrl;
+}
+function setImgSrcIfChanged(el, url) {
+  if (!el || !url) return;
+  if (el.getAttribute('src') !== url) {
+    el.src = url;
+  }
+}
+var deferredListsRenderTimer = null;
+function scheduleDeferredListsRender() {
+  if (deferredListsRenderTimer) clearTimeout(deferredListsRenderTimer);
+  deferredListsRenderTimer = setTimeout(function () {
+    deferredListsRenderTimer = null;
+    renderAllLists();
+  }, state.fullPlayerOpen ? 260 : 16);
+}
+function syncTrackMetaToUI(slideDir, lightUpdate) {
   var track = state.queue[state.currentIndex];
   if (!track) return;
   var fullCoverEl = document.getElementById('fullCoverImg');
   var prevCoverSrc = fullCoverEl ? fullCoverEl.getAttribute('src') || '' : '';
   var miniDiscEl = document.getElementById('miniVinylDisc');
-  document.getElementById('miniCoverImg').src = track.cover;
-  var colCover = document.getElementById('collapsedCoverImg');
-  if (colCover) colCover.src = track.cover;
-  var pCover = document.getElementById('personalizePreviewCover');
-  if (pCover) pCover.src = track.cover;
-  if (fullCoverEl) fullCoverEl.src = track.cover;
-  document.getElementById('heroCoverImg').src = track.cover;
-  syncAppleMeshCover(track.cover);
+  var coverChanged = !!(track.cover && prevCoverSrc !== track.cover);
+  setImgSrcIfChanged(document.getElementById('miniCoverImg'), track.cover);
+  setImgSrcIfChanged(document.getElementById('collapsedCoverImg'), track.cover);
+  setImgSrcIfChanged(document.getElementById('personalizePreviewCover'), track.cover);
+  setImgSrcIfChanged(fullCoverEl, track.cover);
+  setImgSrcIfChanged(document.getElementById('heroCoverImg'), track.cover);
+  if (coverChanged || !activeAppleMeshUrl) {
+    syncAppleMeshCover(track.cover);
+  }
   document.getElementById('miniTitleText').textContent = track.title;
   document.getElementById('miniArtistText').textContent = ' - ' + track.artist;
   var colTitle = document.getElementById('collapsedTitleText');
@@ -12043,7 +12666,7 @@ function syncTrackMetaToUI(slideDir) {
   var pArtist = document.getElementById('personalizePreviewArtist');
   if (pTitle) pTitle.textContent = track.title;
   if (pArtist) pArtist.textContent = track.artist;
-  if (slideDir) {
+  if (slideDir && !lightUpdate) {
     var line = document.getElementById('capsuleTextLine');
     line.classList.remove('capsule-slide-next', 'capsule-slide-prev');
     void line.offsetWidth;
@@ -12053,7 +12676,7 @@ function syncTrackMetaToUI(slideDir) {
       void miniDiscEl.offsetWidth;
       miniDiscEl.classList.add('capsule-cover-pop');
     }
-    if (prevCoverSrc !== track.cover) {
+    if (coverChanged) {
       animateFullVinylHandoff(prevCoverSrc, slideDir);
     }
   }
@@ -12087,15 +12710,20 @@ function syncTrackMetaToUI(slideDir) {
   }
   var moreQ = document.getElementById('moreQualitySummary');
   if (moreQ) moreQ.textContent = track.qualityTag || formatQualityBadge(state.preferredQuality);
-  extractCoverTint(track.cover, track.tint);
-  state.activeLyricIndex = -1;
-  currentMorphProgress = state.isPlaying ? 1 : 0;
-  applyPlayPauseMorphFrame(currentMorphProgress);
-  updateLyricCalibrationUI();
-  renderLyricsStage();
-  renderAllLists();
+  if (coverChanged || !lightUpdate) {
+    extractCoverTint(track.cover, track.tint);
+  }
+  if (!lightUpdate) {
+    state.activeLyricIndex = -1;
+    currentMorphProgress = state.isPlaying ? 1 : 0;
+    applyPlayPauseMorphFrame(currentMorphProgress);
+    updateLyricCalibrationUI();
+    renderLyricsStage();
+    scheduleDeferredListsRender();
+  }
   updateMediaSession(track);
 }
+var lastRenderedLyricsSig = '';
 function renderLyricsStage() {
   var track = state.queue[state.currentIndex];
   var stage = document.getElementById('lyricsScrollStage');
@@ -12105,6 +12733,13 @@ function renderLyricsStage() {
   if (!track || !stage) return;
   updateLyricTranslationUI();
   var lyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
+  var transArr = getActiveLyricTranslationArray(track);
+  var transLen = Array.isArray(transArr) ? transArr.length : 0;
+  var lyricsSig = String(track.id || '') + '|' + lyrics.length + '|' + (track.lyricsFetched ? 1 : 0) + '|' + (state.lyricTransEnabled ? state.lyricTransLang : 'off') + '|' + transLen;
+  if (lyricsSig === lastRenderedLyricsSig && stage.childElementCount > 0) {
+    return;
+  }
+  lastRenderedLyricsSig = lyricsSig;
   if (isInstrumentalTrack(track) || track.isInstrumental || lyrics.length === 0) {
     if (singleLine) singleLine.textContent = isInstrumentalTrack(track) || track.isInstrumental ? '纯音乐 · 静享旋律' : '';
     if (singleTrans) {
@@ -12116,7 +12751,6 @@ function renderLyricsStage() {
     stage.innerHTML = '<div class="h-full flex flex-col items-center justify-center text-center pb-12">' + '<div class="w-11 h-11 rounded-2xl coda-card flex items-center justify-center mb-3" style="color: var(--text-muted);">' + '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"></path><circle cx="6" cy="18" r="3"></circle><circle cx="18" cy="16" r="3"></circle></svg>' + '</div>' + '<p class="text-[14px] font-semibold" style="color: var(--text-sub);">' + msg + '</p>' + '<p class="text-[11px] mt-1" style="color: var(--text-muted);">轻触此处返回黑胶唱片视图</p>' + '</div>';
     return;
   }
-  var transArr = getActiveLyricTranslationArray(track);
   var idx = Math.max(0, state.activeLyricIndex);
   if (singleLine) {
     singleLine.textContent = lyrics[idx] ? lyrics[idx].text : lyrics[0].text;
@@ -12129,6 +12763,7 @@ function renderLyricsStage() {
   if (nextLine) {
     nextLine.textContent = lyrics[idx + 1] ? lyrics[idx + 1].text : '';
   }
+  resetLyricPhysicsState();
   stage.innerHTML = lyrics.map(function (item, i) {
     var tSec = Number(item.time || 0).toFixed(2);
     var transText = transArr && transArr[i] ? String(transArr[i]).trim() : '';
@@ -12193,15 +12828,501 @@ function estimateVocalDurationSec(text, gapSec) {
   var maxAllowed = Math.max(0.8, Math.min(gapSec * 0.92, 6.2));
   return Math.max(Math.min(1.15, maxAllowed), Math.min(est, maxAllowed));
 }
+function tokenizeLineIntoWordSpans(textEl, rawText, lineObj, nextT) {
+  if (!textEl) return null;
+  var built = buildLineWordTimings(lineObj || {
+    text: rawText,
+    time: 0
+  }, nextT);
+  if (!built || !built.items || built.items.length === 0) return null;
+  var timings = built.items;
+  textEl.innerHTML = timings.map(function (item, i) {
+    return '<span class="lw" data-wi="' + i + '" style="--lw-bgx:100%;">' + escapeHTML(item.text) + '</span>';
+  }).join('');
+  var spans = Array.prototype.slice.call(textEl.querySelectorAll('.lw'));
+  if (spans.length !== timings.length) return null;
+  return {
+    timings: timings,
+    spans: spans,
+    isExactWordSync: !!built.isExactWordSync,
+    lineStart: built.lineStart,
+    vocalDur: built.vocalDur,
+    states: timings.map(function () {
+      return {
+        lastBgx: 100,
+        lastY: 0,
+        lastS: 1,
+        lift: {
+          x: 0,
+          v: 0,
+          target: 0,
+          k: 148,
+          c: 21.8,
+          m: 1
+        },
+        swell: {
+          x: 0,
+          v: 0,
+          target: 0,
+          k: 136,
+          c: 21.0,
+          m: 1
+        }
+      };
+    })
+  };
+}
+function clearWordSpansFromNode(node, rawText) {
+  if (!node) return;
+  node.classList.remove('has-word-spans', 'is-retiring');
+  var sp = node.querySelector('.lyric-line-text');
+  if (sp && sp.querySelector('.lw')) {
+    sp.textContent = rawText || sp.textContent || '';
+  }
+}
+
+/* =========================================================================
+   Apple Music Sing 级连续逐字物理 + 音量联动 + 水面弹簧回落 + 整片弹性波浪滚动引擎
+   ========================================================================= */
+var lyricPhysics = {
+  clockTime: 0,
+  lastRawTime: 0,
+  vocalEnergy: 0.45,
+  activeEntry: null,
+  // { idx, node, text, data }
+  retiringEntries: [],
+  // 刚唱完的上一行保留 ~950ms 让尾词完成弹簧水面回落与余韵消散
+  scrollSp: {
+    x: 0,
+    v: 0,
+    target: 0,
+    k: 88,
+    c: 18.2,
+    m: 1
+  },
+  scrollDriven: false,
+  waveNodes: [],
+  // 参与整行联动波浪的可见行物理状态
+  lastActiveIdx: -1,
+  lastTrackId: ''
+};
+function resetLyricPhysicsState() {
+  lyricPhysics.activeEntry = null;
+  lyricPhysics.retiringEntries = [];
+  lyricPhysics.scrollDriven = false;
+  lyricPhysics.waveNodes = [];
+  lyricPhysics.lastActiveIdx = -1;
+}
+function lyricSmoothstep(edge0, edge1, x) {
+  var span = edge1 - edge0;
+  if (span <= 0.0001) return x >= edge1 ? 1 : 0;
+  var u = Math.max(0, Math.min(1, (x - edge0) / span));
+  return u * u * (3 - 2 * u);
+}
+
+/* 像素级逐字扫光时间轴模型：有真实 YRC/<mm:ss> 逐字时间戳时精确对齐音节；行级 LRC 按视觉字宽构建连续归一化游标，120fps 如丝般恒速横扫 */
+function buildLineWordTimings(lineObj, nextT) {
+  var startT = Number(lineObj && lineObj.time ? lineObj.time : 0);
+  var rawText = String(lineObj && lineObj.text || '');
+  if (!rawText) return null;
+  var gapSpan = Math.max(0.65, isFinite(nextT) && nextT > startT ? nextT - startT : Math.max(3.2, Number(lineObj.duration || 3.6)));
+
+  // 1. 真实逐字时间轴（网易云 YRC / 增强 LRC <mm:ss.xx>）
+  if (lineObj && Array.isArray(lineObj.words) && lineObj.words.length >= 2 && lineObj.words.length <= 48) {
+    var _out = [];
+    for (var i = 0; i < lineObj.words.length; i++) {
+      var w = lineObj.words[i];
+      var txt = String(w.text || '');
+      if (!txt) continue;
+      var wStart = Number(w.time != null ? w.time : startT);
+      var nextW = lineObj.words[i + 1];
+      var wDur = Number(w.duration || 0);
+      if (!wDur || !isFinite(wDur) || wDur <= 0) {
+        wDur = nextW && nextW.time > wStart ? nextW.time - wStart : Math.max(0.24, Math.min(1.4, startT + gapSpan - wStart));
+      }
+      wDur = Math.max(0.06, Math.min(4.8, wDur));
+      var isPunct = /^[\s,，。.!！?？、~—\-…·:;：；"'()（）]+$/.test(txt);
+      _out.push({
+        text: txt,
+        start: wStart,
+        end: wStart + wDur,
+        dur: wDur,
+        normStart: 0,
+        normEnd: 1,
+        isPunct: isPunct
+      });
+    }
+    if (_out.length >= 1) {
+      return {
+        items: _out,
+        isExactWordSync: true,
+        lineStart: startT,
+        vocalDur: gapSpan
+      };
+    }
+  }
+
+  // 2. 行级 LRC：按每个词/字的真实视觉宽度归一化为 [normStart, normEnd]，由单一恒速连续游标丝滑横扫（零顿挫、零节拍器跳步）
+  var tokens = rawText.match(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]|[^\s\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]+\s*|\s+/g) || [rawText];
+  if (tokens.length > 48) return null;
+  var vocalDur = estimateVocalDurationSec(rawText, gapSpan);
+  var weights = [];
+  var isPunctArr = [];
+  var totalWeight = 0;
+  for (var _i = 0; _i < tokens.length; _i++) {
+    var tok = tokens[_i];
+    var trimmed = tok.trim();
+    var _isPunct = !trimmed || /^[,，。.!！?？、~—\-…·:;：；"'()（）]+$/.test(trimmed);
+    isPunctArr.push(_isPunct);
+    var _w = 1.0;
+    if (_isPunct) {
+      _w = 0.30;
+    } else if (/^[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]$/.test(trimmed)) {
+      _w = 1.0;
+    } else {
+      _w = Math.max(0.70, Math.min(4.2, trimmed.length * 0.52));
+    }
+    weights.push(_w);
+    totalWeight += _w;
+  }
+  if (totalWeight <= 0) totalWeight = 1;
+  var out = [];
+  var acc = 0;
+  for (var _i2 = 0; _i2 < tokens.length; _i2++) {
+    var nStart = acc / totalWeight;
+    acc += weights[_i2];
+    var nEnd = acc / totalWeight;
+    var _wStart = startT + nStart * vocalDur;
+    var _wDur = Math.max(0.06, (nEnd - nStart) * vocalDur);
+    out.push({
+      text: tokens[_i2],
+      start: _wStart,
+      end: _wStart + _wDur,
+      dur: _wDur,
+      normStart: nStart,
+      normEnd: nEnd,
+      isPunct: isPunctArr[_i2]
+    });
+  }
+  return {
+    items: out,
+    isExactWordSync: false,
+    lineStart: startT,
+    vocalDur: vocalDur
+  };
+}
+
+/* 实时人声频段音量采样（250Hz–3.5kHz）：驱动字词亮度与抬起幅度随演唱响度呼吸，不再开关式干瘪切换 */
+function sampleLiveVocalEnergy(now, dtSec, lineProgress) {
+  var rawEnergy = 0.48;
+  if (state.isPlaying) {
+    if (now - lastNativeSpectrumTs < 500) {
+      // Android ExoPlayer 1024-pt 原生 PCM 人声中频带 (bands 3..10) + RMS 响度
+      var midSum = 0;
+      for (var b = 3; b <= 10; b++) midSum += liveNativeBands[b] || 0;
+      var midAvg = midSum / 8;
+      var rmsNorm = Math.max(0.22, Math.min(1.15, (liveNativeRmsDb + 44) / 30));
+      rawEnergy = Math.max(0.18, Math.min(1.0, midAvg * 1.45 * rmsNorm));
+    } else if (webAudioReady && webAudioAnalyser && webAudioFreqData && (audioEl && !audioEl.paused || synthEngine.active)) {
+      try {
+        webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
+        var sr = webAudioCtx && webAudioCtx.sampleRate ? webAudioCtx.sampleRate : 44100;
+        var binHz = sr / webAudioAnalyser.fftSize;
+        var i0 = Math.max(2, Math.floor(240 / binHz));
+        var i1 = Math.min(webAudioFreqData.length - 1, Math.ceil(3400 / binHz));
+        var sum = 0;
+        var cnt = 0;
+        for (var k = i0; k <= i1; k++) {
+          sum += webAudioFreqData[k] || 0;
+          cnt++;
+        }
+        var avg = cnt ? sum / (cnt * 255) : 0;
+        rawEnergy = Math.max(0.20, Math.min(1.0, avg * 1.65));
+      } catch (_) {}
+    } else {
+      // 跨域音频无法读取 PCM 时的乐句声乐响度包络（柔和起声 → 句中情绪饱满 → 尾音轻收呼吸）
+      var t = now * 0.001;
+      var phraseArch = 0.48 + 0.34 * Math.sin(Math.max(0, Math.min(1, lineProgress || 0.5)) * Math.PI);
+      var breath = 0.10 * Math.sin(t * 2.4) + 0.06 * Math.sin(t * 5.1);
+      rawEnergy = Math.max(0.28, Math.min(0.95, phraseArch + breath));
+    }
+  } else {
+    rawEnergy = 0.32;
+  }
+  var rate = rawEnergy > lyricPhysics.vocalEnergy ? 0.30 : 0.11;
+  var blend = Math.min(1, rate * Math.max(0.5, (dtSec || 0.016) * 60));
+  lyricPhysics.vocalEnergy += (rawEnergy - lyricPhysics.vocalEnergy) * blend;
+  return lyricPhysics.vocalEnergy;
+}
+
+/* 60/120fps 严格单调平滑歌词时钟（彻底抹平 HTML5 <audio> currentTime 台阶抖动，播放期间绝不回跳，仅 seek >0.25s 时硬同步） */
+function advanceSmoothLyricClock(dtSec, forceSnap) {
+  var rawT = Number(state.currentTime || 0);
+  if (forceSnap || !state.isPlaying || state.isScrubbing || state.nativeExoBuffering) {
+    lyricPhysics.clockTime = rawT;
+    lyricPhysics.lastRawTime = rawT;
+    return rawT;
+  }
+  var jump = Math.abs(rawT - lyricPhysics.lastRawTime);
+  if (jump > 0.25 || Math.abs(rawT - lyricPhysics.clockTime) > 0.25) {
+    lyricPhysics.clockTime = rawT;
+    lyricPhysics.lastRawTime = rawT;
+    return rawT;
+  }
+  lyricPhysics.lastRawTime = rawT;
+  var prevClock = lyricPhysics.clockTime;
+  var step = Math.min(0.045, Math.max(0, dtSec || 0.016));
+  var nextClock = prevClock + step;
+  var drift = rawT - nextClock;
+  if (Math.abs(drift) < 0.14) {
+    nextClock += drift * 0.06;
+  } else {
+    nextClock += drift * 0.18;
+  }
+  // 播放期间严格单调递增，杜绝逐字光束往回抖动！
+  lyricPhysics.clockTime = Math.max(prevClock, nextClock);
+  return Math.max(0, lyricPhysics.clockTime);
+}
+function getLineDepthTargets(dist, browsing) {
+  if (dist === 0) return {
+    scale: 1.04,
+    blur: 0,
+    opacity: 1.0
+  };
+  if (browsing) return {
+    scale: 0.96,
+    blur: 0,
+    opacity: 0.78
+  };
+  if (dist === 1) return {
+    scale: 0.90,
+    blur: 0.95,
+    opacity: 0.54
+  };
+  if (dist === 2) return {
+    scale: 0.86,
+    blur: 1.95,
+    opacity: 0.34
+  };
+  return {
+    scale: 0.83,
+    blur: 2.95,
+    opacity: 0.20
+  };
+}
+function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
+  if (!stage || !nodes || !nodes.length) return;
+  var activeNode = nodes[newIdx];
+  if (!activeNode) return;
+  var targetTop = Math.max(0, activeNode.offsetTop - stage.clientHeight * 0.34 + activeNode.clientHeight * 0.5);
+  var currentTop = stage.scrollTop;
+  var nowMs = performance.now();
+  var canAutoScroll = state.lyricsViewOpen && !lyricsUserTouchActive && Date.now() > lyricsUserScrollIntentUntil;
+  if (instant) {
+    lyricPhysics.scrollSp.x = targetTop;
+    lyricPhysics.scrollSp.v = 0;
+    lyricPhysics.scrollSp.target = targetTop;
+    lyricPhysics.scrollDriven = false;
+    if (canAutoScroll) {
+      lyricsAutoScrollUntil = Date.now() + 260;
+      stage.scrollTop = targetTop;
+    }
+    // 瞬间同步所有行归零，避免切歌/刚进歌词页产生错位
+    lyricPhysics.waveNodes = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var dist = Math.abs(i - newIdx);
+      var tgt = getLineDepthTargets(dist, stage.classList.contains('lyrics-browsing'));
+      var n = nodes[i];
+      n.style.setProperty('--line-y', '0px');
+      n.style.setProperty('--line-scale', tgt.scale.toFixed(4));
+      n.style.setProperty('--line-blur', tgt.blur.toFixed(2) + 'px');
+      n.style.setProperty('--line-opacity', tgt.opacity.toFixed(3));
+    }
+    return;
+  }
+  if (canAutoScroll) {
+    if (!lyricPhysics.scrollDriven) {
+      lyricPhysics.scrollSp.x = currentTop;
+      lyricPhysics.scrollSp.v = 0;
+    }
+    lyricPhysics.scrollSp.target = targetTop;
+    lyricPhysics.scrollDriven = true;
+  }
+
+  // 构建整片可见行弹性波浪队列：当前行率先响应放大，上下相邻行按距离逐行延迟弹性跟进（一整片一起动）
+  var existingMap = new Map();
+  for (var k = 0; k < lyricPhysics.waveNodes.length; k++) {
+    existingMap.set(lyricPhysics.waveNodes[k].idx, lyricPhysics.waveNodes[k]);
+  }
+  var minI = Math.max(0, newIdx - 6);
+  var maxI = Math.min(nodes.length - 1, newIdx + 8);
+  var stepDir = prevIdx >= 0 ? Math.sign(newIdx - prevIdx) : 1;
+  var browsing = stage.classList.contains('lyrics-browsing');
+  var nextWaveList = [];
+  for (var _i3 = minI; _i3 <= maxI; _i3++) {
+    var node = nodes[_i3];
+    var _dist = Math.abs(_i3 - newIdx);
+    var _tgt = getLineDepthTargets(_dist, browsing);
+    var prev = existingMap.get(_i3);
+    // 沿滚动前进方向与后方行分别施加克制连贯的逐行波浪延迟（每行严格 <= 30ms，约 20–24ms，无橡皮筋拖沓感）
+    var isLeadingSide = stepDir >= 0 ? _i3 > newIdx : _i3 < newIdx;
+    var delayMs = _i3 === newIdx ? 0 : Math.min(130, _dist * (isLeadingSide ? 24 : 20));
+    var curScrollPos = prev ? prev.scrollSp.x : currentTop;
+    var curScrollVel = prev ? prev.scrollSp.v : 0;
+    var curScale = prev ? prev.scaleSp.x : getLineDepthTargets(Math.abs(_i3 - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).scale;
+    var curScaleVel = prev ? prev.scaleSp.v : 0;
+    var curBlur = prev ? prev.blur : getLineDepthTargets(Math.abs(_i3 - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).blur;
+    var curOp = prev ? prev.opacity : getLineDepthTargets(Math.abs(_i3 - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).opacity;
+    nextWaveList.push({
+      idx: _i3,
+      node: node,
+      activateAt: nowMs + delayMs,
+      scrollSp: {
+        x: curScrollPos,
+        v: curScrollVel,
+        target: targetTop,
+        k: _i3 === newIdx ? 105 : 92,
+        c: _i3 === newIdx ? 19.6 : 18.2,
+        m: 1
+      },
+      scaleSp: {
+        x: curScale,
+        v: curScaleVel,
+        target: _tgt.scale,
+        // 近临界阻尼顺滑呼吸放大，不弹跳不发飘
+        k: _i3 === newIdx ? 128 : 104,
+        c: _i3 === newIdx ? 20.4 : 18.8,
+        m: 1
+      },
+      blur: curBlur,
+      targetBlur: _tgt.blur,
+      opacity: curOp,
+      targetOpacity: _tgt.opacity
+    });
+  }
+
+  // 离视口太远的旧波浪行归零释放
+  for (var _k2 = 0; _k2 < lyricPhysics.waveNodes.length; _k2++) {
+    var oldItem = lyricPhysics.waveNodes[_k2];
+    if (oldItem.idx < minI || oldItem.idx > maxI) {
+      var _dist2 = Math.abs(oldItem.idx - newIdx);
+      var _tgt2 = getLineDepthTargets(_dist2, browsing);
+      oldItem.node.style.setProperty('--line-y', '0px');
+      oldItem.node.style.setProperty('--line-scale', _tgt2.scale.toFixed(4));
+      oldItem.node.style.setProperty('--line-blur', _tgt2.blur.toFixed(2) + 'px');
+      oldItem.node.style.setProperty('--line-opacity', _tgt2.opacity.toFixed(3));
+    }
+  }
+  lyricPhysics.waveNodes = nextWaveList;
+}
+
+/* 120fps 纯 GPU 像素级羽化扫光 + 活跃窗口剔除（仅对正在变化的 1–3 个字词写入 --lw-bgx / transform，零 text-shadow 重光栅化！） */
+function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetiring, instantSnap) {
+  if (!entry || !entry.data) return true;
+  var data = entry.data;
+  var timings = data.timings;
+  var spans = data.spans;
+  var states = data.states;
+  var count = timings.length;
+  var allSettled = true;
+  var reducedMotion = state.fpsMode === '30';
+  var isExact = !!data.isExactWordSync;
+  var lineU = !isExact ? Math.max(0, Math.min(1, (calibratedT - data.lineStart) / Math.max(0.25, data.vocalDur))) : 0;
+  for (var i = 0; i < count; i++) {
+    var w = timings[i];
+    var st = states[i];
+    var el = spans[i];
+    if (!el) continue;
+    var bgxTarget = 100;
+    var liftTarget = 0;
+    var swellTarget = 0;
+    if (isRetiring) {
+      bgxTarget = 0;
+      liftTarget = 0;
+      swellTarget = 0;
+    } else {
+      var u = 0;
+      if (isExact) {
+        u = Math.max(0, Math.min(1, (calibratedT - w.start) / Math.max(0.06, w.dur)));
+      } else {
+        var spanW = Math.max(0.001, w.normEnd - w.normStart);
+        u = Math.max(0, Math.min(1, (lineU - w.normStart) / spanW));
+      }
+      bgxTarget = (1 - u) * 100;
+      if (!w.isPunct && u > 0.001 && u < 0.999) {
+        // 光束掠过单字时的轻盈正弦拱形托起，柔和呼吸、零生硬弹跳
+        var arch = Math.sin(u * Math.PI);
+        var clampedGain = Math.max(0.82, Math.min(1.16, vocalGain));
+        liftTarget = arch * clampedGain;
+        swellTarget = arch * clampedGain;
+      } else {
+        liftTarget = 0;
+        swellTarget = 0;
+      }
+    }
+    if (instantSnap) {
+      st.lift.x = liftTarget;
+      st.lift.v = 0;
+      st.lift.target = liftTarget;
+      st.swell.x = swellTarget;
+      st.swell.v = 0;
+      st.swell.target = swellTarget;
+    } else {
+      st.lift.target = reducedMotion ? 0 : liftTarget;
+      st.swell.target = reducedMotion ? 0 : swellTarget;
+      if (Math.abs(st.lift.x - st.lift.target) > 0.002 || Math.abs(st.lift.v) > 0.004) {
+        stepDampedSpring(st.lift, dtSec);
+      } else {
+        st.lift.x = st.lift.target;
+        st.lift.v = 0;
+      }
+      if (Math.abs(st.swell.x - st.swell.target) > 0.002 || Math.abs(st.swell.v) > 0.004) {
+        stepDampedSpring(st.swell, dtSec);
+      } else {
+        st.swell.x = st.swell.target;
+        st.swell.v = 0;
+      }
+    }
+    var liftPx = Math.max(-1.10, Math.min(0.08, -st.lift.x * 0.96));
+    var scaleVal = Math.max(0.999, Math.min(1.024, 1 + st.swell.x * 0.021));
+
+    // 活跃窗口 DOM 写入剔除：已完成字 (0%) 与未唱字 (100%) 零冗余 style.setProperty 调用！
+    if (instantSnap || Math.abs(bgxTarget - st.lastBgx) >= 0.08 || bgxTarget === 0 && st.lastBgx !== 0 || bgxTarget === 100 && st.lastBgx !== 100) {
+      st.lastBgx = bgxTarget;
+      el.style.setProperty('--lw-bgx', bgxTarget.toFixed(2) + '%');
+    }
+    if (instantSnap || Math.abs(liftPx - st.lastY) >= 0.015 || liftPx === 0 && st.lastY !== 0) {
+      st.lastY = liftPx;
+      el.style.setProperty('--lw-y', liftPx.toFixed(2) + 'px');
+    }
+    if (instantSnap || Math.abs(scaleVal - st.lastS) >= 0.0004 || scaleVal === 1 && st.lastS !== 1) {
+      st.lastS = scaleVal;
+      el.style.setProperty('--lw-s', scaleVal.toFixed(4));
+    }
+    if (isRetiring) {
+      if (Math.abs(st.lift.x) > 0.008 || Math.abs(st.lift.v) > 0.015 || Math.abs(st.swell.x) > 0.008) {
+        allSettled = false;
+      }
+    }
+  }
+  return allSettled;
+}
 function updateActiveLyricHighlight(instant) {
   var track = state.queue[state.currentIndex];
   if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
-  var t = Math.max(0, state.currentTime + getTrackLyricOffset(track));
+  var trackIdStr = String(track.id || '');
+  if (lyricPhysics.lastTrackId !== trackIdStr) {
+    lyricPhysics.lastTrackId = trackIdStr;
+    resetLyricPhysicsState();
+  }
+  var smoothNowT = advanceSmoothLyricClock(0, !!instant);
+  var t = Math.max(0, smoothNowT + getTrackLyricOffset(track));
   var newIdx = 0;
   for (var i = 0; i < track.lyrics.length; i++) {
     if (t >= track.lyrics[i].time) newIdx = i;else break;
   }
   if (newIdx === state.activeLyricIndex && !instant) return;
+  var prevIdx = state.activeLyricIndex;
   state.activeLyricIndex = newIdx;
   var singleLine = document.getElementById('vinylSingleLyricLine');
   var singleTrans = document.getElementById('vinylSingleLyricTrans');
@@ -12233,36 +13354,152 @@ function updateActiveLyricHighlight(instant) {
   var stage = document.getElementById('lyricsScrollStage');
   if (!stage) return;
   var nodes = stage.querySelectorAll('.lyric-line');
+
+  // 将刚唱完的旧当前行转入 retiring 队列（保留短暂平滑回落，加 .is-retiring 柔和淡退）
+  if (!instant && !isSolidMode && lyricPhysics.activeEntry && lyricPhysics.activeEntry.idx !== newIdx) {
+    var prevEntry = lyricPhysics.activeEntry;
+    if (Math.abs(prevEntry.idx - newIdx) <= 2) {
+      prevEntry.retireStartTs = performance.now();
+      if (prevEntry.node) prevEntry.node.classList.add('is-retiring');
+      lyricPhysics.retiringEntries.push(prevEntry);
+      if (lyricPhysics.retiringEntries.length > 2) {
+        var dropped = lyricPhysics.retiringEntries.shift();
+        if (dropped) clearWordSpansFromNode(dropped.node, dropped.text);
+      }
+    } else {
+      clearWordSpansFromNode(prevEntry.node, prevEntry.text);
+    }
+    lyricPhysics.activeEntry = null;
+  } else if (instant || isSolidMode) {
+    for (var r = 0; r < lyricPhysics.retiringEntries.length; r++) {
+      clearWordSpansFromNode(lyricPhysics.retiringEntries[r].node, lyricPhysics.retiringEntries[r].text);
+    }
+    lyricPhysics.retiringEntries = [];
+    if (lyricPhysics.activeEntry && (isSolidMode || lyricPhysics.activeEntry.idx !== newIdx)) {
+      clearWordSpansFromNode(lyricPhysics.activeEntry.node, lyricPhysics.activeEntry.text);
+      lyricPhysics.activeEntry = null;
+    }
+  }
+  var retiringIdxSet = {};
+  for (var _r = 0; _r < lyricPhysics.retiringEntries.length; _r++) {
+    retiringIdxSet[lyricPhysics.retiringEntries[_r].idx] = true;
+  }
   nodes.forEach(function (node, idx) {
     var dist = Math.abs(idx - newIdx);
-    node.classList.toggle('active', idx === newIdx);
-    node.classList.toggle('solid-highlight', idx === newIdx && isSolidMode);
+    var isAct = idx === newIdx;
+    node.classList.toggle('active', isAct);
+    node.classList.toggle('solid-highlight', isAct && isSolidMode);
     node.classList.toggle('near', dist === 1);
-    node.classList.toggle('far', dist >= 2);
-    if (idx !== newIdx) {
-      var sp = node.querySelector('.lyric-line-text');
+    node.classList.toggle('dist-2', dist === 2);
+    node.classList.toggle('far', dist >= 3);
+    node.style.setProperty('--lyric-stagger', (instant ? 0 : Math.min(dist * 24, 120)) + 'ms');
+    var sp = node.querySelector('.lyric-line-text');
+    if (isAct && sp && !isSolidMode) {
+      if (!lyricPhysics.activeEntry || lyricPhysics.activeEntry.idx !== idx || !node.classList.contains('has-word-spans')) {
+        // 如果该行刚好在 retiring 队列里（如用户回拖进度），直接复用它！
+        var reused = null;
+        for (var _r2 = 0; _r2 < lyricPhysics.retiringEntries.length; _r2++) {
+          if (lyricPhysics.retiringEntries[_r2].idx === idx) {
+            reused = lyricPhysics.retiringEntries.splice(_r2, 1)[0];
+            break;
+          }
+        }
+        if (reused && node.classList.contains('has-word-spans')) {
+          node.classList.remove('is-retiring');
+          lyricPhysics.activeEntry = reused;
+        } else if (track.lyrics[idx]) {
+          var nextLineObj = track.lyrics[idx + 1];
+          var nextT = nextLineObj ? Number(nextLineObj.time) : Math.max(Number(track.lyrics[idx].time || 0) + 3.5, state.duration || 0);
+          var wordData = tokenizeLineIntoWordSpans(sp, track.lyrics[idx].text, track.lyrics[idx], nextT);
+          if (wordData) {
+            node.classList.add('has-word-spans');
+            lyricPhysics.activeEntry = {
+              idx: idx,
+              node: node,
+              text: track.lyrics[idx].text,
+              data: wordData
+            };
+          }
+        }
+      }
+    } else if (!retiringIdxSet[idx]) {
+      if (node.classList.contains('has-word-spans') && track.lyrics[idx]) {
+        clearWordSpansFromNode(node, track.lyrics[idx].text);
+      }
       if (sp) sp.style.removeProperty('--lyric-pct');
     }
   });
-  var activeNode = nodes[newIdx];
-  if (activeNode && state.lyricsViewOpen && !lyricsUserTouchActive && Date.now() > lyricsUserScrollIntentUntil) {
-    var targetTop = activeNode.offsetTop - stage.clientHeight * 0.34 + activeNode.clientHeight * 0.5;
-    lyricsAutoScrollUntil = Date.now() + (instant ? 260 : 1150);
-    stage.scrollTo({
-      top: Math.max(0, targetTop),
-      behavior: instant ? 'auto' : 'smooth'
-    });
-  }
-  updateLyricSweepProgress();
+  triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, !!instant);
+  lyricPhysics.lastActiveIdx = newIdx;
+  updateLyricSweepProgress(performance.now(), 0.016, !!instant);
 }
 
-/* 精准歌词扫色进度：优先逐字增强时间戳 -> 智能人声时长估测（杜绝间奏拖慢半拍）-> 可一键切整行高亮 */
-function updateLyricSweepProgress() {
+/* 逐帧连续插值 + 弹簧物理驱动：单行扫色 + 逐字亮度/水面弹簧/延音胀大 + 整片弹性波浪滚动 */
+function updateLyricSweepProgress(nowArg, dtSecArg, forceSnap) {
+  var now = typeof nowArg === 'number' ? nowArg : performance.now();
+  var dtSec = Math.min(0.04, Math.max(0.004, typeof dtSecArg === 'number' ? dtSecArg : 0.016));
   var track = state.queue[state.currentIndex];
   if (!track || !Array.isArray(track.lyrics) || track.lyrics.length === 0) return;
   var idx = state.activeLyricIndex;
   if (idx < 0 || !track.lyrics[idx]) return;
+  var smoothClock = advanceSmoothLyricClock(dtSec, !!forceSnap);
   var singleLine = document.getElementById('vinylSingleLyricLine');
+  var stage = document.getElementById('lyricsScrollStage');
+
+  // 1. 驱动全屏歌词页「整片弹性波浪滚动」+ 各行缩放/景深弹簧联动
+  if (state.lyricsViewOpen && stage) {
+    var userInteracting = lyricsUserTouchActive || Date.now() <= lyricsUserScrollIntentUntil;
+    var browsing = stage.classList.contains('lyrics-browsing');
+    if (userInteracting) {
+      lyricPhysics.scrollDriven = false;
+      lyricPhysics.scrollSp.x = stage.scrollTop;
+      lyricPhysics.scrollSp.v = 0;
+      lyricPhysics.scrollSp.target = stage.scrollTop;
+    } else if (lyricPhysics.scrollDriven) {
+      stepDampedSpring(lyricPhysics.scrollSp, dtSec);
+      lyricsAutoScrollUntil = Date.now() + 260;
+      stage.scrollTop = Math.max(0, lyricPhysics.scrollSp.x);
+      if (isSpringSettled(lyricPhysics.scrollSp, 0.35, 0.8)) {
+        stage.scrollTop = Math.max(0, lyricPhysics.scrollSp.target);
+        lyricPhysics.scrollSp.x = lyricPhysics.scrollSp.target;
+        lyricPhysics.scrollSp.v = 0;
+        lyricPhysics.scrollDriven = false;
+      }
+    }
+    var curScrollTop = stage.scrollTop;
+    var waveArr = lyricPhysics.waveNodes;
+    var reducedMotion = state.fpsMode === '30';
+    for (var i = 0; i < waveArr.length; i++) {
+      var item = waveArr[i];
+      var dist = Math.abs(item.idx - idx);
+      var tgt = getLineDepthTargets(dist, browsing);
+      item.scaleSp.target = tgt.scale;
+      item.targetBlur = tgt.blur;
+      item.targetOpacity = tgt.opacity;
+      if (userInteracting || browsing || reducedMotion) {
+        // 用户主动翻阅歌词时立即平滑归零波浪位差并快速去模糊，阅读清晰零拖影
+        item.scrollSp.x += (curScrollTop - item.scrollSp.x) * Math.min(1, 0.32 * dtSec * 60);
+        item.scrollSp.v *= 0.6;
+        item.scrollSp.target = curScrollTop;
+        stepDampedSpring(item.scaleSp, dtSec);
+        item.blur += (item.targetBlur - item.blur) * Math.min(1, 0.34 * dtSec * 60);
+        item.opacity += (item.targetOpacity - item.opacity) * Math.min(1, 0.30 * dtSec * 60);
+      } else if (now >= item.activateAt) {
+        stepDampedSpring(item.scrollSp, dtSec);
+        stepDampedSpring(item.scaleSp, dtSec);
+        item.blur += (item.targetBlur - item.blur) * Math.min(1, 0.14 * dtSec * 60);
+        item.opacity += (item.targetOpacity - item.opacity) * Math.min(1, 0.16 * dtSec * 60);
+      }
+      // 物理连续波浪位差：-(该行滞后虚拟滚动位置 - 容器真实滚动位置)，t=0 恒为 0、全程 C1 连续无跳变！
+      var rawLagY = -(item.scrollSp.x - curScrollTop);
+      var clampedLagY = Math.max(-34, Math.min(34, rawLagY));
+      var finalY = Math.abs(clampedLagY) < 0.08 ? 0 : clampedLagY;
+      item.node.style.setProperty('--line-y', finalY.toFixed(2) + 'px');
+      item.node.style.setProperty('--line-scale', item.scaleSp.x.toFixed(4));
+      item.node.style.setProperty('--line-blur', Math.max(0, item.blur).toFixed(2) + 'px');
+      item.node.style.setProperty('--line-opacity', Math.max(0.15, Math.min(1, item.opacity)).toFixed(3));
+    }
+  }
   if (state.lyricSweepMode === 'solid') {
     if (singleLine) singleLine.style.setProperty('--lyric-pct', '100%');
     if (state.lyricsViewOpen) {
@@ -12272,25 +13509,25 @@ function updateLyricSweepProgress() {
     return;
   }
   var lineObj = track.lyrics[idx];
-  var calibratedT = Math.max(0, state.currentTime + getTrackLyricOffset(track));
+  var calibratedT = Math.max(0, smoothClock + getTrackLyricOffset(track));
   var startT = Number(lineObj.time || 0);
   var nextT = track.lyrics[idx + 1] ? Number(track.lyrics[idx + 1].time) : Math.max(startT + 3.5, state.duration || startT + 4);
   var gapSpan = Math.max(0.6, nextT - startT);
   var pct = 0;
   if (Array.isArray(lineObj.words) && lineObj.words.length >= 2) {
-    // 真正逐字增强时间戳精准插值
     var totalChars = lineObj.words.reduce(function (s, w) {
       return s + (w.text ? w.text.length : 1);
     }, 0) || 1;
     var passedChars = 0;
-    for (var i = 0; i < lineObj.words.length; i++) {
-      var w = lineObj.words[i];
-      var wNextT = lineObj.words[i + 1] ? lineObj.words[i + 1].time : nextT;
+    for (var _i4 = 0; _i4 < lineObj.words.length; _i4++) {
+      var w = lineObj.words[_i4];
+      var wDur = Number(w.duration || 0);
+      var wEnd = wDur > 0 ? w.time + wDur : lineObj.words[_i4 + 1] ? lineObj.words[_i4 + 1].time : nextT;
       var wLen = w.text ? w.text.length : 1;
-      if (calibratedT >= wNextT) {
+      if (calibratedT >= wEnd) {
         passedChars += wLen;
       } else if (calibratedT >= w.time) {
-        var wSpan = Math.max(0.08, wNextT - w.time);
+        var wSpan = Math.max(0.08, wEnd - w.time);
         passedChars += wLen * Math.max(0, Math.min(1, (calibratedT - w.time) / wSpan));
         break;
       } else {
@@ -12299,20 +13536,53 @@ function updateLyricSweepProgress() {
     }
     pct = Math.max(0, Math.min(100, passedChars / totalChars * 100));
   } else {
-    // 行级 LRC 采用人声演唱时长估算 + 轻缓声乐曲线，唱完即满格，绝不拖到下一段间奏！
     var vocalDur = estimateVocalDurationSec(lineObj.text, gapSpan);
     var rawP = Math.max(0, Math.min(1, (calibratedT - startT) / vocalDur));
-    var smoothP = rawP * 0.68 + (0.5 - 0.5 * Math.cos(Math.PI * rawP)) * 0.32;
+    var smoothP = rawP * 0.62 + (0.5 - 0.5 * Math.cos(Math.PI * rawP)) * 0.38;
     pct = smoothP * 100;
   }
   var pctStr = pct.toFixed(1) + '%';
   if (singleLine) singleLine.style.setProperty('--lyric-pct', pctStr);
+
+  // 2. 逐字连续插值 + 实时人声音量联动 + 水面欠阻尼弹簧回落 + 延音发光胀大
   if (state.lyricsViewOpen) {
-    var _activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
-    if (_activeText) _activeText.style.setProperty('--lyric-pct', pctStr);
+    var vocalE = sampleLiveVocalEnergy(now, dtSec, pct / 100);
+    var vocalGain = 0.72 + vocalE * 0.56;
+    if (lyricPhysics.activeEntry && lyricPhysics.activeEntry.idx === idx && lyricPhysics.activeEntry.node.classList.contains('has-word-spans')) {
+      stepWordPhysicsForEntry(lyricPhysics.activeEntry, calibratedT, dtSec, vocalGain, false, !!forceSnap);
+    } else {
+      var _activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
+      if (_activeText) _activeText.style.setProperty('--lyric-pct', pctStr);
+    }
+
+    // 让刚唱完的上一行尾词优雅完成水面回落与余韵渐熄后再清理 DOM
+    for (var r = lyricPhysics.retiringEntries.length - 1; r >= 0; r--) {
+      var ret = lyricPhysics.retiringEntries[r];
+      var settled = stepWordPhysicsForEntry(ret, calibratedT, dtSec, vocalGain, true, false);
+      var expired = now - (ret.retireStartTs || 0) > 1100;
+      if (settled || expired) {
+        clearWordSpansFromNode(ret.node, ret.text);
+        lyricPhysics.retiringEntries.splice(r, 1);
+      }
+    }
   }
 }
 var loadTrackToken = 0;
+function warmAdjacentTrackCovers() {
+  try {
+    var q = state.queue || [];
+    if (q.length < 2) return;
+    var idxs = [(state.currentIndex + 1) % q.length, (state.currentIndex - 1 + q.length) % q.length];
+    for (var i = 0; i < idxs.length; i++) {
+      var t = q[idxs[i]];
+      if (t && t.cover && /^https?:\/\//i.test(t.cover)) {
+        var img = new Image();
+        img.referrerPolicy = 'no-referrer';
+        img.src = t.cover;
+      }
+    }
+  } catch (_) {}
+}
 function syncQueueToNativeService() {
   try {
     if (nativeBridge.canUseNativeExoPlayer() && Array.isArray(state.queue) && state.queue.length > 0) {
@@ -12363,12 +13633,12 @@ function scrollChildToCenter(container, row, smooth) {
     resetRootScrollOffsets();
   } catch (_) {}
 }
-function loadAndPlayCurrent(_x41, _x42, _x43) {
+function loadAndPlayCurrent(_x42, _x43, _x44) {
   return _loadAndPlayCurrent.apply(this, arguments);
 }
 function _loadAndPlayCurrent() {
   _loadAndPlayCurrent = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee69(autoPlay, slideDir, resumeTimeSec) {
-    var track, myToken, initialSec, willStayNative, url, cmdSeq, started, _applyOnce, badHost, retryUrl, retrySeq, started2, _t65, _t66, _t67;
+    var track, myToken, initialSec, willStayNative, url, cmdSeq, started, _applyOnce, badHost, retryUrl, retrySeq, started2, _t67, _t68, _t69;
     return _regenerator().w(function (_context70) {
       while (1) switch (_context70.p = _context70.n) {
         case 0:
@@ -12401,6 +13671,7 @@ function _loadAndPlayCurrent() {
           syncQueueToNativeService();
           syncTrackMetaToUI(slideDir);
           fetchRealLyricsIfNeeded(track);
+          setTimeout(warmAdjacentTrackCovers, 500);
           if (autoPlay) {
             _context70.n = 2;
             break;
@@ -12423,7 +13694,8 @@ function _loadAndPlayCurrent() {
             showMiniNotice(track._autoHealedNotice);
             track._autoHealedNotice = '';
           }
-          syncTrackMetaToUI();
+          // 轻量更新音质/音源/时长，避免切歌刚完成就二次重建歌词和列表引发闪烁
+          syncTrackMetaToUI(null, true);
           if (!url) {
             _context70.n = 21;
             break;
@@ -12489,7 +13761,7 @@ function _loadAndPlayCurrent() {
           return _context70.a(2);
         case 9:
           _context70.p = 9;
-          _t65 = _context70.v;
+          _t67 = _context70.v;
           if (!audioEl.hasAttribute('crossorigin')) {
             _context70.n = 13;
             break;
@@ -12513,7 +13785,7 @@ function _loadAndPlayCurrent() {
           return _context70.a(2);
         case 12:
           _context70.p = 12;
-          _t66 = _context70.v;
+          _t68 = _context70.v;
         case 13:
           if (track.provider) {
             track._failedProviders = track._failedProviders || {};
@@ -12571,7 +13843,7 @@ function _loadAndPlayCurrent() {
           return _context70.a(2);
         case 20:
           _context70.p = 20;
-          _t67 = _context70.v;
+          _t69 = _context70.v;
         case 21:
           showMiniNotice('在线音源暂忙，已启用本地合成保底播放');
           synthEngine.start(initialSec, track.duration || 180);
@@ -12585,10 +13857,23 @@ function _loadAndPlayCurrent() {
 }
 function setPlayingState(playing) {
   state.isPlaying = playing;
+  spectrumNeedsDecay = true;
   animatePlayPauseMorph(playing);
   var locateFab = document.getElementById('locatePlayingFab');
   if (locateFab) locateFab.classList.toggle('is-playing', !!playing);
-  renderAllLists();
+  var queueBox = document.getElementById('queueListContainer');
+  if (queueBox) {
+    queueBox.querySelectorAll('.queue-eq-bars').forEach(function (eq) {
+      eq.classList.toggle('is-paused', !playing);
+    });
+  }
+  var plBox = document.getElementById('plDetailTrackList');
+  if (plBox) {
+    plBox.querySelectorAll('.queue-eq-bars').forEach(function (eq) {
+      eq.classList.toggle('is-paused', !playing);
+    });
+  }
+  scheduleDeferredListsRender();
   if ('mediaSession' in navigator) {
     try {
       navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
@@ -12722,6 +14007,8 @@ function togglePlayPause(fromFullMainBtn) {
 function seekToTime(sec) {
   var clamped = Math.max(0, Math.min(state.duration || 30, sec));
   state.currentTime = clamped;
+  advanceSmoothLyricClock(0, true);
+  lyricsUserScrollIntentUntil = 0;
   if (state.nativeExoActive) {
     nativeBridge.seekNativeTo(clamped);
   } else if (audioEl.src && !synthEngine.active && isFinite(audioEl.duration)) {
@@ -12750,10 +14037,10 @@ function refillShuffleBag(excludeIdx) {
   for (var i = 0; i < len; i++) {
     if (i !== excludeIdx) arr.push(i);
   }
-  for (var _i = arr.length - 1; _i > 0; _i--) {
-    var j = Math.floor(Math.random() * (_i + 1));
-    var tmp = arr[_i];
-    arr[_i] = arr[j];
+  for (var _i5 = arr.length - 1; _i5 > 0; _i5--) {
+    var j = Math.floor(Math.random() * (_i5 + 1));
+    var tmp = arr[_i5];
+    arr[_i5] = arr[j];
     arr[j] = tmp;
   }
   shuffleBagQueue = arr;
@@ -12887,8 +14174,9 @@ audioEl.addEventListener('loadedmetadata', function () {
       hydrateTrackAudioIfNeeded(track, true).then(function (fullUrl) {
         if (fullUrl && state.queue[state.currentIndex] === track && state.isPlaying) {
           syncTrackMetaToUI();
+          ensureWebAudioAnalyserForUrl(fullUrl);
           audioEl.src = fullUrl;
-          audioEl.play().catch(function () {});
+          audioEl.play().then(resumeWebAudioIfSuspended).catch(function () {});
         }
       }).catch(function () {});
       return;
@@ -12924,8 +14212,9 @@ audioEl.addEventListener('error', function () {
       syncTrackMetaToUI();
       audioEl.muted = false;
       audioEl.volume = state.actualGain;
+      ensureWebAudioAnalyserForUrl(nextUrl);
       audioEl.src = nextUrl;
-      audioEl.play().catch(function () {
+      audioEl.play().then(resumeWebAudioIfSuspended).catch(function () {
         synthEngine.start(0, track.duration || 180);
       });
     } else {
@@ -12957,12 +14246,12 @@ function updateMediaSessionPositionState(force) {
     });
   } catch (_) {}
 }
-function updateMediaSession(_x44) {
+function updateMediaSession(_x45) {
   return _updateMediaSession.apply(this, arguments);
 }
 function _updateMediaSession() {
   _updateMediaSession = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee70(track) {
-    var nativeArtwork, artworkList, _t68;
+    var nativeArtwork, artworkList, _t70;
     return _regenerator().w(function (_context71) {
       while (1) switch (_context71.n) {
         case 0:
@@ -12976,16 +14265,16 @@ function _updateMediaSession() {
             _context71.n = 2;
             break;
           }
-          _t68 = track.cover;
+          _t70 = track.cover;
           _context71.n = 4;
           break;
         case 2:
           _context71.n = 3;
           return buildRasterArtworkDataUrl(track.cover, track.tint);
         case 3:
-          _t68 = _context71.v;
+          _t70 = _context71.v;
         case 4:
-          nativeArtwork = _t68;
+          nativeArtwork = _t70;
           nativeBridge.syncTrack(track, nativeArtwork);
 
           // 原生 Android 由 Media3 ExoPlayer + MediaSessionService 统一接管系统媒体会话，禁止 WebView 注册重复的竞争会话
@@ -13159,40 +14448,78 @@ function masterRenderLoop(now) {
   if (!state.isScrubbing) {
     var pct = (ratio * 100).toFixed(3) + '%';
     var fill = document.getElementById('smoothSeekFill');
-    var thumb = document.getElementById('smoothSeekThumb');
+    var lensTime = document.getElementById('smoothSeekLensTime');
     if (fill) fill.style.width = pct;
-    if (thumb) thumb.style.left = pct;
+    var fmt = formatTime(state.currentTime);
+    if (lensTime) lensTime.textContent = fmt;
     var curEl = document.getElementById('seekCurrentTime');
-    if (curEl) curEl.textContent = formatTime(state.currentTime);
+    if (curEl) curEl.textContent = fmt;
+    if (typeof window.__syncSeekLensRest === 'function') {
+      window.__syncSeekLensRest(ratio);
+    }
+  }
+
+  // 流体背景随音乐低频节奏柔和跳动（仅在全屏播放且正在播放时活跃，暂停零开销）
+  if (state.fullPlayerOpen && typeof updateBeatReactiveMesh === 'function') {
+    updateBeatReactiveMesh(now, elapsedSec);
   }
   if (state.isPlaying) {
     updateActiveLyricHighlight(false);
-    updateLyricSweepProgress();
+    updateLyricSweepProgress(now, elapsedSec, false);
     updateMediaSessionPositionState(false);
   } else {
-    updateLyricSweepProgress();
+    updateLyricSweepProgress(now, elapsedSec, false);
   }
 
-  // 歌词全屏沉浸态（底栏自动隐藏后）· 渲染图二高阶升级版双层实时音频跃动波浪
-  if (state.fullPlayerOpen && state.lyricsViewOpen && state.lyricsImmersiveHidden && state.lyricsSpectrumEnabled) {
+  // 歌词全屏沉浸态（底栏自动隐藏后）· 真 FFT 音频驱动声波（播放时实时响应，暂停时平滑缓落至 0 并彻底静止）
+  if (state.fullPlayerOpen && state.lyricsViewOpen && state.lyricsImmersiveHidden && state.lyricsSpectrumEnabled && (state.isPlaying || spectrumNeedsDecay)) {
     renderLyricsSpectrumFrame(now);
   }
 }
 
 /* =========================================================================
-   真·低/中/高频独立响应声波仪表（左 40Hz 低鼓 → 中 人声 → 右 16kHz 高频镲片）
-   - 接入滚动峰值 AGC（自动增益控制），轻柔民谣与重低音电子都能鲜明起伏，绝不再压成固定小山丘！
-   - 可在播放页「更多操作」里一键开启 / 关闭并持久化保存
+   真·音频驱动全频段实时 FFT 声波仪表（52 根对数频段 36Hz → 14kHz · 疏密层次 + 纵向渐变光晕）
+   - 彻底零假循环动画：Android 端直读 ExoPlayer 1024-pt PCM，Web 端直连 AnalyserNode (smoothingTimeConstant=0.84)
+   - 暂停时所有能量目标归零，以 0.85 慢释放因子优雅缓落直至完全静止
    ========================================================================= */
-var SPECTRUM_BAR_COUNT = 56;
+var SPECTRUM_BAR_COUNT = 52;
 var liveNativeBands = new Float32Array(16);
 var lastNativeSpectrumTs = 0;
-var spectrumAgcPeak = 0.55;
+var spectrumAgcPeak = 0.42;
 var spectrumFrontBars = new Float32Array(SPECTRUM_BAR_COUNT);
 var spectrumPeakDots = new Float32Array(SPECTRUM_BAR_COUNT);
 var spectrumPeakVel = new Float32Array(SPECTRUM_BAR_COUNT);
 var spectrumPrevBands = new Float32Array(16);
+var spectrumBassBreath = 0;
+var spectrumHighSparkle = 0;
+var spectrumNeedsDecay = false;
 var spectrumCanvasDpr = 0;
+var spectrumLayoutCacheW = 0;
+var spectrumBarX = new Float32Array(SPECTRUM_BAR_COUNT);
+var spectrumBarW = new Float32Array(SPECTRUM_BAR_COUNT);
+function computeSpectrumBarLayout(cssW) {
+  if (Math.abs(cssW - spectrumLayoutCacheW) < 0.5) return;
+  spectrumLayoutCacheW = cssW;
+  var padX = Math.max(8, Math.min(18, cssW * 0.04));
+  var usableW = Math.max(40, cssW - padX * 2);
+  var weights = new Float32Array(SPECTRUM_BAR_COUNT);
+  var totalWeight = 0;
+  for (var i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    var u = i / (SPECTRUM_BAR_COUNT - 1);
+    // 疏密有层次：人声中频核心区（中央）更致密饱满，外侧低频/极高频更轻盈舒展
+    var centerFocus = Math.exp(-Math.pow((u - 0.5) / 0.28, 2));
+    var stepW = 1.24 - 0.42 * centerFocus;
+    weights[i] = stepW;
+    totalWeight += stepW;
+    spectrumBarW[i] = 1.55 + 0.90 * centerFocus;
+  }
+  var cursor = padX;
+  for (var _i6 = 0; _i6 < SPECTRUM_BAR_COUNT; _i6++) {
+    var slotW = weights[_i6] / totalWeight * usableW;
+    spectrumBarX[_i6] = cursor + (slotW - spectrumBarW[_i6]) * 0.5;
+    cursor += slotW;
+  }
+}
 var liveNativeRmsDb = -24;
 function onNativeSpectrumFrame(evt) {
   if (!evt || !Array.isArray(evt.bands)) return;
@@ -13228,19 +14555,46 @@ function toggleLyricsSpectrum() {
   showMiniNotice(state.lyricsSpectrumEnabled ? '已开启歌词沉浸律动频谱（隐藏底栏后显示）' : '已关闭歌词沉浸律动频谱');
 }
 
-/* 桌面端真实音频节奏分析引擎（JOOX / 网易云 / iTunes CDN 均支持 ACAO:*，直连 Web Audio 1024 点实时 FFT！） */
+/* 桌面端共享 Web Audio 1024 点实时 FFT 管线（audioEl 与 synthEngine 共用 AnalyserNode，smoothingTimeConstant=0.84） */
 var webAudioCtx = null;
 var webAudioAnalyser = null;
 var webAudioSourceNode = null;
 var webAudioFreqData = null;
 var webAudioReady = false;
 var webAudioCorsFailedHosts = {};
+function ensureSharedWebAudioPipeline() {
+  try {
+    if (!webAudioCtx) {
+      var AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      webAudioCtx = new AudioCtx();
+    }
+    if (!webAudioAnalyser) {
+      webAudioAnalyser = webAudioCtx.createAnalyser();
+      webAudioAnalyser.fftSize = 1024;
+      webAudioAnalyser.smoothingTimeConstant = 0.84;
+      webAudioAnalyser.minDecibels = -88;
+      webAudioAnalyser.maxDecibels = -14;
+      webAudioAnalyser.connect(webAudioCtx.destination);
+      webAudioFreqData = new Uint8Array(webAudioAnalyser.frequencyBinCount);
+      webAudioReady = true;
+    }
+    return webAudioCtx;
+  } catch (_) {
+    return null;
+  }
+}
 function isCorsSafeAudioUrl(url) {
-  if (!url || !/^https?:\/\//i.test(url)) return false;
+  if (!url) return false;
+  if (/^(blob:|data:|\/)/i.test(url)) return true;
+  if (!/^https?:\/\//i.test(url)) return false;
   try {
     var h = new URL(url).hostname.toLowerCase();
     if (webAudioCorsFailedHosts[h]) return false;
-    return /(^|\.)(joox\.com|music\.126\.net|126\.net|itunes\.apple\.com|mzstatic\.com|127\.0\.0\.1|localhost)$/.test(h);
+    if (typeof window !== 'undefined' && window.location && h === String(window.location.hostname || '').toLowerCase()) {
+      return true;
+    }
+    return /(^|\.)(joox\.com|qqmusic\.qq\.com|tc\.qq\.com|music\.126\.net|126\.net|music\.163\.com|itunes\.apple\.com|mzstatic\.com|dzcdn\.net|audius\.co|127\.0\.0\.1|localhost)$/.test(h);
   } catch (_) {
     return false;
   }
@@ -13250,6 +14604,16 @@ function resumeWebAudioIfSuspended() {
     webAudioCtx.resume().catch(function () {});
   }
 }
+
+// 任何用户交互手势自动唤醒挂起的 AudioContext，确保 Web Audio FFT 永不静默
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', resumeWebAudioIfSuspended, {
+    passive: true
+  });
+  document.addEventListener('keydown', resumeWebAudioIfSuspended, {
+    passive: true
+  });
+}
 function ensureWebAudioAnalyserForUrl(url) {
   if (nativeBridge.isNativeAndroid() || !audioEl) return false;
   if (!isCorsSafeAudioUrl(url)) {
@@ -13258,22 +14622,11 @@ function ensureWebAudioAnalyserForUrl(url) {
   }
   audioEl.crossOrigin = 'anonymous';
   try {
-    if (!webAudioCtx) {
-      var AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) return false;
-      webAudioCtx = new AudioCtx();
-    }
+    var ctx = ensureSharedWebAudioPipeline();
+    if (!ctx || !webAudioAnalyser) return false;
     if (!webAudioSourceNode) {
-      webAudioSourceNode = webAudioCtx.createMediaElementSource(audioEl);
-      webAudioAnalyser = webAudioCtx.createAnalyser();
-      webAudioAnalyser.fftSize = 1024;
-      webAudioAnalyser.smoothingTimeConstant = 0.66;
-      webAudioAnalyser.minDecibels = -86;
-      webAudioAnalyser.maxDecibels = -16;
+      webAudioSourceNode = ctx.createMediaElementSource(audioEl);
       webAudioSourceNode.connect(webAudioAnalyser);
-      webAudioAnalyser.connect(webAudioCtx.destination);
-      webAudioFreqData = new Uint8Array(webAudioAnalyser.frequencyBinCount);
-      webAudioReady = true;
     }
     resumeWebAudioIfSuspended();
     return true;
@@ -13281,57 +14634,69 @@ function ensureWebAudioAnalyserForUrl(url) {
     return false;
   }
 }
-function readWebAudioBands16(outBands) {
-  if (!webAudioReady || !webAudioAnalyser || !webAudioFreqData || !state.isPlaying || audioEl.paused) {
-    return 0;
+
+/* 读取真实 Web Audio 52 路独立对数频段（36Hz → 14kHz），返回 { maxVal, lowEnergy, midEnergy, highEnergy } */
+function readWebAudioPerBarFft(outBars) {
+  var res = {
+    maxVal: 0,
+    lowEnergy: 0,
+    midEnergy: 0,
+    highEnergy: 0
+  };
+  var audioLive = audioEl && !audioEl.paused || synthEngine.active;
+  if (!webAudioReady || !webAudioAnalyser || !webAudioFreqData || !state.isPlaying || !audioLive) {
+    return res;
   }
   resumeWebAudioIfSuspended();
   webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
-  var sampleRate = webAudioCtx.sampleRate || 44100;
+  var sampleRate = webAudioCtx && webAudioCtx.sampleRate ? webAudioCtx.sampleRate : 44100;
   var binHz = sampleRate / webAudioAnalyser.fftSize;
-  var minF = 42;
-  var maxF = 11500;
+  var binCount = webAudioFreqData.length;
+  var minF = 36;
+  var maxF = 14000;
   var logMin = Math.log(minF);
-  var logMax = Math.log(maxF);
-  var maxVal = 0;
-  for (var b = 0; b < 16; b++) {
-    var f0 = Math.exp(logMin + (logMax - logMin) * b / 16);
-    var f1 = Math.exp(logMin + (logMax - logMin) * (b + 1) / 16);
-    var i0 = Math.max(1, Math.floor(f0 / binHz));
-    var i1 = Math.min(webAudioFreqData.length - 1, Math.max(i0, Math.ceil(f1 / binHz)));
-    var sum = 0;
+  var logSpan = Math.log(maxF) - logMin;
+  var lowSum = 0,
+    lowCnt = 0;
+  var midSum = 0,
+    midCnt = 0;
+  var highSum = 0,
+    highCnt = 0;
+  for (var i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+    var f0 = Math.exp(logMin + logSpan * i / SPECTRUM_BAR_COUNT);
+    var f1 = Math.exp(logMin + logSpan * (i + 1) / SPECTRUM_BAR_COUNT);
+    var fMid = Math.sqrt(f0 * f1);
+    var i0 = Math.max(1, Math.min(binCount - 1, Math.floor(f0 / binHz)));
+    var i1 = Math.max(i0, Math.min(binCount - 1, Math.ceil(f1 / binHz)));
+    var sumSq = 0;
     var cnt = 0;
     for (var k = i0; k <= i1; k++) {
-      sum += webAudioFreqData[k];
+      var nv = (webAudioFreqData[k] || 0) / 255;
+      sumSq += nv * nv;
       cnt++;
     }
-    // 对中高音做轻度人耳等响度补偿，避免只有中心鼓点在动
-    var tilt = 1.0 + b / 15 * 0.42;
-    var v = Math.min(1, (cnt ? sum / cnt : 0) / 255 * tilt);
-    outBands[b] = v;
-    if (v > maxVal) maxVal = v;
+    var rms = cnt > 0 ? Math.sqrt(sumSq / cnt) : 0;
+    // 对中高频做轻度等响度补偿，保持真实频谱不对称特征（慢歌中频柔和、快歌低频与高频鲜明）
+    var u = i / (SPECTRUM_BAR_COUNT - 1);
+    var tilt = 0.92 + u * 0.56;
+    var val = Math.min(1, Math.pow(rms * tilt, 1.12));
+    outBars[i] = val;
+    if (val > res.maxVal) res.maxVal = val;
+    if (fMid <= 180) {
+      lowSum += val;
+      lowCnt++;
+    } else if (fMid <= 3500) {
+      midSum += val;
+      midCnt++;
+    } else {
+      highSum += val;
+      highCnt++;
+    }
   }
-  return maxVal;
-}
-function getTrackVisualizerProfile(track) {
-  var key = track && (track.id || track.title + '|' + track.artist) || 'default';
-  var h = 2166136261;
-  for (var i = 0; i < key.length; i++) {
-    h ^= key.charCodeAt(i);
-    h = Math.imul(h, 16777619) >>> 0;
-  }
-  var text = (track && track.title || '') + ' ' + (track && track.artist || '') + ' ' + (track && track.genre || '');
-  var isChill = /chill|轻柔|晚安|钢琴|民谣|失眠|安静|夜|雨|泪|慢|ballad|acoustic/i.test(text);
-  var isHighEnergy = /dj|rock|rap|hip|dance|electronic|edm|kpop|jpop|black|g-dragon|yoasobi|ado|摇滚|说唱|电音|燃/i.test(text);
-  var baseBpm = isChill ? 66 + h % 18 : isHighEnergy ? 116 + h % 28 : 84 + h % 32;
-  return {
-    bpm: baseBpm,
-    bassBias: isChill ? 0.55 : isHighEnergy ? 1.18 : 0.72 + (h >>> 4) % 45 / 100,
-    midBias: isChill ? 0.95 : 0.76 + (h >>> 9) % 35 / 100,
-    highBias: isChill ? 0.42 : isHighEnergy ? 1.12 : 0.55 + (h >>> 14) % 50 / 100,
-    syncopation: (h >>> 19) % 4,
-    phaseShift: (h >>> 22) % 314 / 100
-  };
+  res.lowEnergy = lowCnt > 0 ? lowSum / lowCnt : 0;
+  res.midEnergy = midCnt > 0 ? midSum / midCnt : 0;
+  res.highEnergy = highCnt > 0 ? highSum / highCnt : 0;
+  return res;
 }
 function renderLyricsSpectrumFrame(now) {
   if (!state.lyricsSpectrumEnabled) return;
@@ -13345,284 +14710,1143 @@ function renderLyricsSpectrumFrame(now) {
     canvas.height = Math.round(cssH * dpr);
     spectrumCanvasDpr = dpr;
   }
+  computeSpectrumBarLayout(cssW);
   var ctx = canvas.getContext('2d');
   if (!ctx) return;
+  var isLightTheme = state.theme === 'light';
+  var hasNativePcm = state.isPlaying && now - lastNativeSpectrumTs < 420;
+  var rawBars = new Float32Array(SPECTRUM_BAR_COUNT);
+  var lowTarget = 0;
+  var highTarget = 0;
+  var frameMax = 0;
+  if (state.isPlaying) {
+    spectrumNeedsDecay = true;
+    if (hasNativePcm) {
+      // Android 原生 1024-pt ExoPlayer PCM 16 段真频谱：按对数频率 36Hz → 14kHz 非对称映射至 52 根音柱
+      var nativeMax = 0;
+      for (var b = 0; b < 16; b++) {
+        if (liveNativeBands[b] > nativeMax) nativeMax = liveNativeBands[b];
+      }
+      if (nativeMax > spectrumAgcPeak) {
+        spectrumAgcPeak = spectrumAgcPeak * 0.45 + nativeMax * 0.55;
+      } else {
+        spectrumAgcPeak = Math.max(0.45, spectrumAgcPeak * 0.995);
+      }
+      var rmsFactor = Math.max(0.24, Math.min(1.12, (liveNativeRmsDb + 46) / 34));
+      var lowS = 0,
+        lowC = 0,
+        highS = 0,
+        highC = 0;
+      for (var i = 0; i < SPECTRUM_BAR_COUNT; i++) {
+        var pos = i / (SPECTRUM_BAR_COUNT - 1) * 15;
+        var b0 = Math.floor(pos);
+        var b1 = Math.min(15, b0 + 1);
+        var mu = pos - b0;
+        var raw = liveNativeBands[b0] * (1 - mu) + liveNativeBands[b1] * mu;
+        var norm = Math.min(1, Math.pow(raw / spectrumAgcPeak * rmsFactor, 1.15));
+        rawBars[i] = norm;
+        if (norm > frameMax) frameMax = norm;
+        if (i < 13) {
+          lowS += norm;
+          lowC++;
+        } else if (i >= 38) {
+          highS += norm;
+          highC++;
+        }
+      }
+      lowTarget = lowC > 0 ? lowS / lowC : 0;
+      highTarget = highC > 0 ? highS / highC : 0;
+    } else if (!state.nativeExoActive) {
+      // Web / 桌面端真 Web Audio AnalyserNode FFT（支持 CORS 音频与 synthEngine）
+      var wa = readWebAudioPerBarFft(rawBars);
+      frameMax = wa.maxVal;
+      if (frameMax > 0.008) {
+        if (frameMax > spectrumAgcPeak) {
+          spectrumAgcPeak = spectrumAgcPeak * 0.42 + frameMax * 0.58;
+        } else {
+          spectrumAgcPeak = Math.max(0.36, spectrumAgcPeak * 0.995);
+        }
+        var agcScale = 1 / Math.max(0.36, spectrumAgcPeak);
+        for (var _i7 = 0; _i7 < SPECTRUM_BAR_COUNT; _i7++) {
+          rawBars[_i7] = Math.min(1, rawBars[_i7] * agcScale);
+        }
+        lowTarget = Math.min(1, wa.lowEnergy * agcScale);
+        highTarget = Math.min(1, wa.highEnergy * agcScale);
+      }
+    }
+  }
+
+  // 三频段音乐映射：低频驱动整体呼吸增益，高频驱动顶部微闪光晕（快起慢落 >= 0.84 衰减保持）
+  spectrumBassBreath = lowTarget > spectrumBassBreath ? spectrumBassBreath + (lowTarget - spectrumBassBreath) * 0.36 : spectrumBassBreath * 0.86 + lowTarget * 0.14;
+  if (!state.isPlaying && spectrumBassBreath < 0.003) spectrumBassBreath = 0;
+  spectrumHighSparkle = highTarget > spectrumHighSparkle ? spectrumHighSparkle + (highTarget - spectrumHighSparkle) * 0.42 : spectrumHighSparkle * 0.84 + highTarget * 0.16;
+  if (!state.isPlaying && spectrumHighSparkle < 0.003) spectrumHighSparkle = 0;
+  var bassBreathGain = 1.0 + spectrumBassBreath * 0.22;
+  var maxBar = 0;
+  var maxPeak = 0;
+
+  // 快起慢落平滑（上升 0.44 快起，下降 0.85 慢释放 >= 0.80；暂停时优雅缓落至 0）
+  for (var _i8 = 0; _i8 < SPECTRUM_BAR_COUNT; _i8++) {
+    var target = state.isPlaying ? Math.min(1, rawBars[_i8] * bassBreathGain) : 0;
+    var cur = spectrumFrontBars[_i8];
+    var nextVal = target > cur ? cur + (target - cur) * 0.44 : cur * 0.85 + target * 0.15;
+    if (!state.isPlaying && nextVal < 0.0025) nextVal = 0;
+    spectrumFrontBars[_i8] = nextVal;
+    if (nextVal > maxBar) maxBar = nextVal;
+    if (nextVal >= spectrumPeakDots[_i8]) {
+      spectrumPeakDots[_i8] = nextVal;
+      spectrumPeakVel[_i8] = 0;
+    } else {
+      spectrumPeakVel[_i8] = Math.min(0.022, spectrumPeakVel[_i8] + 0.0014);
+      var nextPeak = Math.max(nextVal, spectrumPeakDots[_i8] * 0.90 - spectrumPeakVel[_i8] * 0.5);
+      if (!state.isPlaying && nextPeak < 0.0025) nextPeak = 0;
+      spectrumPeakDots[_i8] = nextPeak;
+    }
+    if (spectrumPeakDots[_i8] > maxPeak) maxPeak = spectrumPeakDots[_i8];
+  }
   ctx.save();
   ctx.scale(dpr, dpr);
   ctx.clearRect(0, 0, cssW, cssH);
-  var curTrack = state.queue && state.queue[state.currentIndex];
-  var hasNativePcm = state.isPlaying && now - lastNativeSpectrumTs < 420;
-  var activeColor = getComputedStyle(document.documentElement).getPropertyValue('--cover-tint').trim() || '#fa233b';
-  var isLightTheme = state.theme === 'light';
 
-  // 优先读取真实歌曲 FFT：手机端走 ExoPlayer 1024 点原生 PCM；桌面预览端走 Web Audio AnalyserNode！
-  var bands16 = new Float32Array(16);
-  var frameMax = 0.08;
-  var usingRealAudio = false;
-  if (hasNativePcm) {
-    usingRealAudio = true;
-    for (var b = 0; b < 16; b++) {
-      bands16[b] = liveNativeBands[b];
-      if (bands16[b] > frameMax) frameMax = bands16[b];
+  // 暂停且所有束柱与光晕已缓落至 0：保持 100% 透明静止，停止重绘！
+  if (!state.isPlaying && maxBar < 0.003 && maxPeak < 0.003) {
+    for (var _i9 = 0; _i9 < SPECTRUM_BAR_COUNT; _i9++) {
+      spectrumFrontBars[_i9] = 0;
+      spectrumPeakDots[_i9] = 0;
+      spectrumPeakVel[_i9] = 0;
     }
-  } else if (state.isPlaying && !state.nativeExoActive && !synthEngine.active) {
-    var waMax = readWebAudioBands16(bands16);
-    if (waMax > 0.025) {
-      usingRealAudio = true;
-      frameMax = waMax;
-    }
-  }
-  var kickEnv = 0;
-  var vocalFlux = 0;
-  var trebleSpark = 0;
-  if (usingRealAudio) {
-    // 保留真实响度差异：提高 AGC 底线至 0.62 并叠加原生 RMS 能量门控，让轻柔民谣舒缓低伏、重鼓/副歌剧烈冲顶！
-    if (frameMax > spectrumAgcPeak) {
-      spectrumAgcPeak = spectrumAgcPeak * 0.42 + frameMax * 0.58;
-    } else {
-      spectrumAgcPeak = Math.max(0.62, spectrumAgcPeak * 0.994);
-    }
-    var rmsFactor = hasNativePcm ? Math.max(0.28, Math.min(1.15, (liveNativeRmsDb + 46) / 34)) : 1.0;
-    var dLow = 0;
-    var dMid = 0;
-    var dHigh = 0;
-    for (var _b = 0; _b < 16; _b++) {
-      var diff = Math.max(0, bands16[_b] - spectrumPrevBands[_b]);
-      spectrumPrevBands[_b] = bands16[_b];
-      if (_b <= 3) dLow += diff;else if (_b <= 10) dMid += diff;else dHigh += diff;
-    }
-    var prevK = renderLyricsSpectrumFrame._kickEnv || 0;
-    var prevM = renderLyricsSpectrumFrame._midEnv || 0;
-    var prevH = renderLyricsSpectrumFrame._highEnv || 0;
-    kickEnv = Math.max(dLow > 0.11 ? Math.min(1, dLow * 2.1) : 0, prevK * 0.80);
-    vocalFlux = Math.max(dMid > 0.10 ? Math.min(1, dMid * 1.45) : 0, prevM * 0.84);
-    trebleSpark = Math.max(dHigh > 0.08 ? Math.min(1, dHigh * 1.75) : 0, prevH * 0.78);
-    renderLyricsSpectrumFrame._kickEnv = kickEnv;
-    renderLyricsSpectrumFrame._midEnv = vocalFlux;
-    renderLyricsSpectrumFrame._highEnv = trebleSpark;
-    for (var _b2 = 0; _b2 < 16; _b2++) {
-      var norm = Math.min(1, bands16[_b2] / spectrumAgcPeak * rmsFactor);
-      var lift = _b2 <= 3 ? 1 + kickEnv * 0.42 : _b2 <= 10 ? 1 + vocalFlux * 0.26 : 1 + trebleSpark * 0.34;
-      bands16[_b2] = Math.min(1, Math.pow(norm, 1.35) * lift);
-    }
-  } else if (state.isPlaying) {
-    // 桌面浏览器跨域音频无法读 PCM 时的单曲指纹律动（每首歌独立 BPM/低鼓/人声/高频配比 + 歌词段落强弱，绝不千篇一律）
-    var prof = getTrackVisualizerProfile(curTrack);
-    var t = Number(state.currentTime || 0);
-    var beatHz = prof.bpm / 60;
-    var beatPhase = t * beatHz % 1;
-    var barPhase = t * beatHz / 4 % 1;
-    // 副歌/主歌自然起伏（按曲目进度呈现前奏渐起 → 副歌高潮 → 尾奏渐落）
-    var dur = Math.max(30, Number(state.duration || 210));
-    var songProg = Math.max(0, Math.min(1, t / dur));
-    var sectionEnv = songProg < 0.08 ? 0.32 + songProg / 0.08 * 0.48 : songProg > 0.90 ? Math.max(0.22, 1 - (songProg - 0.90) / 0.10 * 0.78) : 0.68 + 0.32 * Math.sin(songProg * Math.PI * 5 + prof.phaseShift);
-    var kickHit = Math.exp(-beatPhase * (prof.syncopation === 0 ? 7.5 : 9.2));
-    var snareHit = Math.exp(-((beatPhase + 0.5) % 1 * 11.0)) * (prof.syncopation >= 2 ? 0.92 : 0.65);
-    var hihatTick = Math.exp(-(t * beatHz * 2 % 1 * 14.0));
-    kickEnv = Math.min(1, kickHit * prof.bassBias * sectionEnv);
-    vocalFlux = Math.min(1, (0.35 + 0.65 * Math.abs(Math.sin(t * (1.8 + prof.syncopation * 0.5) + prof.phaseShift))) * prof.midBias * sectionEnv);
-    trebleSpark = Math.min(1, (hihatTick * 0.65 + snareHit * 0.55) * prof.highBias * sectionEnv);
-    for (var _b3 = 0; _b3 < 16; _b3++) {
-      var val = 0.04;
-      if (_b3 <= 3) {
-        val = (0.14 + kickHit * 0.82) * prof.bassBias * (1 - _b3 * 0.08);
-      } else if (_b3 <= 10) {
-        var wave = 0.5 + 0.5 * Math.sin(t * (2.4 + _b3 * 0.42) + prof.phaseShift + barPhase * Math.PI * 2);
-        val = (0.12 + wave * 0.56 + snareHit * 0.32) * prof.midBias;
-      } else {
-        var shimmer = 0.5 + 0.5 * Math.cos(t * (4.1 + _b3 * 0.75) + prof.phaseShift * 2);
-        val = (0.06 + shimmer * 0.36 + hihatTick * 0.48) * prof.highBias;
-      }
-      bands16[_b3] = Math.max(0.03, Math.min(1, val * sectionEnv));
-    }
-  } else {
-    renderLyricsSpectrumFrame._kickEnv = 0;
-    renderLyricsSpectrumFrame._midEnv = 0;
-    renderLyricsSpectrumFrame._highEnv = 0;
-    for (var _b4 = 0; _b4 < 16; _b4++) {
-      spectrumPrevBands[_b4] = 0;
-      bands16[_b4] = 0.022;
-    }
-  }
-
-  // 高辨识度全频段映射（低音重鼓中心发力 + 人声中频自然舒展 + 高频镲片灵动跳尖，不再强行压成同一座钟形山丘）
-  var half = (SPECTRUM_BAR_COUNT - 1) * 0.5;
-  var rawBars = new Float32Array(SPECTRUM_BAR_COUNT);
-  for (var i = 0; i < SPECTRUM_BAR_COUNT; i++) {
-    var dist = Math.abs(i - half) / half;
-    var sideOffset = i < half ? 0 : 0.38;
-    var bandPos = Math.min(15, Math.pow(dist, 0.92) * 14.6 + sideOffset);
-    var b0 = Math.min(15, Math.floor(bandPos));
-    var b1 = Math.min(15, b0 + 1);
-    var mu = bandPos - b0;
-    var energy = bands16[b0] * (1 - mu) + bands16[b1] * mu;
-    var edgeTaper = 0.42 + 0.58 * Math.pow(Math.cos(dist * Math.PI * 0.46), 0.52);
-    rawBars[i] = Math.max(0.022, Math.min(1, energy * edgeTaper));
-  }
-
-  // 锐利独立阻尼 + 重力加速度峰值珠点（收紧相邻平滑权重 0.10/0.80/0.10，每根柱子的律动棱角清晰可辨！）
-  for (var _i2 = 0; _i2 < SPECTRUM_BAR_COUNT; _i2++) {
-    var l = Math.max(0, _i2 - 1);
-    var r = Math.min(SPECTRUM_BAR_COUNT - 1, _i2 + 1);
-    var target = rawBars[l] * 0.10 + rawBars[_i2] * 0.80 + rawBars[r] * 0.10;
-    var cur = spectrumFrontBars[_i2];
-    spectrumFrontBars[_i2] = cur + (target - cur) * (target > cur ? 0.72 : 0.19);
-    if (spectrumFrontBars[_i2] >= spectrumPeakDots[_i2]) {
-      spectrumPeakDots[_i2] = spectrumFrontBars[_i2];
-      spectrumPeakVel[_i2] = 0;
-    } else {
-      spectrumPeakVel[_i2] = Math.min(0.036, spectrumPeakVel[_i2] + 0.0022);
-      spectrumPeakDots[_i2] = Math.max(spectrumFrontBars[_i2], spectrumPeakDots[_i2] - spectrumPeakVel[_i2]);
-    }
-  }
-  var secondaryColor = getComputedStyle(document.documentElement).getPropertyValue('--cover-secondary').trim() || '#38bdf8';
-  var baseY = cssH - 13;
-  var maxH = cssH - 18;
-  var stepX = cssW / SPECTRUM_BAR_COUNT;
-  var barW = Math.max(1.7, Math.min(2.4, stepX * 0.46));
-
-  // 第 1 层：低鼓呼吸中央光晕（随踢鼓能量在正中地平线柔光扩散）
-  if (kickEnv > 0.04) {
-    ctx.save();
-    var bloomR = cssW * (0.22 + kickEnv * 0.14);
-    var bloomGrad = ctx.createRadialGradient(cssW * 0.5, baseY, 2, cssW * 0.5, baseY, bloomR);
-    bloomGrad.addColorStop(0, activeColor);
-    bloomGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = (isLightTheme ? 0.16 : 0.26) * kickEnv;
-    ctx.fillStyle = bloomGrad;
-    ctx.fillRect(0, 0, cssW, baseY);
+    spectrumBassBreath = 0;
+    spectrumHighSparkle = 0;
+    spectrumNeedsDecay = false;
     ctx.restore();
+    return;
   }
 
-  // 第 2 层：双波段交错流光浪幕（主封面色基波 + 副色调泛音错位波）
-  var drawWaveRibbon = function drawWaveRibbon(color, alpha, scaleH, shiftPx) {
-    var g = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
-    g.addColorStop(0, color);
-    g.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = g;
+  // 100% 透明画布：束柱纵向渐变光晕 + 疏密有层次的立体音柱 + 高频微闪峰点（零黑框/零边框/零暗角）
+  var rootCs = getComputedStyle(document.documentElement);
+  var tintRgbCsv = rootCs.getPropertyValue('--cover-tint-rgb').trim() || '250, 35, 59';
+  var secRgbCsv = rootCs.getPropertyValue('--cover-secondary-rgb').trim() || tintRgbCsv;
+  var baseY = cssH - 4;
+  var maxH = cssH - 12;
+
+  // 第 1 层：柔和纵向渐变光晕（仅包裹活跃束柱，顶部与底部均平滑衰减至 alpha=0，绝不触碰画布四角）
+  for (var _i0 = 0; _i0 < SPECTRUM_BAR_COUNT; _i0++) {
+    var val = spectrumFrontBars[_i0];
+    if (val < 0.04) continue;
+    var h = val * maxH * 0.94;
+    var bw = spectrumBarW[_i0];
+    var glowW = bw * 3.0;
+    var gx = spectrumBarX[_i0] + bw * 0.5 - glowW * 0.5;
+    var gy = Math.max(3, baseY - h - 5);
+    var gh = Math.max(4, baseY - gy);
+    var haloGrad = ctx.createLinearGradient(0, gy, 0, baseY);
+    var haloAlpha = (isLightTheme ? 0.16 : 0.24) * Math.min(1, val * 1.15);
+    haloGrad.addColorStop(0, 'rgba(' + tintRgbCsv + ', 0)');
+    haloGrad.addColorStop(0.28, isLightTheme ? 'rgba(' + tintRgbCsv + ', ' + haloAlpha.toFixed(3) + ')' : 'rgba(255, 255, 255, ' + (haloAlpha * 0.85).toFixed(3) + ')');
+    haloGrad.addColorStop(0.65, 'rgba(' + tintRgbCsv + ', ' + (haloAlpha * 0.72).toFixed(3) + ')');
+    haloGrad.addColorStop(1, 'rgba(' + tintRgbCsv + ', 0)');
+    ctx.fillStyle = haloGrad;
     ctx.beginPath();
-    ctx.moveTo(0, baseY);
-    for (var _i3 = 0; _i3 < SPECTRUM_BAR_COUNT; _i3++) {
-      var x = _i3 * stepX + stepX * 0.5 + shiftPx;
-      var y = baseY - Math.max(2, spectrumFrontBars[_i3] * maxH * scaleH);
-      if (_i3 === 0) {
-        ctx.lineTo(x, y);
-      } else {
-        var px = (_i3 - 1) * stepX + stepX * 0.5 + shiftPx;
-        var py = baseY - Math.max(2, spectrumFrontBars[_i3 - 1] * maxH * scaleH);
-        ctx.quadraticCurveTo(px, py, (px + x) * 0.5, (py + y) * 0.5);
-      }
+    if (ctx.roundRect) ctx.roundRect(gx, gy, glowW, gh, glowW * 0.5);else ctx.rect(gx, gy, glowW, gh);
+    ctx.fill();
+  }
+
+  // 第 2 层：疏密分明、纵向渐变发光的立体声波束柱（亮顶 → 饱和主色柱身 → 副色过渡 → 无缝淡出）
+  var tipSparkBoost = Math.min(0.10, spectrumHighSparkle * 0.12);
+  for (var _i1 = 0; _i1 < SPECTRUM_BAR_COUNT; _i1++) {
+    var _val = spectrumFrontBars[_i1];
+    if (_val < 0.004) continue;
+    var _h2 = Math.max(1.8, _val * maxH * 0.94);
+    var x = spectrumBarX[_i1];
+    var _bw = spectrumBarW[_i1];
+    var y = baseY - _h2;
+    var beamGrad = ctx.createLinearGradient(0, y, 0, baseY);
+    if (isLightTheme) {
+      beamGrad.addColorStop(0, 'rgba(' + tintRgbCsv + ', ' + Math.min(0.98, 0.86 + tipSparkBoost).toFixed(2) + ')');
+      beamGrad.addColorStop(0.48, 'rgba(' + tintRgbCsv + ', 0.48)');
+      beamGrad.addColorStop(0.82, 'rgba(' + secRgbCsv + ', 0.18)');
+      beamGrad.addColorStop(1, 'rgba(' + tintRgbCsv + ', 0)');
+    } else {
+      beamGrad.addColorStop(0, 'rgba(255, 255, 255, ' + Math.min(1, 0.90 + tipSparkBoost).toFixed(2) + ')');
+      beamGrad.addColorStop(0.36, 'rgba(' + tintRgbCsv + ', 0.78)');
+      beamGrad.addColorStop(0.76, 'rgba(' + secRgbCsv + ', 0.30)');
+      beamGrad.addColorStop(1, 'rgba(' + tintRgbCsv + ', 0)');
     }
-    ctx.lineTo(cssW, baseY);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  };
-  drawWaveRibbon(secondaryColor, isLightTheme ? 0.12 : 0.20, 0.78, 3);
-  drawWaveRibbon(activeColor, isLightTheme ? 0.18 : 0.28, 0.96, 0);
-
-  // 第 3 层：56 根高精居中对称律动音柱（珍珠白冠顶 → 封面色中腰 → 透明微雾）
-  var barGrad = ctx.createLinearGradient(0, baseY - maxH, 0, baseY);
-  if (isLightTheme) {
-    barGrad.addColorStop(0, activeColor);
-    barGrad.addColorStop(0.58, 'rgba(24, 28, 38, 0.44)');
-    barGrad.addColorStop(1, 'rgba(24, 28, 38, 0.08)');
-  } else {
-    barGrad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-    barGrad.addColorStop(0.42, activeColor);
-    barGrad.addColorStop(1, 'rgba(255, 255, 255, 0.12)');
-  }
-  ctx.fillStyle = barGrad;
-  for (var _i4 = 0; _i4 < SPECTRUM_BAR_COUNT; _i4++) {
-    var h = Math.max(2.0, spectrumFrontBars[_i4] * maxH);
-    var x = _i4 * stepX + (stepX - barW) * 0.5;
-    var y = baseY - h;
+    ctx.fillStyle = beamGrad;
     ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(x, y, barW, h, 2) : ctx.rect(x, y, barW, h);
+    if (ctx.roundRect) ctx.roundRect(x, y, _bw, _h2, _bw * 0.5);else ctx.rect(x, y, _bw, _h2);
     ctx.fill();
   }
 
-  // 第 4 层：0.5px 极细发光地平线
-  var floorGrad = ctx.createLinearGradient(0, baseY, cssW, baseY);
-  floorGrad.addColorStop(0, 'rgba(255,255,255,0)');
-  floorGrad.addColorStop(0.5, isLightTheme ? 'rgba(15,23,42,0.16)' : 'rgba(255,255,255,0.24)');
-  floorGrad.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = floorGrad;
-  ctx.fillRect(0, baseY + 0.5, cssW, 0.6);
-
-  // 第 5 层：物理渐变玻璃桌面镜面倒影
-  ctx.save();
-  var refGrad = ctx.createLinearGradient(0, baseY + 1.5, 0, baseY + 11.5);
-  refGrad.addColorStop(0, isLightTheme ? activeColor : 'rgba(255, 255, 255, 0.44)');
-  refGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-  ctx.globalAlpha = isLightTheme ? 0.24 : 0.34;
-  ctx.fillStyle = refGrad;
-  for (var _i5 = 0; _i5 < SPECTRUM_BAR_COUNT; _i5++) {
-    var rh = Math.min(10, Math.max(1.2, spectrumFrontBars[_i5] * maxH * 0.24));
-    var _x45 = _i5 * stepX + (stepX - barW) * 0.5;
-    ctx.beginPath();
-    ctx.roundRect ? ctx.roundRect(_x45, baseY + 1.8, barW, rh, 1.5) : ctx.rect(_x45, baseY + 1.8, barW, rh);
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // 第 6 层：带重力下落与高频微闪的峰值珠点
-  for (var _i6 = 0; _i6 < SPECTRUM_BAR_COUNT; _i6++) {
-    var pVal = spectrumPeakDots[_i6];
-    if (pVal > 0.14) {
-      var py = baseY - Math.max(4, pVal * maxH) - 2.6;
-      var px = _i6 * stepX + (stepX - barW) * 0.5;
-      if (py >= 1.5) {
-        var spark = Math.min(1, 0.58 + trebleSpark * 0.35 + (pVal - spectrumFrontBars[_i6]) * 2.2);
-        ctx.fillStyle = isLightTheme ? activeColor : 'rgba(255, 255, 255, ' + spark.toFixed(2) + ')';
+  // 第 3 层：高频镲片微闪峰值珠点（仅在能量活跃时轻盈浮现，随暂停自然消隐）
+  for (var _i10 = 0; _i10 < SPECTRUM_BAR_COUNT; _i10++) {
+    var pVal = spectrumPeakDots[_i10];
+    if (pVal > 0.08) {
+      var py = baseY - Math.max(3, pVal * maxH * 0.94) - 2.8;
+      if (py >= 2.5) {
+        var _bw2 = spectrumBarW[_i10];
+        var px = spectrumBarX[_i10] + _bw2 * 0.5;
+        var spark = Math.min(0.95, 0.45 + spectrumHighSparkle * 0.38 + (pVal - spectrumFrontBars[_i10]) * 1.4);
+        ctx.fillStyle = isLightTheme ? 'rgba(' + tintRgbCsv + ', ' + spark.toFixed(2) + ')' : 'rgba(255, 255, 255, ' + spark.toFixed(2) + ')';
         ctx.beginPath();
-        ctx.arc(px + barW * 0.5, py, 0.95 + (spark > 0.85 ? 0.2 : 0), 0, Math.PI * 2);
+        ctx.arc(px, py, 0.85 + (spark > 0.78 ? 0.20 : 0), 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
   ctx.restore();
 }
+
+/* =========================================================================
+   100% 纯主题色 5 瓣 Apple Music（iOS 17–26 WebGL Shader）流体背景引擎 + 2D 自动降级
+   - 彻底移除任何封面纹理采样，绝不出现放大的专辑图轮廓或文字，只呈现纯净高级的五色流光色池！
+   - 单调连续相位 u_time += dt * flowRate（0% 播放/暂停闪烁），切歌 1.8s 精确烘焙平滑溶色
+   - 暗色模式宝石光泽与柔膝亮度守卫（luma ~0.48），浅色模式清透多色粉彩丝绸，8-bit 防色带微抖动
+   ========================================================================= */
+var appleMeshState = {
+  inited: false,
+  mode: 'none',
+  // 'webgl' | '2d' | 'none'
+  readyMarked: false,
+  canvas: null,
+  gl: null,
+  ctx2d: null,
+  prog: null,
+  locs: null,
+  time: 12.0,
+  flowRate: 0.22,
+  warmth: 0,
+  isLight: 0,
+  crossfade: 1.0,
+  hasInitialPalette: false,
+  colorsOld: new Float32Array([0.78, 0.20, 0.16, 0.45, 0.14, 0.24, 0.88, 0.38, 0.18, 0.66, 0.22, 0.34, 0.10, 0.05, 0.08]),
+  colorsNew: new Float32Array([0.78, 0.20, 0.16, 0.45, 0.14, 0.24, 0.88, 0.38, 0.18, 0.66, 0.22, 0.34, 0.10, 0.05, 0.08])
+};
+function smoothstepCubic01(t) {
+  var c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+function createWebglShader(gl, type, src) {
+  var sh = gl.createShader(type);
+  if (!sh) return null;
+  gl.shaderSource(sh, src);
+  gl.compileShader(sh);
+  if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+    try {
+      gl.deleteShader(sh);
+    } catch (_) {}
+    return null;
+  }
+  return sh;
+}
+function initAppleMeshWebgl() {
+  if (appleMeshState.inited) return appleMeshState.mode !== 'none';
+  var canvas = document.getElementById('appleMeshWebglCanvas');
+  if (!canvas) return false;
+  appleMeshState.inited = true;
+  appleMeshState.canvas = canvas;
+  appleMeshState.isLight = state.theme === 'light' ? 1.0 : 0.0;
+  canvas.width = 180;
+  canvas.height = 320;
+  var gl = null;
+  try {
+    var opts = {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'low-power'
+    };
+    gl = canvas.getContext('webgl', opts) || canvas.getContext('experimental-webgl', opts);
+  } catch (_) {
+    gl = null;
+  }
+  if (gl) {
+    var vertSrc = ['attribute vec2 a_pos;', 'varying vec2 v_uv;', 'void main() {', '  v_uv = a_pos * 0.5 + 0.5;', '  gl_Position = vec4(a_pos, 0.0, 1.0);', '}'].join('\n');
+    var fragSrc = ['precision mediump float;', 'varying vec2 v_uv;', 'uniform float u_time;', 'uniform vec2 u_resolution;', 'uniform float u_crossfade;', 'uniform float u_isLight;', 'uniform vec3 u_colorsOld[5];', 'uniform vec3 u_colorsNew[5];', 'uniform float u_warmth;', '', 'float softKnee(float x) {', '  return x / (1.0 + x);', '}', '', 'vec3 evalPureFluidMesh(vec2 wp, vec3 c0, vec3 c1, vec3 c2, vec3 c3, vec3 c4, float t) {', '  // 5 瓣大跨度宽幅李萨如流光轨道（横跨四角与边缘 ±0.54，拒绝聚团发灰）', '  vec2 p0 = vec2(-0.34 + 0.24 * cos(t * 0.19 + 0.3),  0.42 + 0.18 * sin(t * 0.15 + 0.6));', '  vec2 p1 = vec2( 0.36 + 0.22 * sin(t * 0.16 + 1.4),  0.24 + 0.28 * cos(t * 0.18 + 1.1));', '  vec2 p2 = vec2(-0.32 + 0.26 * sin(t * 0.17 + 2.9), -0.36 + 0.22 * cos(t * 0.14 + 2.3));', '  vec2 p3 = vec2( 0.32 + 0.24 * cos(t * 0.14 + 4.2), -0.34 + 0.24 * sin(t * 0.17 + 3.6));', '  vec2 p4 = vec2( 0.18 * sin(t * 0.12 + 5.1),         0.20 * cos(t * 0.11 + 4.7));', '  float w0 = exp(-dot(wp - p0, wp - p0) * 3.55);', '  float w1 = exp(-dot(wp - p1, wp - p1) * 3.45);', '  float w2 = exp(-dot(wp - p2, wp - p2) * 3.60);', '  float w3 = exp(-dot(wp - p3, wp - p3) * 3.50);', '  float w4 = exp(-dot(wp - p4, wp - p4) * 2.20) * 0.58;', '  float wSum = w0 + w1 + w2 + w3 + w4 + 0.001;', '  return (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / wSum;', '}', '', 'void main() {', '  float aspect = u_resolution.x / max(1.0, u_resolution.y);', '  vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);', '  float r = length(p);', '  float ang = 0.48 * sin(u_time * 0.16 + r * 1.75) + 0.28 * cos(u_time * 0.12 - p.y * 1.45);', '  float ca = cos(ang);', '  float sa = sin(ang);', '  vec2 wp = mat2(ca, -sa, sa, ca) * p;', '  wp.x += 0.16 * sin(wp.y * 2.2 + u_time * 0.22) + 0.08 * cos(wp.x * 1.8 - u_time * 0.17);', '  wp.y += 0.16 * cos(wp.x * 2.0 - u_time * 0.19) + 0.08 * sin(wp.y * 1.6 + u_time * 0.15);', '', '  vec3 meshOld = evalPureFluidMesh(wp, u_colorsOld[0], u_colorsOld[1], u_colorsOld[2], u_colorsOld[3], u_colorsOld[4], u_time);', '  vec3 meshNew = evalPureFluidMesh(wp, u_colorsNew[0], u_colorsNew[1], u_colorsNew[2], u_colorsNew[3], u_colorsNew[4], u_time);', '  vec3 col = mix(meshOld, meshNew, u_crossfade);', '', '  // 鲜活宝石色饱和增强 + 暗色模式柔膝峰值保护（luma 上限 ~0.48，饱满清澈不发闷灰）', '  float avgC = (col.r + col.g + col.b) / 3.0;', '  vec3 satCol = clamp(vec3(avgC) + (col - vec3(avgC)) * 1.28, 0.0, 1.0);', '  float luma = dot(satCol, vec3(0.2126, 0.7152, 0.0722));', '  float excess = max(0.0, luma - 0.42);', '  float guardedLuma = 0.42 + 0.14 * softKnee(excess * 2.8);', '  float lumaScale = luma > 0.42 ? (guardedLuma / max(luma, 0.001)) : 0.94;', '  float vig = 0.84 + 0.16 * (1.0 - clamp(r * 0.88, 0.0, 1.0));', '  vec3 darkCol = clamp(satCol * lumaScale * vig * (1.0 + u_warmth), 0.03, 0.92);', '', '  // 浅色模式清透多色粉彩丝绸（保留清晰粉/蓝/金多色流动层次，同时深墨文字锐利可读）', '  vec3 pastel = mix(vec3(0.958, 0.964, 0.986), clamp(satCol * 0.62 + vec3(0.38), 0.0, 1.0), 0.64);', '  vec3 lightCol = clamp(pastel * (1.0 + u_warmth * 0.40), 0.68, 0.985);', '', '  vec3 finalCol = mix(darkCol, lightCol, u_isLight);', '  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;', '  gl_FragColor = vec4(clamp(finalCol + dither, 0.0, 1.0), 1.0);', '}'].join('\n');
+    var vs = createWebglShader(gl, gl.VERTEX_SHADER, vertSrc);
+    var fs = createWebglShader(gl, gl.FRAGMENT_SHADER, fragSrc);
+    if (vs && fs) {
+      var prog = gl.createProgram();
+      gl.attachShader(prog, vs);
+      gl.attachShader(prog, fs);
+      gl.linkProgram(prog);
+      if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+        var buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
+        var posLoc = gl.getAttribLocation(prog, 'a_pos');
+        gl.enableVertexAttribArray(posLoc);
+        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
+        appleMeshState.gl = gl;
+        appleMeshState.prog = prog;
+        appleMeshState.locs = {
+          u_time: gl.getUniformLocation(prog, 'u_time'),
+          u_resolution: gl.getUniformLocation(prog, 'u_resolution'),
+          u_crossfade: gl.getUniformLocation(prog, 'u_crossfade'),
+          u_isLight: gl.getUniformLocation(prog, 'u_isLight'),
+          u_colorsOld: gl.getUniformLocation(prog, 'u_colorsOld[0]'),
+          u_colorsNew: gl.getUniformLocation(prog, 'u_colorsNew[0]'),
+          u_warmth: gl.getUniformLocation(prog, 'u_warmth')
+        };
+        appleMeshState.mode = 'webgl';
+        return true;
+      }
+    }
+  }
+
+  // 自动降级至 2D Canvas 同款 5 色纯主题流体渲染器（同样单调时间、零闪跳、无封面图）
+  try {
+    var ctx2d = canvas.getContext('2d');
+    if (ctx2d) {
+      appleMeshState.ctx2d = ctx2d;
+      appleMeshState.mode = '2d';
+      return true;
+    }
+  } catch (_) {}
+  return false;
+}
+function setAppleMeshTargetPalette(c0Rgb, c1Rgb, c2Rgb, c3Rgb, c4Rgb) {
+  var safeDeep = c4Rgb || [28, 22, 34];
+  var nextArr = [(c0Rgb[0] || 180) / 255, (c0Rgb[1] || 50) / 255, (c0Rgb[2] || 40) / 255, (c1Rgb[0] || 110) / 255, (c1Rgb[1] || 45) / 255, (c1Rgb[2] || 75) / 255, (c2Rgb[0] || 200) / 255, (c2Rgb[1] || 80) / 255, (c2Rgb[2] || 50) / 255, (c3Rgb[0] || 160) / 255, (c3Rgb[1] || 95) / 255, (c3Rgb[2] || 135) / 255, (safeDeep[0] || 24) / 255, (safeDeep[1] || 18) / 255, (safeDeep[2] || 30) / 255];
+  if (!appleMeshState.hasInitialPalette) {
+    for (var i = 0; i < 15; i++) {
+      appleMeshState.colorsOld[i] = nextArr[i];
+      appleMeshState.colorsNew[i] = nextArr[i];
+    }
+    appleMeshState.crossfade = 1.0;
+    appleMeshState.hasInitialPalette = true;
+    return;
+  }
+
+  // 精确烘焙当前过渡中间色进 Old，再以 1.8s 丝滑溶入 New（连点下一首也 0 跳帧！）
+  var e = smoothstepCubic01(appleMeshState.crossfade);
+  for (var _i11 = 0; _i11 < 15; _i11++) {
+    appleMeshState.colorsOld[_i11] = appleMeshState.colorsOld[_i11] + (appleMeshState.colorsNew[_i11] - appleMeshState.colorsOld[_i11]) * e;
+    appleMeshState.colorsNew[_i11] = nextArr[_i11];
+  }
+  appleMeshState.crossfade = 0.0;
+}
+function renderAppleMesh2dFallback(easedCf) {
+  var ctx = appleMeshState.ctx2d;
+  var c = appleMeshState.canvas;
+  if (!ctx || !c) return;
+  var w = c.width;
+  var h = c.height;
+  var t = appleMeshState.time;
+  var isL = appleMeshState.isLight;
+  var mixCol = function mixCol(idx) {
+    var o = idx * 3;
+    var r = appleMeshState.colorsOld[o] + (appleMeshState.colorsNew[o] - appleMeshState.colorsOld[o]) * easedCf;
+    var g = appleMeshState.colorsOld[o + 1] + (appleMeshState.colorsNew[o + 1] - appleMeshState.colorsOld[o + 1]) * easedCf;
+    var b = appleMeshState.colorsOld[o + 2] + (appleMeshState.colorsNew[o + 2] - appleMeshState.colorsOld[o + 2]) * easedCf;
+    var dr = Math.min(0.68, r * 0.78),
+      dg = Math.min(0.68, g * 0.78),
+      db = Math.min(0.72, b * 0.78);
+    var lr = 0.958 * 0.36 + (r * 0.62 + 0.38) * 0.64;
+    var lg = 0.964 * 0.36 + (g * 0.62 + 0.38) * 0.64;
+    var lb = 0.986 * 0.36 + (b * 0.62 + 0.38) * 0.64;
+    var fr = Math.round((dr + (lr - dr) * isL) * 255);
+    var fg = Math.round((dg + (lg - dg) * isL) * 255);
+    var fb = Math.round((db + (lb - db) * isL) * 255);
+    return fr + ',' + fg + ',' + fb;
+  };
+  ctx.fillStyle = 'rgb(' + mixCol(4) + ')';
+  ctx.fillRect(0, 0, w, h);
+  var orbs = [{
+    x: w * (0.20 + 0.24 * Math.cos(t * 0.19)),
+    y: h * (0.18 + 0.18 * Math.sin(t * 0.15)),
+    r: w * 0.96,
+    col: mixCol(0)
+  }, {
+    x: w * (0.82 + 0.20 * Math.sin(t * 0.16 + 1.4)),
+    y: h * (0.34 + 0.24 * Math.cos(t * 0.18)),
+    r: w * 0.94,
+    col: mixCol(1)
+  }, {
+    x: w * (0.22 + 0.24 * Math.sin(t * 0.17 + 2.9)),
+    y: h * (0.78 + 0.18 * Math.cos(t * 0.14)),
+    r: w * 0.92,
+    col: mixCol(2)
+  }, {
+    x: w * (0.80 + 0.22 * Math.cos(t * 0.14 + 4.2)),
+    y: h * (0.76 + 0.20 * Math.sin(t * 0.17)),
+    r: w * 0.90,
+    col: mixCol(3)
+  }];
+  for (var i = 0; i < orbs.length; i++) {
+    var o = orbs[i];
+    var g = ctx.createRadialGradient(o.x, o.y, 4, o.x, o.y, o.r);
+    g.addColorStop(0, 'rgba(' + o.col + ', 0.90)');
+    g.addColorStop(1, 'rgba(' + o.col + ', 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+function renderAppleMeshFrame(now, dtSec, smoothedBass) {
+  if (!state.fullPlayerOpen) return;
+  if (!appleMeshState.inited) initAppleMeshWebgl();
+  if (appleMeshState.mode === 'none') return;
+  var dt = Math.min(0.05, Math.max(0.004, dtSec || 0.016));
+  var targetFlow = state.isPlaying ? 1.0 + smoothedBass * 0.18 : 0.22;
+  var targetWarmth = state.isPlaying ? smoothedBass * 0.022 : 0.0;
+  var targetLight = state.theme === 'light' ? 1.0 : 0.0;
+
+  // 平滑惯性加减速（tau≈0.65s），播放/暂停 0% 亮度闪跳！
+  var flowAlpha = 1 - Math.exp(-dt / 0.65);
+  var warmthAlpha = 1 - Math.exp(-dt / 0.70);
+  var lightAlpha = 1 - Math.exp(-dt / 0.22);
+  appleMeshState.flowRate += (targetFlow - appleMeshState.flowRate) * flowAlpha;
+  appleMeshState.warmth += (targetWarmth - appleMeshState.warmth) * warmthAlpha;
+  appleMeshState.isLight += (targetLight - appleMeshState.isLight) * lightAlpha;
+  if (Math.abs(appleMeshState.isLight - targetLight) < 0.002) appleMeshState.isLight = targetLight;
+  appleMeshState.time += dt * appleMeshState.flowRate;
+  if (appleMeshState.crossfade < 1.0) {
+    appleMeshState.crossfade = Math.min(1.0, appleMeshState.crossfade + dt / 1.8);
+  }
+  var easedCf = smoothstepCubic01(appleMeshState.crossfade);
+  if (appleMeshState.mode === 'webgl' && appleMeshState.gl && appleMeshState.prog && appleMeshState.locs) {
+    var gl = appleMeshState.gl;
+    var locs = appleMeshState.locs;
+    var c = appleMeshState.canvas;
+    gl.viewport(0, 0, c.width, c.height);
+    gl.useProgram(appleMeshState.prog);
+    gl.uniform1f(locs.u_time, appleMeshState.time);
+    gl.uniform2f(locs.u_resolution, c.width, c.height);
+    gl.uniform1f(locs.u_crossfade, easedCf);
+    gl.uniform1f(locs.u_isLight, appleMeshState.isLight);
+    gl.uniform3fv(locs.u_colorsOld, appleMeshState.colorsOld);
+    gl.uniform3fv(locs.u_colorsNew, appleMeshState.colorsNew);
+    gl.uniform1f(locs.u_warmth, appleMeshState.warmth);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  } else if (appleMeshState.mode === '2d') {
+    renderAppleMesh2dFallback(easedCf);
+  }
+  if (!appleMeshState.readyMarked) {
+    appleMeshState.readyMarked = true;
+    if (appleMeshState.canvas) appleMeshState.canvas.classList.add('is-ready');
+    var meshBg = document.getElementById('fullAppleMeshBg');
+    if (meshBg) meshBg.classList.add('webgl-active');
+  }
+}
+var meshBeatPulseSmooth = 0;
+var meshDriftSpeedSmooth = 1.0;
+function updateBeatReactiveMesh(now, dtSec) {
+  var meshBg = document.getElementById('fullAppleMeshBg');
+  if (!meshBg) return;
+  var targetBeat = 0;
+  if (state.isPlaying && state.fpsMode !== '30') {
+    if (now - lastNativeSpectrumTs < 600) {
+      var bass = (liveNativeBands[0] + liveNativeBands[1] + liveNativeBands[2] + liveNativeBands[3]) * 0.25;
+      targetBeat = Math.max(0, Math.min(1.0, bass * 1.15));
+    } else if (webAudioReady && webAudioAnalyser && webAudioFreqData && (audioEl && !audioEl.paused || synthEngine.active)) {
+      try {
+        webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
+        var sr = webAudioCtx && webAudioCtx.sampleRate ? webAudioCtx.sampleRate : 44100;
+        var binHz = sr / webAudioAnalyser.fftSize;
+        var b0 = Math.max(1, Math.floor(36 / binHz));
+        var b1 = Math.min(webAudioFreqData.length - 1, Math.max(b0, Math.ceil(180 / binHz)));
+        var sum = 0;
+        var cnt = 0;
+        for (var i = b0; i <= b1; i++) {
+          sum += webAudioFreqData[i] || 0;
+          cnt++;
+        }
+        var avg = cnt > 0 ? sum / (cnt * 255) : 0;
+        targetBeat = Math.max(0, Math.min(1.0, avg * 1.25));
+      } catch (_) {}
+    }
+  }
+  // 极丝滑低频重度阻尼（起振 0.14、释放 0.92 保持率）：绝不闪跳，只为 WebGL 流体提供温润流速与 <=2.5% 微呼吸
+  var stepFactor = Math.max(0.4, Math.min(2.0, (dtSec || 0.016) * 60));
+  if (targetBeat > meshBeatPulseSmooth) {
+    meshBeatPulseSmooth += (targetBeat - meshBeatPulseSmooth) * Math.min(1, 0.14 * stepFactor);
+  } else {
+    var decayRetention = Math.pow(0.92, stepFactor);
+    meshBeatPulseSmooth = meshBeatPulseSmooth * decayRetention + targetBeat * (1 - decayRetention);
+  }
+  if (meshBeatPulseSmooth < 0.002) meshBeatPulseSmooth = 0;
+  meshDriftSpeedSmooth = 1.0 + meshBeatPulseSmooth * 0.22;
+  renderAppleMeshFrame(now, dtSec, meshBeatPulseSmooth);
+}
+
+/* =========================================================================
+   二阶阻尼弹簧物理求解器 + 程序化 Snell 定律光学透镜位移贴图（真折射 / 真凝结 / 真惯性回弹）
+   ========================================================================= */
+function stepDampedSpring(sp, dtSec) {
+  var step = Math.min(0.032, Math.max(0.001, dtSec || 0.016));
+  var subSteps = 2;
+  var h = step / subSteps;
+  for (var i = 0; i < subSteps; i++) {
+    var force = -sp.k * (sp.x - sp.target) - sp.c * sp.v;
+    var acc = force / (sp.m || 1);
+    sp.v += acc * h;
+    sp.x += sp.v * h;
+  }
+  return sp.x;
+}
+function isSpringSettled(sp, epsPos, epsVel) {
+  return Math.abs(sp.x - sp.target) < (epsPos || 0.001) && Math.abs(sp.v) < (epsVel || 0.002);
+}
+
+/* 程序化生成 Snell 定律圆角胶囊光学折射位移图（R=dx, G=dy）：边缘强弯折压缩 + 中心轻放大 */
+(function buildProceduralSeekLensMap() {
+  var mapImg = document.getElementById('lgSeekLensMapImg');
+  if (!mapImg) return;
+  try {
+    var W = 160;
+    var H = 80;
+    var c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    var ctx = c.getContext('2d');
+    var imgData = ctx.createImageData(W, H);
+    var d = imgData.data;
+    var halfW = W * 0.5;
+    var halfH = H * 0.5;
+    var rad = halfH - 2; // stadium cap radius
+    var boxHalfX = Math.max(0, halfW - rad - 2);
+    var bevelPx = rad * 0.52;
+    for (var y = 0; y < H; y++) {
+      var py = y + 0.5 - halfH;
+      for (var x = 0; x < W; x++) {
+        var px = x + 0.5 - halfW;
+        // Signed distance to rounded stadium
+        var qx = Math.abs(px) - boxHalfX;
+        var clampedX = Math.max(0, qx);
+        var distFromSpine = Math.sqrt(clampedX * clampedX + py * py);
+        var sdf = distFromSpine - rad; // < 0 inside
+
+        var dx = 0;
+        var dy = 0;
+        if (sdf < 0) {
+          var depth = -sdf;
+          var u = Math.min(1, depth / bevelPx); // 0 at outer glass rim -> 1 at inner dome
+          // Outward unit normal of the stadium rim
+          var nx = 0;
+          var ny = 0;
+          if (distFromSpine > 0.001) {
+            nx = (qx > 0 ? Math.sign(px) * clampedX : 0) / distFromSpine;
+            ny = py / distFromSpine;
+          }
+          // 边缘厚透镜 Snell 弯折（强径向折射） + 中心球面轻微放大（看清下方进度位置）
+          var rimBend = Math.pow(1 - u, 2.15) * 0.92;
+          var domeMag = u * 0.16;
+          dx = -nx * rimBend - px / halfW * domeMag;
+          dy = -ny * rimBend - py / halfH * domeMag * 1.15;
+        }
+        var idx = (y * W + x) * 4;
+        d[idx] = Math.max(0, Math.min(255, Math.round(128 + dx * 127)));
+        d[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + dy * 127)));
+        d[idx + 2] = 128;
+        d[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    var url = c.toDataURL('image/png');
+    mapImg.setAttribute('href', url);
+    mapImg.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', url);
+  } catch (_) {}
+})();
+
+/* 120fps 纯合成层液态玻璃：已移除重排/卡顿的滚动 DOM 镜像克隆，仅保留无副作用兼容空钩子 */
+window.__refreshLiquidGlassMirrors = function () {};
+window.__refreshLiquidGlassRefraction = function () {};
 (function initSmoothSeekScrubber() {
   var wrap = document.getElementById('smoothSeekWrap');
-  if (!wrap) return;
-  function calcRatio(clientX) {
+  var trackEl = document.getElementById('smoothSeekTrack');
+  var fillEl = document.getElementById('smoothSeekFill');
+  var thumbEl = document.getElementById('smoothSeekThumb');
+  var lensTimeEl = document.getElementById('smoothSeekLensTime');
+  var mirrorTrackEl = document.getElementById('seekLensTrackMirror');
+  var mirrorFillEl = document.getElementById('seekLensFillMirror');
+  var dispMapEl = document.getElementById('lgSeekDispMap');
+  if (!wrap || !thumbEl) return;
+
+  // 五组耦合弹簧：位置（带惯性与越界橡皮筋回弹）、凝结折射度（0→1）、流体速度形变
+  var posSpring = {
+    x: 0,
+    v: 0,
+    target: 0,
+    k: 460,
+    c: 28,
+    m: 1
+  };
+  var matSpring = {
+    x: 0,
+    v: 0,
+    target: 0,
+    k: 340,
+    c: 22,
+    m: 1
+  };
+  var stretchSpring = {
+    x: 0,
+    v: 0,
+    target: 0,
+    k: 260,
+    c: 18,
+    m: 1
+  };
+  var springRaf = 0;
+  var lastSpringTs = 0;
+  var lastPointerX = 0;
+  var lastPointerTs = 0;
+  var fingerVelNorm = 0;
+  function calcRawRatio(clientX) {
     var rect = wrap.getBoundingClientRect();
     if (!rect.width) return 0;
-    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    var raw = (clientX - rect.left) / rect.width;
+    // 超出 0~1 边界时触发物理橡皮筋阻尼越界（松手由弹簧回弹归位）
+    if (raw < 0) return -Math.min(0.055, Math.pow(-raw, 0.72) * 0.12);
+    if (raw > 1) return 1 + Math.min(0.055, Math.pow(raw - 1, 0.72) * 0.12);
+    return raw;
   }
-  function previewAt(clientX) {
-    var r = calcRatio(clientX);
-    var pct = (r * 100).toFixed(2) + '%';
-    document.getElementById('smoothSeekFill').style.width = pct;
-    document.getElementById('smoothSeekThumb').style.left = pct;
-    document.getElementById('seekCurrentTime').textContent = formatTime(r * (state.duration || 30));
-    return r;
+  function renderLensPhysicsFrame(now) {
+    var dt = lastSpringTs ? Math.min(0.032, (now - lastSpringTs) / 1000) : 0.016;
+    lastSpringTs = now;
+    stepDampedSpring(posSpring, dt);
+    stepDampedSpring(matSpring, dt);
+    stepDampedSpring(stretchSpring, dt);
+    var m = Math.max(0, Math.min(1.18, matSpring.x));
+    var clampedM = Math.max(0, Math.min(1, m));
+    var displayPos = Math.max(-0.045, Math.min(1.045, posSpring.x));
+    var clampedRatio = Math.max(0, Math.min(1, displayPos));
+    var trackW = trackEl && trackEl.offsetWidth ? trackEl.offsetWidth : wrap.offsetWidth || 300;
+    var lensW = 68;
+    var centerPx = displayPos * trackW;
+    var clampedCenterPx = Math.max(lensW * 0.44, Math.min(trackW - lensW * 0.44, centerPx));
+
+    // 1) Materialize（材质凝结）：实时驱动 SVG 位移折射强度 scale (0 → 26px → 0)，而非简单淡入淡出！
+    if (dispMapEl) {
+      var refractScale = state.surfaceStyle === 'glass' ? clampedM * 26 : 0;
+      dispMapEl.setAttribute('scale', refractScale.toFixed(2));
+    }
+
+    // 2) 轨道随凝结度自然增厚，与滑块形成连体形变
+    var trackH = 6 + clampedM * 5;
+    wrap.style.setProperty('--seek-track-h', trackH.toFixed(2) + 'px');
+
+    // 3) 速度耦合流体形变（拉得越快横向越伸展并轻微倾斜，停下由弹簧弹性回正）
+    var stretch = Math.max(-0.24, Math.min(0.24, stretchSpring.x));
+    var sx = (0.24 + m * 0.76) * (1 + Math.abs(stretch) * 0.65);
+    var sy = (0.18 + m * 0.82) * (1 - Math.abs(stretch) * 0.38);
+    var tiltDeg = stretch * 22;
+    thumbEl.style.left = clampedCenterPx.toFixed(2) + 'px';
+    thumbEl.style.opacity = Math.min(1, m * 1.45).toFixed(3);
+    thumbEl.style.setProperty('--lens-mat', clampedM.toFixed(3));
+    thumbEl.style.transform = 'translate3d(-50%, -50%, 0) scale(' + sx.toFixed(4) + ', ' + sy.toFixed(4) + ') rotate(' + tiltDeg.toFixed(2) + 'deg)';
+
+    // 4) 实时像素对齐透镜内部轨道镜像：让下方真实的进度分界线在玻璃边缘被弯折放大！
+    if (mirrorTrackEl && mirrorFillEl && m > 0.01) {
+      var mirrorOffsetLeft = -(clampedCenterPx - lensW * 0.5);
+      mirrorTrackEl.style.width = trackW.toFixed(1) + 'px';
+      mirrorTrackEl.style.transform = 'translate3d(' + mirrorOffsetLeft.toFixed(2) + 'px, 0, 0)';
+      mirrorFillEl.style.width = (clampedRatio * trackW).toFixed(2) + 'px';
+    }
+    if (state.isScrubbing || m > 0.02) {
+      if (fillEl) fillEl.style.width = (clampedRatio * 100).toFixed(2) + '%';
+      var fmt = formatTime(clampedRatio * (state.duration || 30));
+      if (lensTimeEl) lensTimeEl.textContent = fmt;
+      var curEl = document.getElementById('seekCurrentTime');
+      if (curEl) curEl.textContent = fmt;
+    }
+    var done = !state.isScrubbing && isSpringSettled(matSpring, 0.003, 0.005) && isSpringSettled(posSpring, 0.001, 0.002) && isSpringSettled(stretchSpring, 0.003, 0.005);
+    if (!done) {
+      springRaf = requestAnimationFrame(renderLensPhysicsFrame);
+    } else {
+      springRaf = 0;
+      lastSpringTs = 0;
+      if (matSpring.target === 0) {
+        thumbEl.style.opacity = '0';
+        if (dispMapEl) dispMapEl.setAttribute('scale', '0');
+        wrap.style.setProperty('--seek-track-h', '6px');
+      }
+    }
+  }
+  function ensureSpringLoop() {
+    if (!springRaf) {
+      lastSpringTs = performance.now();
+      springRaf = requestAnimationFrame(renderLensPhysicsFrame);
+    }
+  }
+  window.__syncSeekLensRest = function (ratio) {
+    if (state.isScrubbing || springRaf) return;
+    posSpring.x = ratio;
+    posSpring.target = ratio;
+    posSpring.v = 0;
+  };
+  function updateTouchIllumination(clientX, clientY) {
+    var rect = thumbEl.getBoundingClientRect();
+    if (rect.width > 8 && rect.height > 8) {
+      var lx = Math.max(12, Math.min(88, (clientX - rect.left) / rect.width * 100));
+      var ly = Math.max(15, Math.min(85, (clientY - rect.top) / rect.height * 100));
+      thumbEl.style.setProperty('--lens-lx', lx.toFixed(1) + '%');
+      thumbEl.style.setProperty('--lens-ly', ly.toFixed(1) + '%');
+    }
   }
   wrap.addEventListener('pointerdown', function (e) {
     state.isScrubbing = true;
     wrap.classList.add('dragging');
-    wrap.setPointerCapture(e.pointerId);
-    previewAt(e.clientX);
+    try {
+      wrap.setPointerCapture(e.pointerId);
+    } catch (_) {}
+    var r = calcRawRatio(e.clientX);
+    posSpring.x = Math.max(0, Math.min(1, r));
+    posSpring.target = r;
+    posSpring.v = 0;
+    matSpring.target = 1;
+    matSpring.v += 3.2; // 凝结升起初速脉冲
+    stretchSpring.target = 0;
+    lastPointerX = e.clientX;
+    lastPointerTs = performance.now();
+    fingerVelNorm = 0;
+    updateTouchIllumination(e.clientX, e.clientY);
+    ensureSpringLoop();
   });
   wrap.addEventListener('pointermove', function (e) {
     if (!state.isScrubbing) return;
-    previewAt(e.clientX);
+    var now = performance.now();
+    var dtMs = Math.max(4, now - lastPointerTs);
+    var rect = wrap.getBoundingClientRect();
+    var dxNorm = rect.width ? (e.clientX - lastPointerX) / rect.width : 0;
+    var instVel = dxNorm / (dtMs / 1000);
+    fingerVelNorm = fingerVelNorm * 0.55 + instVel * 0.45;
+    lastPointerX = e.clientX;
+    lastPointerTs = now;
+    posSpring.target = calcRawRatio(e.clientX);
+    stretchSpring.target = Math.max(-0.22, Math.min(0.22, fingerVelNorm * 0.085));
+    updateTouchIllumination(e.clientX, e.clientY);
+    ensureSpringLoop();
   });
   var finishScrub = function finishScrub(e) {
     if (!state.isScrubbing) return;
-    var r = previewAt(e.clientX);
+    var raw = e && typeof e.clientX === 'number' ? calcRawRatio(e.clientX) : posSpring.target;
+    // 惯性滑行：根据松手瞬时速度投射一小段自然余速，再由弹簧回弹归入 [0, 1]
+    var projected = Math.max(0, Math.min(1, raw + Math.max(-0.04, Math.min(0.04, fingerVelNorm * 0.032))));
     state.isScrubbing = false;
     wrap.classList.remove('dragging');
-    seekToTime(r * (state.duration || 30));
+    posSpring.v += Math.max(-2.5, Math.min(2.5, fingerVelNorm * 0.45));
+    posSpring.target = projected;
+    matSpring.target = 0; // 反向收回：折射强度回落至 0
+    stretchSpring.target = 0;
+    ensureSpringLoop();
+    seekToTime(projected * (state.duration || 30));
   };
   wrap.addEventListener('pointerup', finishScrub);
   wrap.addEventListener('pointercancel', function () {
     state.isScrubbing = false;
     wrap.classList.remove('dragging');
+    posSpring.target = Math.max(0, Math.min(1, posSpring.target));
+    matSpring.target = 0;
+    stretchSpring.target = 0;
+    ensureSpringLoop();
   });
+})();
+
+/* 计算菜单未变换视口坐标并写入按钮锚定展开原点（--menu-origin-x / --menu-origin-y） */
+function getElementUntransformedRect(el) {
+  if (!el) return null;
+  var w = el.offsetWidth || 0;
+  var h = el.offsetHeight || 0;
+  var op = el.offsetParent;
+  if (op && typeof op.getBoundingClientRect === 'function') {
+    var pRect = op.getBoundingClientRect();
+    return {
+      left: pRect.left + (el.offsetLeft || 0) - (op.scrollLeft || 0),
+      top: pRect.top + (el.offsetTop || 0) - (op.scrollTop || 0),
+      width: w,
+      height: h
+    };
+  }
+  return {
+    left: el.offsetLeft || 0,
+    top: el.offsetTop || 0,
+    width: w,
+    height: h
+  };
+}
+function applyMenuOriginFromTrigger(menuEl, triggerOrEvent, fallbackBtnId) {
+  if (!menuEl) return;
+  var triggerEl = null;
+  if (triggerOrEvent) {
+    if (typeof triggerOrEvent.getBoundingClientRect === 'function') {
+      triggerEl = triggerOrEvent;
+    } else if (triggerOrEvent.currentTarget && typeof triggerOrEvent.currentTarget.getBoundingClientRect === 'function') {
+      triggerEl = triggerOrEvent.currentTarget;
+    } else if (triggerOrEvent.target && typeof triggerOrEvent.target.closest === 'function') {
+      triggerEl = triggerOrEvent.target.closest('button, [role="button"]') || triggerOrEvent.target;
+    }
+  }
+  if (!triggerEl && typeof window !== 'undefined' && window.event) {
+    var we = window.event;
+    if (we.currentTarget && typeof we.currentTarget.getBoundingClientRect === 'function') {
+      triggerEl = we.currentTarget;
+    } else if (we.target && typeof we.target.closest === 'function') {
+      triggerEl = we.target.closest('button, [role="button"]') || we.target;
+    }
+  }
+  if (!triggerEl && fallbackBtnId) {
+    triggerEl = document.getElementById(fallbackBtnId);
+  }
+  if (!triggerEl || typeof triggerEl.getBoundingClientRect !== 'function') return;
+  var tRect = triggerEl.getBoundingClientRect();
+  if (!tRect || !tRect.width && !tRect.height) return;
+  var cx = tRect.left + tRect.width * 0.5;
+  var cy = tRect.top + tRect.height * 0.5;
+  var mRect = getElementUntransformedRect(menuEl);
+  if (mRect && mRect.width > 16 && mRect.height > 16) {
+    var ox = Math.max(4, Math.min(96, (cx - mRect.left) / mRect.width * 100));
+    var oy = Math.max(0, Math.min(100, (cy - mRect.top) / mRect.height * 100));
+    menuEl.style.setProperty('--menu-origin-x', ox.toFixed(1) + '%');
+    menuEl.style.setProperty('--menu-origin-y', oy.toFixed(1) + '%');
+    return;
+  }
+  var appRoot = document.getElementById('appRoot');
+  var rootRect = appRoot ? appRoot.getBoundingClientRect() : {
+    left: 0,
+    top: 0,
+    width: window.innerWidth || 390,
+    height: window.innerHeight || 844
+  };
+  var oxFallback = Math.max(6, Math.min(94, (cx - rootRect.left) / Math.max(1, rootRect.width) * 100));
+  var oyFallback = Math.max(6, Math.min(96, (cy - rootRect.top) / Math.max(1, rootRect.height) * 100));
+  menuEl.style.setProperty('--menu-origin-x', oxFallback.toFixed(1) + '%');
+  menuEl.style.setProperty('--menu-origin-y', oyFallback.toFixed(1) + '%');
+}
+
+/* =========================================================================
+   Apple Music iOS 26「Liquid Glass · Regular」五层实时光学交互引擎：
+   - 指尖内部发光漫射 + 邻近悬浮玻璃耦合反射（同一块悬浮平面）
+   - 指针交互、滚动动量与移动端陀螺仪倾斜驱动曲面轮廓高光角（--lg-angle）
+   - 滚动内容密度感知驱动自适应分离阴影（--lg-shadow-strength: 0.42 → 0.95）
+   - 底部导航选中透镜 Materialize 凝结发光弹簧（--glider-illum: 0.35 → 1.0 → 0.42）
+   ========================================================================= */
+(function initLiquidGlassOptics() {
+  var appRoot = document.getElementById('appRoot');
+  var navWrap = document.getElementById('floatingNavWrap');
+  var miniCapsule = document.getElementById('capsuleMiniPlayer');
+  var tabBar = document.getElementById('iosTabBar');
+  var navGlider = document.getElementById('iosNavGlider');
+  var colPill = document.getElementById('collapsedMiniPill');
+  var colLeft = document.getElementById('collapsedTabBtn');
+  var colRight = document.getElementById('collapsedSearchBtn');
+  if (!appRoot) return;
+  var currentLgAngle = 136;
+  var scrollTiltAngle = 0;
+  var scrollTiltDecayRaf = 0;
+  function applyLgAngle(nextAngle) {
+    var clamped = Math.max(96, Math.min(184, nextAngle));
+    currentLgAngle = currentLgAngle + (clamped - currentLgAngle) * 0.35;
+    appRoot.style.setProperty('--lg-angle', currentLgAngle.toFixed(1) + 'deg');
+  }
+  function setTouchLight(el, clientX, clientY) {
+    if (!el || state.surfaceStyle !== 'glass') return;
+    var rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    var xPct = Math.max(0, Math.min(100, (clientX - rect.left) / rect.width * 100));
+    var yPct = Math.max(0, Math.min(100, (clientY - rect.top) / rect.height * 100));
+    el.style.setProperty('--lg-tx', xPct.toFixed(1) + '%');
+    el.style.setProperty('--lg-ty', yPct.toFixed(1) + '%');
+    // 高光层随指尖横向位置沿轮廓流动
+    var dynAngle = 112 + xPct / 100 * 56 + scrollTiltAngle;
+    applyLgAngle(dynAngle);
+    return xPct;
+  }
+  function bindGlassGlow(el, neighborConfigs) {
+    if (!el) return;
+    var lit = false;
+    var clearAll = function clearAll() {
+      lit = false;
+      el.classList.remove('lg-lit');
+      (neighborConfigs || []).forEach(function (nc) {
+        if (nc.el) nc.el.classList.remove(nc.cls);
+      });
+    };
+    var updateAt = function updateAt(clientX, clientY) {
+      if (state.surfaceStyle !== 'glass') return;
+      var xPct = setTouchLight(el, clientX, clientY);
+      el.classList.add('lg-lit');
+      (neighborConfigs || []).forEach(function (nc) {
+        if (nc.el && typeof xPct === 'number') {
+          nc.el.style.setProperty('--lg-spill-x', nc.fixedX || xPct.toFixed(1) + '%');
+          nc.el.classList.add(nc.cls);
+        }
+      });
+    };
+    el.addEventListener('pointerdown', function (e) {
+      lit = true;
+      updateAt(e.clientX, e.clientY);
+    }, {
+      passive: true
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!lit) return;
+      updateAt(e.clientX, e.clientY);
+    }, {
+      passive: true
+    });
+    el.addEventListener('pointerup', clearAll, {
+      passive: true
+    });
+    el.addEventListener('pointercancel', clearAll, {
+      passive: true
+    });
+    el.addEventListener('pointerleave', clearAll, {
+      passive: true
+    });
+  }
+  bindGlassGlow(miniCapsule, [{
+    el: tabBar,
+    cls: 'lg-spill-top'
+  }]);
+  bindGlassGlow(tabBar, [{
+    el: miniCapsule,
+    cls: 'lg-spill-bottom'
+  }]);
+  bindGlassGlow(colPill, [{
+    el: colLeft,
+    cls: 'lg-spill-side',
+    fixedX: '100%'
+  }, {
+    el: colRight,
+    cls: 'lg-spill-side',
+    fixedX: '0%'
+  }]);
+  bindGlassGlow(colLeft, [{
+    el: colPill,
+    cls: 'lg-spill-side',
+    fixedX: '0%'
+  }]);
+  bindGlassGlow(colRight, [{
+    el: colPill,
+    cls: 'lg-spill-side',
+    fixedX: '100%'
+  }]);
+
+  // 桌面/触控全局指针轻流光（32ms 节流，低开销驱动曲面顶部轮廓高光随视角呼吸流转）
+  var lastGlobalPtrTs = 0;
+  appRoot.addEventListener('pointermove', function (e) {
+    if (state.surfaceStyle !== 'glass' || state.fpsMode === '30') return;
+    var now = performance.now();
+    if (now - lastGlobalPtrTs < 32) return;
+    lastGlobalPtrTs = now;
+    var w = appRoot.clientWidth || window.innerWidth || 390;
+    var normX = Math.max(0, Math.min(1, e.clientX / Math.max(1, w)));
+    applyLgAngle(110 + normX * 56 + scrollTiltAngle);
+  }, {
+    passive: true
+  });
+
+  // 原生 iOS 26 液态玻璃指示器弹簧：静止时纯平克制（--glider-active: 0, 无塑料反光），仅在按压/拖拽/切换瞬间触发透镜发光与水滴拉伸
+  var gliderActiveSpring = {
+    x: 0.0,
+    v: 0,
+    target: 0.0,
+    k: 240,
+    c: 24,
+    m: 1
+  };
+  var gliderSxSpring = {
+    x: 1.0,
+    v: 0,
+    target: 1.0,
+    k: 260,
+    c: 22,
+    m: 1
+  };
+  var gliderSySpring = {
+    x: 1.0,
+    v: 0,
+    target: 1.0,
+    k: 260,
+    c: 22,
+    m: 1
+  };
+  var gliderActiveRaf = 0;
+  var gliderActiveLastTs = 0;
+  var gliderPulseTimer = null;
+  function writeGliderOptics(activeVal, sxVal, syVal) {
+    var clampedAct = Math.max(0.0, Math.min(1.0, activeVal));
+    var sAct = clampedAct.toFixed(3);
+    var sSx = Math.max(0.92, Math.min(1.18, sxVal)).toFixed(4);
+    var sSy = Math.max(0.86, Math.min(1.08, syVal)).toFixed(4);
+    var isInteracting = clampedAct > 0.04 || gliderActiveSpring.target > 0.5;
+    if (navGlider) {
+      navGlider.style.setProperty('--glider-active', sAct);
+      navGlider.style.setProperty('--glider-illum', sAct);
+      navGlider.style.setProperty('--glider-sx', sSx);
+      navGlider.style.setProperty('--glider-sy', sSy);
+      navGlider.classList.toggle('is-interacting', isInteracting);
+    }
+    if (tabBar) {
+      tabBar.style.setProperty('--glider-active', sAct);
+      tabBar.style.setProperty('--glider-illum', sAct);
+      tabBar.style.setProperty('--glider-sx', sSx);
+      tabBar.style.setProperty('--glider-sy', sSy);
+    }
+  }
+  writeGliderOptics(0.0, 1.0, 1.0);
+  function stepGliderActiveFrame(now) {
+    var dt = gliderActiveLastTs ? Math.min(0.032, (now - gliderActiveLastTs) / 1000) : 0.016;
+    gliderActiveLastTs = now;
+    stepDampedSpring(gliderActiveSpring, dt);
+    stepDampedSpring(gliderSxSpring, dt);
+    stepDampedSpring(gliderSySpring, dt);
+    writeGliderOptics(gliderActiveSpring.x, gliderSxSpring.x, gliderSySpring.x);
+    if (!isSpringSettled(gliderActiveSpring, 0.004, 0.008) || !isSpringSettled(gliderSxSpring, 0.002, 0.006) || !isSpringSettled(gliderSySpring, 0.002, 0.006)) {
+      gliderActiveRaf = requestAnimationFrame(stepGliderActiveFrame);
+    } else {
+      gliderActiveSpring.x = gliderActiveSpring.target;
+      gliderActiveSpring.v = 0;
+      gliderSxSpring.x = gliderSxSpring.target;
+      gliderSxSpring.v = 0;
+      gliderSySpring.x = gliderSySpring.target;
+      gliderSySpring.v = 0;
+      writeGliderOptics(gliderActiveSpring.x, gliderSxSpring.x, gliderSySpring.x);
+      gliderActiveRaf = 0;
+      gliderActiveLastTs = 0;
+    }
+  }
+  function ensureGliderActiveLoop() {
+    if (!gliderActiveRaf) {
+      gliderActiveLastTs = performance.now();
+      gliderActiveRaf = requestAnimationFrame(stepGliderActiveFrame);
+    }
+  }
+  window.__setNavGliderIllumMode = function (mode, speedOrSpan) {
+    if (gliderPulseTimer) {
+      clearTimeout(gliderPulseTimer);
+      gliderPulseTimer = null;
+    }
+    if (mode === 'press') {
+      gliderActiveSpring.target = 0.78;
+      gliderSxSpring.target = 1.04;
+      gliderSySpring.target = 0.97;
+      ensureGliderActiveLoop();
+    } else if (mode === 'drag') {
+      var velMag = Math.abs(speedOrSpan || 0);
+      var stretch = Math.min(0.14, velMag * 0.075);
+      gliderActiveSpring.target = 1.0;
+      gliderSxSpring.target = 1.04 + stretch;
+      gliderSySpring.target = 0.96 - stretch * 0.42;
+      if (gliderActiveSpring.x < 0.85) gliderActiveSpring.v += 2.8;
+      ensureGliderActiveLoop();
+    } else if (mode === 'release') {
+      gliderActiveSpring.target = 0.0;
+      gliderSxSpring.target = 1.0;
+      gliderSySpring.target = 1.0;
+      ensureGliderActiveLoop();
+    } else {
+      // 点击切换标签：瞬间抬升透镜微光 (0 -> 1 -> 0) 与水滴速度拉伸 (1.00 -> 1.14 -> 1.00)，落位后回归静谧平透
+      var spanBoost = Math.min(0.04, Math.max(0, (Number(speedOrSpan || 1) - 1) * 0.02));
+      gliderActiveSpring.target = 1.0;
+      gliderActiveSpring.v += 5.2;
+      gliderSxSpring.target = 1.13 + spanBoost;
+      gliderSxSpring.v += 1.8;
+      gliderSySpring.target = 0.91 - spanBoost * 0.4;
+      gliderSySpring.v -= 1.2;
+      ensureGliderActiveLoop();
+      gliderPulseTimer = setTimeout(function () {
+        gliderPulseTimer = null;
+        gliderActiveSpring.target = 0.0;
+        gliderSxSpring.target = 1.0;
+        gliderSySpring.target = 1.0;
+        ensureGliderActiveLoop();
+      }, 135);
+    }
+  };
+
+  // 内容感知自适应阴影（--lg-shadow-strength: 0.38 清爽顶部 → 0.85 密集内容滑过悬浮玻璃下方）+ 滚动动量高光角偏转
+  var mainScroll = document.getElementById('mainScrollArea');
+  var plScroll = document.querySelector('#playlistDetailPage .playlist-detail-scroll');
+  var lastShadowVal = 0.38;
+  function applyShadowStrength(val) {
+    var clamped = Math.max(0.38, Math.min(0.85, val));
+    lastShadowVal = clamped;
+    var str = clamped.toFixed(3);
+    appRoot.style.setProperty('--lg-shadow-strength', str);
+    if (navWrap) navWrap.style.setProperty('--lg-shadow-strength', str);
+    if (miniCapsule) miniCapsule.style.setProperty('--lg-shadow-strength', str);
+    if (colPill) colPill.style.setProperty('--lg-shadow-strength', str);
+  }
+  applyShadowStrength(0.38);
+  function computeAdaptiveShadow(sc) {
+    if (!sc) return 0.38;
+    var scrollTop = Math.max(0, sc.scrollTop || 0);
+    if (scrollTop <= 4) return 0.38;
+    var maxScroll = Math.max(0, (sc.scrollHeight || 0) - (sc.clientHeight || 0));
+    // 顶部向下滚动 4..150px 平滑从 0.38 升至 0.85；配合克制减半阴影，浮空清透不厚重
+    var progress = Math.min(1, scrollTop / 145);
+    var hasRichOverflow = maxScroll > 90 ? 1.0 : 0.65 + 0.35 * (maxScroll / 90);
+    var nearEmptyTail = maxScroll > 160 && maxScroll - scrollTop < 36 ? 0.86 : 1.0;
+    return 0.38 + (0.85 - 0.38) * progress * hasRichOverflow * nearEmptyTail;
+  }
+  function decayScrollTilt() {
+    scrollTiltAngle *= 0.84;
+    if (Math.abs(scrollTiltAngle) < 0.25) {
+      scrollTiltAngle = 0;
+      scrollTiltDecayRaf = 0;
+      return;
+    }
+    applyLgAngle(136 + scrollTiltAngle);
+    scrollTiltDecayRaf = requestAnimationFrame(decayScrollTilt);
+  }
+  function bindAdaptiveScroll(sc, isPlaylistScroller) {
+    if (!sc) return;
+    var prevTop = sc.scrollTop || 0;
+    var rafPending = 0;
+    sc.addEventListener('scroll', function () {
+      if (isPlaylistScroller && !state.activePlaylistDetail) return;
+      if (rafPending) return;
+      rafPending = requestAnimationFrame(function () {
+        rafPending = 0;
+        var curTop = sc.scrollTop || 0;
+        var delta = curTop - prevTop;
+        prevTop = curTop;
+        appRoot.classList.toggle('lg-over-content', curTop > 8);
+        var nextShadow = computeAdaptiveShadow(sc);
+        if (Math.abs(nextShadow - lastShadowVal) > 0.004) {
+          applyShadowStrength(nextShadow);
+        }
+        if (state.surfaceStyle === 'glass' && Math.abs(delta) > 1.5) {
+          scrollTiltAngle = Math.max(-18, Math.min(18, scrollTiltAngle * 0.5 + delta * 0.32));
+          applyLgAngle(136 + scrollTiltAngle);
+          if (!scrollTiltDecayRaf) {
+            scrollTiltDecayRaf = requestAnimationFrame(decayScrollTilt);
+          }
+        }
+      });
+    }, {
+      passive: true
+    });
+  }
+  bindAdaptiveScroll(mainScroll, false);
+  bindAdaptiveScroll(plScroll, true);
+  window.__syncAdaptiveGlassShadow = function () {
+    var activeSc = state.activePlaylistDetail ? plScroll : mainScroll;
+    var curTop = activeSc ? activeSc.scrollTop || 0 : 0;
+    appRoot.classList.toggle('lg-over-content', curTop > 8);
+    applyShadowStrength(computeAdaptiveShadow(activeSc));
+  };
+
+  // 移动端倾斜虚拟光源流转（轻量节流，遵循系统减弱动效偏好，熄屏/切后台自动停歇）
+  var reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reducedMotion && typeof window.DeviceOrientationEvent !== 'undefined') {
+    var lastTiltTs = 0;
+    window.addEventListener('deviceorientation', function (e) {
+      if (document.hidden || state.surfaceStyle !== 'glass' || state.fpsMode === '30') return;
+      var now = Date.now();
+      if (now - lastTiltTs < 65) return;
+      lastTiltTs = now;
+      var gamma = typeof e.gamma === 'number' ? Math.max(-40, Math.min(40, e.gamma)) : 0;
+      var beta = typeof e.beta === 'number' ? Math.max(-30, Math.min(30, e.beta - 45)) : 0;
+      applyLgAngle(138 + gamma * 0.85 + beta * 0.35 + scrollTiltAngle);
+    }, {
+      passive: true
+    });
+  }
 })();
 
 /* =========================================================================
@@ -13641,9 +15865,14 @@ function computeLyricsCornerTransform() {
   carrier.style.transform = prevTransform;
   void carrier.offsetWidth;
   carrier.classList.remove('no-anim');
+
+  // 与 @ui-glass 舒展歌词顶栏严格对齐：.lyrics-compact-header (top:0, left:84px, height:80px, padding:14px 0)
+  // 52×52 缩略封面垂直居中停靠于 sRect.left + 20, sRect.top + 14（中心点 left+46, top+40）
   var targetSize = 52;
-  var targetCenterX = sRect.left + 18 + targetSize / 2;
-  var targetCenterY = sRect.top + 6 + targetSize / 2;
+  var compactHeader = stage.querySelector('.lyrics-compact-header');
+  var headerMidOffset = compactHeader && compactHeader.offsetHeight >= 60 ? (compactHeader.offsetTop || 0) + compactHeader.offsetHeight * 0.5 : 40;
+  var targetCenterX = sRect.left + 20 + targetSize * 0.5;
+  var targetCenterY = sRect.top + headerMidOffset;
   var curCenterX = cRect.left + cRect.width / 2;
   var curCenterY = cRect.top + cRect.height / 2;
   var dx = targetCenterX - curCenterX;
@@ -13701,6 +15930,7 @@ function applyLyricsViewTransform(instant) {
   var overlay = document.getElementById('fullPlayerOverlay');
   var carrier = document.getElementById('fullVinylCarrier');
   if (!overlay || !carrier) return;
+  cancelVinylHandoffAnims();
   if (instant) carrier.classList.add('no-anim');
   if (state.lyricsViewOpen) {
     overlay.classList.add('lyrics-mode');
@@ -13764,6 +15994,14 @@ function handleStageTap(e) {
     var scrollWakeThrottle = 0;
     var touchStartY = 0;
     var touchMoved = false;
+    var lyricsBrowsingTimer = null;
+    var markLyricsBrowsing = function markLyricsBrowsing() {
+      stage.classList.add('lyrics-browsing');
+      if (lyricsBrowsingTimer) clearTimeout(lyricsBrowsingTimer);
+      lyricsBrowsingTimer = setTimeout(function () {
+        stage.classList.remove('lyrics-browsing');
+      }, 1400);
+    };
     stage.addEventListener('touchstart', function (e) {
       if (!state.lyricsViewOpen) return;
       lyricsUserTouchActive = true;
@@ -13778,6 +16016,7 @@ function handleStageTap(e) {
       if (Math.abs(y - touchStartY) > 10) {
         touchMoved = true;
         lyricsUserScrollIntentUntil = Date.now() + 1400;
+        markLyricsBrowsing();
         if (state.lyricsImmersiveHidden) {
           wakeLyricsControls();
         } else {
@@ -13791,6 +16030,7 @@ function handleStageTap(e) {
       lyricsUserTouchActive = false;
       if (touchMoved) {
         lyricsUserScrollIntentUntil = Date.now() + 850;
+        markLyricsBrowsing();
         if (state.lyricsViewOpen) scheduleLyricsImmersiveHide();
       }
       touchMoved = false;
@@ -13804,6 +16044,7 @@ function handleStageTap(e) {
     stage.addEventListener('wheel', function () {
       if (!state.lyricsViewOpen) return;
       lyricsUserScrollIntentUntil = Date.now() + 1200;
+      markLyricsBrowsing();
       var now = Date.now();
       if (now - scrollWakeThrottle > 450) {
         scrollWakeThrottle = now;
@@ -14354,12 +16595,53 @@ function closeFullPlayer() {
   var startX = 0;
   var pulling = false;
   var pullDy = 0;
+  var lastPullY = 0;
+  var lastPullTs = 0;
+  var pullVelY = 0;
+  var snapRaf = 0;
+  function runPullSpringBack(fromDy, fromVel) {
+    if (snapRaf) cancelAnimationFrame(snapRaf);
+    var sp = {
+      x: fromDy,
+      v: fromVel || 0,
+      target: 0,
+      k: 380,
+      c: 26,
+      m: 1
+    };
+    var lastTs = performance.now();
+    var _tick = function tick(now) {
+      var dt = Math.min(0.032, (now - lastTs) / 1000);
+      lastTs = now;
+      stepDampedSpring(sp, dt);
+      var y = Math.max(-14, sp.x);
+      var sc = Math.max(0.9, 1 - Math.max(0, y) / 1500);
+      var rad = Math.max(0, Math.min(38, Math.max(0, y) / 140 * 38));
+      overlay.style.transform = 'translate3d(0, ' + y.toFixed(2) + 'px, 0) scale(' + sc.toFixed(4) + ')';
+      overlay.style.borderRadius = rad.toFixed(1) + 'px';
+      if (!isSpringSettled(sp, 0.35, 1.5)) {
+        snapRaf = requestAnimationFrame(_tick);
+      } else {
+        snapRaf = 0;
+        overlay.style.transform = '';
+        overlay.style.borderRadius = '';
+      }
+    };
+    snapRaf = requestAnimationFrame(_tick);
+  }
   overlay.addEventListener('touchstart', function (e) {
     if (!state.fullPlayerOpen || e.touches.length !== 1) return;
     if (e.target.closest('#smoothSeekWrap') || e.target.closest('.utility-popover')) return;
     if (state.lyricsViewOpen && lyricsStage && lyricsStage.contains(e.target) && lyricsStage.scrollTop > 2) return;
+    if (snapRaf) {
+      cancelAnimationFrame(snapRaf);
+      snapRaf = 0;
+    }
     startY = e.touches[0].clientY;
     startX = e.touches[0].clientX;
+    lastPullY = startY;
+    lastPullTs = performance.now();
+    pullVelY = 0;
     pulling = true;
     pullDy = 0;
   }, {
@@ -14367,14 +16649,22 @@ function closeFullPlayer() {
   });
   overlay.addEventListener('touchmove', function (e) {
     if (!pulling || e.touches.length !== 1) return;
-    var dy = e.touches[0].clientY - startY;
+    var cy = e.touches[0].clientY;
+    var dy = cy - startY;
     var dx = e.touches[0].clientX - startX;
+    var now = performance.now();
+    var dtMs = Math.max(4, now - lastPullTs);
+    pullVelY = pullVelY * 0.5 + (cy - lastPullY) / (dtMs / 1000) * 0.5;
+    lastPullY = cy;
+    lastPullTs = now;
     if (dy > 10 && dy > Math.abs(dx) * 1.2) {
       pullDy = dy;
-      var damped = Math.min(180, dy * 0.58);
-      var sc = Math.max(0.9, 1 - damped / 1400);
+      var damped = Math.min(220, dy * 0.62);
+      var sc = Math.max(0.9, 1 - damped / 1500);
+      var rad = Math.min(38, damped / 140 * 38);
       overlay.style.transition = 'none';
-      overlay.style.transform = 'translate3d(0, ' + damped.toFixed(1) + 'px, 0) scale(' + sc.toFixed(3) + ')';
+      overlay.style.transform = 'translate3d(0, ' + damped.toFixed(1) + 'px, 0) scale(' + sc.toFixed(4) + ')';
+      overlay.style.borderRadius = rad.toFixed(1) + 'px';
     } else if (dy < -10) {
       pulling = false;
     }
@@ -14385,10 +16675,11 @@ function closeFullPlayer() {
     if (!pulling) return;
     pulling = false;
     overlay.style.transition = '';
-    if (pullDy > 88) {
+    if (pullDy > 86 || pullDy > 36 && pullVelY > 520) {
+      overlay.style.borderRadius = '';
       closeFullPlayer();
     } else if (pullDy > 0) {
-      overlay.style.transform = '';
+      runPullSpringBack(Math.min(220, pullDy * 0.62), Math.min(800, pullVelY * 0.35));
     }
     pullDy = 0;
   });
@@ -14502,11 +16793,11 @@ function handleNavTabTap(idx) {
     var relX = Math.max(0, Math.min(innerWidth, clientX - rect.left - 5));
     var maxOffset = slotW * 3;
     var rawOffset = Math.max(0, Math.min(maxOffset, relX - slotW * 0.5));
-    var stretch = Math.min(0.14, Math.abs(velocity || 0) * 0.08);
-    var sx = (1.06 + stretch).toFixed(3);
-    var sy = (1.05 - stretch * 0.35).toFixed(3);
-    glider.style.transform = 'translate3d(' + rawOffset.toFixed(1) + 'px, 0, 0) scale(' + sx + ', ' + sy + ')';
+    glider.style.transform = 'translate3d(' + rawOffset.toFixed(1) + 'px, 0, 0)';
     var nextHover = Math.max(0, Math.min(3, Math.floor(relX / slotW)));
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('drag', velocity);
+    }
     if (nextHover !== hoverIdx) {
       hoverIdx = nextHover;
       highlightTabButtons(hoverIdx);
@@ -14521,6 +16812,9 @@ function handleNavTabTap(idx) {
     try {
       navBar.setPointerCapture(pointerId);
     } catch (_) {}
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('drag', 0);
+    }
     triggerDetentHaptic();
     moveGliderToClientX(clientX, 0);
   }
@@ -14533,6 +16827,9 @@ function handleNavTabTap(idx) {
     lastMoveTs = performance.now();
     hoverIdx = state.activeTab;
     var pid = e.pointerId;
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('press', 0);
+    }
     if (longPressTimer) clearTimeout(longPressTimer);
     longPressTimer = setTimeout(function () {
       if (pointerActive && !isDragging) {
@@ -14566,12 +16863,20 @@ function handleNavTabTap(idx) {
     }
     if (!pointerActive) return;
     pointerActive = false;
-    if (!isDragging) return;
+    if (!isDragging) {
+      if (typeof window.__setNavGliderIllumMode === 'function') {
+        window.__setNavGliderIllumMode('release', 0);
+      }
+      return;
+    }
     isDragging = false;
     navLastDragTs = Date.now();
     glider.classList.remove('dragging');
+    if (typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('release', 0);
+    }
     var targetIdx = hoverIdx;
-    // 弹簧磁吸回标准百分比槽位
+    // 弹簧磁吸回标准百分比槽位（内部 .ios-nav-glider-lens 独立承接水滴 --glider-sx / --glider-sy 弹性形变）
     glider.style.transform = 'translate3d(' + targetIdx * 100 + '%, 0, 0)';
     highlightTabButtons(targetIdx);
     if (targetIdx !== state.activeTab) {
@@ -14779,7 +17084,7 @@ function _refreshLiveSourceHealth() {
           _context73.n = 3;
           return Promise.all((state.plugins || []).map(/*#__PURE__*/function () {
             var _ref5 = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee71(p) {
-              var u, t0, res, ms, _t69;
+              var u, t0, res, ms, _t71;
               return _regenerator().w(function (_context72) {
                 while (1) switch (_context72.p = _context72.n) {
                   case 0:
@@ -14815,7 +17120,7 @@ function _refreshLiveSourceHealth() {
                     break;
                   case 5:
                     _context72.p = 5;
-                    _t69 = _context72.v;
+                    _t71 = _context72.v;
                     p._healthStatus = 'down';
                     p._healthMs = 0;
                   case 6:
@@ -14996,27 +17301,11 @@ function switchTab(idx, fromBack, fromDrag) {
   }
   var glider = document.getElementById('iosNavGlider');
   if (glider) {
-    var fromPct = prevTabIdx * 100;
     var toPct = idx * 100;
-    var midPct = (fromPct + toPct) * 0.5;
+    var span = Math.abs(idx - prevTabIdx);
     glider.style.transform = 'translate3d(' + toPct + '%, 0, 0)';
-    if (!fromDrag && typeof glider.animate === 'function' && prevTabIdx !== idx) {
-      var span = Math.abs(idx - prevTabIdx);
-      var sx = (1.10 + Math.min(0.10, (span - 1) * 0.045)).toFixed(3);
-      glider.animate([{
-        transform: 'translate3d(' + fromPct + '%, 0, 0) scale(1, 1)'
-      }, {
-        transform: 'translate3d(' + midPct + '%, 0, 0) scale(' + sx + ', 0.90)',
-        offset: 0.45
-      }, {
-        transform: 'translate3d(' + toPct + '%, 0, 0) scale(0.97, 1.03)',
-        offset: 0.80
-      }, {
-        transform: 'translate3d(' + toPct + '%, 0, 0) scale(1, 1)'
-      }], {
-        duration: 360,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
-      });
+    if (!fromDrag && typeof window.__setNavGliderIllumMode === 'function') {
+      window.__setNavGliderIllumMode('tap', span);
     }
   }
   document.querySelectorAll('.ios-tab-btn').forEach(function (btn, bIdx) {
@@ -15032,6 +17321,9 @@ function switchTab(idx, fromBack, fromDrag) {
   });
   var scrollArea = document.getElementById('mainScrollArea');
   if (scrollArea) scrollArea.scrollTop = 0;
+  if (typeof window.__syncAdaptiveGlassShadow === 'function') {
+    window.__syncAdaptiveGlassShadow();
+  }
   syncSearchStageMode();
   syncCollapsedTabIcon(idx);
 
@@ -15227,7 +17519,7 @@ function setAppVolumeTier(tier) {
   volumeRampRaf = requestAnimationFrame(rampStep);
   updateVolumePopoverUI(true);
 }
-function toggleVolumePopover() {
+function toggleVolumePopover(triggerEv) {
   var icon = document.getElementById('volumeIconSvg');
   if (icon) {
     icon.classList.remove('vol-icon-feedback');
@@ -15235,7 +17527,12 @@ function toggleVolumePopover() {
     icon.classList.add('vol-icon-feedback');
   }
   var volPop = document.getElementById('volumePopover');
-  if (volPop) volPop.classList.toggle('open');
+  if (volPop) {
+    if (!volPop.classList.contains('open')) {
+      applyMenuOriginFromTrigger(volPop, triggerEv, 'volumeTriggerBtn');
+    }
+    volPop.classList.toggle('open');
+  }
 }
 function closeUtilityPopovers() {
   var volPop = document.getElementById('volumePopover');
@@ -15267,10 +17564,10 @@ function updateSmartTransitionUI() {
   if (label) {
     if (sec === -1) {
       label.textContent = 'AutoMix 自适应';
-      label.style.color = '#38bdf8';
+      label.style.color = 'var(--accent-blue, #0A84FF)';
     } else if (sec > 0) {
       label.textContent = '已开启 · ' + sec + ' 秒无缝衔接';
-      label.style.color = '#38bdf8';
+      label.style.color = 'var(--accent-blue, #0A84FF)';
     } else {
       label.textContent = '已关闭';
       label.style.color = 'var(--text-muted)';
@@ -15308,7 +17605,7 @@ function preloadNextTrackForCrossfade() {
 }
 function _preloadNextTrackForCrossfade() {
   _preloadNextTrackForCrossfade = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee75() {
-    var cur, nextIdx, nextTrack, nextUrl, _t70;
+    var cur, nextIdx, nextTrack, nextUrl, _t72;
     return _regenerator().w(function (_context76) {
       while (1) switch (_context76.p = _context76.n) {
         case 0:
@@ -15356,7 +17653,7 @@ function _preloadNextTrackForCrossfade() {
           break;
         case 8:
           _context76.p = 8;
-          _t70 = _context76.v;
+          _t72 = _context76.v;
         case 9:
           return _context76.a(2);
       }
@@ -15378,7 +17675,7 @@ function persistSleepPrefs() {
 function touchSleepInteractionActivity() {
   lastSleepUserInteractTs = Date.now();
 }
-function openMoreActionDrawer() {
+function openMoreActionDrawer(triggerEv) {
   closeUtilityPopovers();
   closeAllDrawers();
   updateSleepTimerUI();
@@ -15386,7 +17683,10 @@ function openMoreActionDrawer() {
   updateLyricsSpectrumToggleUI();
   openBackdrop();
   var d = document.getElementById('moreActionDrawer');
-  if (d) d.classList.add('open');
+  if (d) {
+    applyMenuOriginFromTrigger(d, triggerEv, 'moreActionTriggerBtn');
+    d.classList.add('open');
+  }
   if (state.fullPlayerOpen) {
     document.getElementById('fullPlayerOverlay').classList.add('recessed');
   }
@@ -15657,7 +17957,7 @@ function applyCustomSleepTimer() {
   if (inp) inp.value = '';
   setSleepTimer(mins);
 }
-function openQualitySourceDrawer() {
+function openQualitySourceDrawer(triggerEv) {
   closeUtilityPopovers();
   closeAllDrawers();
   var track = state.queue[state.currentIndex];
@@ -15683,7 +17983,10 @@ function openQualitySourceDrawer() {
   });
   openBackdrop();
   var d = document.getElementById('qualitySourceDrawer');
-  if (d) d.classList.add('open');
+  if (d) {
+    applyMenuOriginFromTrigger(d, triggerEv, 'qualitySelectorBtn');
+    d.classList.add('open');
+  }
   if (state.fullPlayerOpen) {
     document.getElementById('fullPlayerOverlay').classList.add('recessed');
   }
@@ -15693,7 +17996,7 @@ function selectAudioQuality(_x47) {
 }
 function _selectAudioQuality() {
   _selectAudioQuality = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee76(br) {
-    var track, resumeSec, wasPlaying, url, ok, _t71;
+    var track, resumeSec, wasPlaying, url, ok, _t73;
     return _regenerator().w(function (_context77) {
       while (1) switch (_context77.p = _context77.n) {
         case 0:
@@ -15741,12 +18044,14 @@ function _selectAudioQuality() {
           showMiniNotice('已切换为 ' + (track.qualityTag || formatQualityBadge(state.preferredQuality)));
           return _context77.a(2);
         case 4:
+          ensureWebAudioAnalyserForUrl(url);
           audioEl.src = url;
           audioEl.volume = state.actualGain;
           _context77.p = 5;
           _context77.n = 6;
           return audioEl.play();
         case 6:
+          resumeWebAudioIfSuspended();
           if (resumeSec > 1) seekToTime(resumeSec);
           if (!wasPlaying) audioEl.pause();
           showMiniNotice('已切换为 ' + (track.qualityTag || formatQualityBadge(state.preferredQuality)));
@@ -15754,7 +18059,7 @@ function _selectAudioQuality() {
           break;
         case 7:
           _context77.p = 7;
-          _t71 = _context77.v;
+          _t73 = _context77.v;
         case 8:
           _context77.n = 10;
           break;
@@ -15772,7 +18077,7 @@ function switchCurrentTrackProvider(_x48) {
 }
 function _switchCurrentTrackProvider() {
   _switchCurrentTrackProvider = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee77(targetProv) {
-    var track, resumeSec, wasPlaying, prevState, isResetAuto, tempProbe, url, cmdSeq, ok, _t72;
+    var track, resumeSec, wasPlaying, prevState, isResetAuto, tempProbe, url, cmdSeq, ok, _t74;
     return _regenerator().w(function (_context78) {
       while (1) switch (_context78.p = _context78.n) {
         case 0:
@@ -15864,12 +18169,14 @@ function _switchCurrentTrackProvider() {
           showMiniNotice(isResetAuto ? '已智能寻优至 ' + (track.source || '') : '已锁定 ' + (track.source || targetProv) + '（切歌/重进均记住）');
           return _context78.a(2);
         case 4:
+          ensureWebAudioAnalyserForUrl(url);
           audioEl.src = url;
           audioEl.volume = state.actualGain;
           _context78.p = 5;
           _context78.n = 6;
           return audioEl.play();
         case 6:
+          resumeWebAudioIfSuspended();
           if (resumeSec > 1) seekToTime(resumeSec);
           if (!wasPlaying) audioEl.pause();
           showMiniNotice(isResetAuto ? '已智能寻优至 ' + (track.source || '') : '已锁定 ' + (track.source || targetProv) + '（切歌/重进均记住）');
@@ -15877,7 +18184,7 @@ function _switchCurrentTrackProvider() {
           break;
         case 7:
           _context78.p = 7;
-          _t72 = _context78.v;
+          _t74 = _context78.v;
           Object.assign(track, prevState);
           syncTrackMetaToUI();
           showMiniNotice('目标源起播失败，已保留原通道');
@@ -15946,7 +18253,7 @@ function downloadCurrentTrack() {
 }
 function _downloadCurrentTrack() {
   _downloadCurrentTrack = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee78() {
-    var track, iconEl, blob, ext, url, resp, safeName, savedMsg, b64, saved, objUrl, a, _t73, _t74;
+    var track, iconEl, blob, ext, url, resp, safeName, savedMsg, b64, saved, objUrl, a, _t75, _t76;
     return _regenerator().w(function (_context79) {
       while (1) switch (_context79.p = _context79.n) {
         case 0:
@@ -15971,17 +18278,17 @@ function _downloadCurrentTrack() {
           _context79.p = 3;
           blob = null;
           ext = '.m4a';
-          _t73 = track.audioUrl;
-          if (_t73) {
+          _t75 = track.audioUrl;
+          if (_t75) {
             _context79.n = 5;
             break;
           }
           _context79.n = 4;
           return hydrateTrackAudioIfNeeded(track);
         case 4:
-          _t73 = _context79.v;
+          _t75 = _context79.v;
         case 5:
-          url = _t73;
+          url = _t75;
           if (!url) {
             _context79.n = 11;
             break;
@@ -16005,7 +18312,7 @@ function _downloadCurrentTrack() {
           break;
         case 10:
           _context79.p = 10;
-          _t74 = _context79.v;
+          _t76 = _context79.v;
         case 11:
           if (!blob) {
             blob = generateFallbackWavBlob(6);
@@ -16118,7 +18425,7 @@ function cycleTrackPluginSource() {
 }
 function _cycleTrackPluginSource() {
   _cycleTrackPluginSource = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee79() {
-    var track, candidates, labelMap, curKey, curIdx, startIdx, orderedToTry, i, key, prevState, resumeSec, wasPlaying, skippedLabels, winnerProbe, winnerKey, k, targetKey, tempProbe, _nextUrl, isSameStream, isDowngradePreview, nextUrl, cmdSeq, ok, _t75;
+    var track, candidates, labelMap, curKey, curIdx, startIdx, orderedToTry, i, key, prevState, resumeSec, wasPlaying, skippedLabels, winnerProbe, winnerKey, k, targetKey, tempProbe, _nextUrl, isSameStream, isDowngradePreview, nextUrl, cmdSeq, ok, _t77;
     return _regenerator().w(function (_context80) {
       while (1) switch (_context80.p = _context80.n) {
         case 0:
@@ -16294,12 +18601,14 @@ function _cycleTrackPluginSource() {
           showMiniNotice('已锁定 ' + track.source + '（切歌/收藏/重启均记住）');
           return _context80.a(2);
         case 13:
+          ensureWebAudioAnalyserForUrl(nextUrl);
           audioEl.src = nextUrl;
           audioEl.volume = state.actualGain;
           _context80.p = 14;
           _context80.n = 15;
           return audioEl.play();
         case 15:
+          resumeWebAudioIfSuspended();
           if (resumeSec > 1) seekToTime(resumeSec);
           if (!wasPlaying) audioEl.pause();
           showMiniNotice('已锁定 ' + track.source + '（切歌/收藏/重启均记住）');
@@ -16307,7 +18616,7 @@ function _cycleTrackPluginSource() {
           break;
         case 16:
           _context80.p = 16;
-          _t75 = _context80.v;
+          _t77 = _context80.v;
           Object.assign(track, prevState);
           syncTrackMetaToUI();
           showMiniNotice('目标音源起播失败，已恢复原通道');
@@ -16528,7 +18837,7 @@ function fetchNeteaseSimilarGraphTracks(_x49) {
 }
 function _fetchNeteaseSimilarGraphTracks() {
   _fetchNeteaseSimilarGraphTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee80(seedTrack) {
-    var neId, searched, results, seedShortTitle, _yield$Promise$all, simiSongRes, simiPlRes, simiSongs, simiPls, pickedPl, plData, shuffled, _t76, _t77;
+    var neId, searched, results, seedShortTitle, _yield$Promise$all, simiSongRes, simiPlRes, simiSongs, simiPls, pickedPl, plData, shuffled, _t78, _t79;
     return _regenerator().w(function (_context81) {
       while (1) switch (_context81.p = _context81.n) {
         case 0:
@@ -16553,7 +18862,7 @@ function _fetchNeteaseSimilarGraphTracks() {
           break;
         case 4:
           _context81.p = 4;
-          _t76 = _context81.v;
+          _t78 = _context81.v;
         case 5:
           if (!(!neId || !/^\d+$/.test(String(neId)))) {
             _context81.n = 6;
@@ -16638,7 +18947,7 @@ function _fetchNeteaseSimilarGraphTracks() {
           break;
         case 11:
           _context81.p = 11;
-          _t77 = _context81.v;
+          _t79 = _context81.v;
         case 12:
           return _context81.a(2, results);
       }
@@ -16652,7 +18961,7 @@ function fetchDeezerRelatedGraphTracks(_x50) {
 }
 function _fetchDeezerRelatedGraphTracks() {
   _fetchDeezerRelatedGraphTracks = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee81(artistName) {
-    var sr, firstArtist, rel, relatedList, chosenRel, topRes, topTracks, _t78;
+    var sr, firstArtist, rel, relatedList, chosenRel, topRes, topTracks, _t80;
     return _regenerator().w(function (_context82) {
       while (1) switch (_context82.p = _context82.n) {
         case 0:
@@ -16722,7 +19031,7 @@ function _fetchDeezerRelatedGraphTracks() {
           }));
         case 8:
           _context82.p = 8;
-          _t78 = _context82.v;
+          _t80 = _context82.v;
           return _context82.a(2, []);
       }
     }, _callee81, null, [[1, 8]]);
@@ -17248,7 +19557,7 @@ function ensureTrackRealCover(_x54) {
 }
 function _ensureTrackRealCover() {
   _ensureTrackRealCover = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee85(track) {
-    var validJooxCover, primaryArt, cacheKey, cached, foundCover, q, hits, best, _q2, r, list, hit, _t79, _t80;
+    var validJooxCover, primaryArt, cacheKey, cached, foundCover, q, hits, best, _q, r, list, hit, _t81, _t82;
     return _regenerator().w(function (_context86) {
       while (1) switch (_context86.p = _context86.n) {
         case 0:
@@ -17315,16 +19624,16 @@ function _ensureTrackRealCover() {
           break;
         case 7:
           _context86.p = 7;
-          _t79 = _context86.v;
+          _t81 = _context86.v;
         case 8:
           if (foundCover) {
             _context86.n = 12;
             break;
           }
           _context86.p = 9;
-          _q2 = encodeURIComponent((track.title + ' ' + primaryArt).trim());
+          _q = encodeURIComponent((track.title + ' ' + primaryArt).trim());
           _context86.n = 10;
-          return smartFetchJson('https://itunes.apple.com/search?term=' + _q2 + '&media=music&limit=3', 4200);
+          return smartFetchJson('https://itunes.apple.com/search?term=' + _q + '&media=music&limit=3', 4200);
         case 10:
           r = _context86.v;
           list = r.ok && r.data && Array.isArray(r.data.results) ? r.data.results : [];
@@ -17338,7 +19647,7 @@ function _ensureTrackRealCover() {
           break;
         case 11:
           _context86.p = 11;
-          _t80 = _context86.v;
+          _t82 = _context86.v;
         case 12:
           if (!foundCover) {
             _context86.n = 13;
@@ -17821,7 +20130,7 @@ function searchBilibiliDirect(_x73, _x74, _x75) {
 }
 function _searchBilibiliDirect() {
   _searchBilibiliDirect = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee92(query, limit, reasonTag) {
-    var wantCount, searchUrl, headers, sr, list, seenBv, out, i, v, cleanTitle, parts, sec, pic, _t81;
+    var wantCount, searchUrl, headers, sr, list, seenBv, out, i, v, cleanTitle, parts, sec, pic, _t83;
     return _regenerator().w(function (_context93) {
       while (1) switch (_context93.p = _context93.n) {
         case 0:
@@ -17861,7 +20170,7 @@ function _searchBilibiliDirect() {
           break;
         case 7:
           _context93.p = 7;
-          _t81 = _context93.v;
+          _t83 = _context93.v;
         case 8:
           if (list.length) {
             _context93.n = 9;
@@ -18442,7 +20751,7 @@ function tryResolveUrlViaLxPlugins(_x77) {
 }
 function _tryResolveUrlViaLxPlugins() {
   _tryResolveUrlViaLxPlugins = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee93(track) {
-    var provMap, lxSrc, enabledLx, songId, musicInfo, qMap, lxQuality, i, p, handler, res, url, _t82;
+    var provMap, lxSrc, enabledLx, songId, musicInfo, qMap, lxQuality, i, p, handler, res, url, _t84;
     return _regenerator().w(function (_context94) {
       while (1) switch (_context94.p = _context94.n) {
         case 0:
@@ -18531,7 +20840,7 @@ function _tryResolveUrlViaLxPlugins() {
           break;
         case 7:
           _context94.p = 7;
-          _t82 = _context94.v;
+          _t84 = _context94.v;
         case 8:
           i++;
           _context94.n = 3;
@@ -18861,7 +21170,7 @@ function searchSingleCustomPlugin(_x78, _x79, _x80) {
 }
 function _searchSingleCustomPlugin() {
   _searchSingleCustomPlugin = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee94(pluginId, query, limit) {
-    var p, mod, res, arr, _t83;
+    var p, mod, res, arr, _t85;
     return _regenerator().w(function (_context95) {
       while (1) switch (_context95.p = _context95.n) {
         case 0:
@@ -18915,7 +21224,7 @@ function _searchSingleCustomPlugin() {
           }).filter(Boolean));
         case 4:
           _context95.p = 4;
-          _t83 = _context95.v;
+          _t85 = _context95.v;
           return _context95.a(2, []);
       }
     }, _callee94, null, [[2, 4]]);
@@ -20453,7 +22762,7 @@ function pollNeteaseQrStatus(_x100, _x101) {
 }
 function _pollNeteaseQrStatus() {
   _pollNeteaseQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee112(unikey, myToken) {
-    var acc, cookieHeader, res, m, hasMusicU, data, cookieStr, finalNick, who, _t84;
+    var acc, cookieHeader, res, m, hasMusicU, data, cookieStr, finalNick, who, _t86;
     return _regenerator().w(function (_context113) {
       while (1) switch (_context113.p = _context113.n) {
         case 0:
@@ -20545,7 +22854,7 @@ function _pollNeteaseQrStatus() {
           break;
         case 9:
           _context113.p = 9;
-          _t84 = _context113.v;
+          _t86 = _context113.v;
         case 10:
           if (myToken === qrSessionToken) {
             qrPollTimer = setTimeout(function () {
@@ -20581,7 +22890,7 @@ function pollKugouQrStatus(_x102) {
 }
 function _pollKugouQrStatus() {
   _pollKugouQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee113(myToken) {
-    var acc, pParams, res, json, d, st, nick, authPayload, _t85;
+    var acc, pParams, res, json, d, st, nick, authPayload, _t87;
     return _regenerator().w(function (_context114) {
       while (1) switch (_context114.p = _context114.n) {
         case 0:
@@ -20692,7 +23001,7 @@ function _pollKugouQrStatus() {
           break;
         case 10:
           _context114.p = 10;
-          _t85 = _context114.v;
+          _t87 = _context114.v;
         case 11:
           if (myToken === qrSessionToken) {
             qrPollTimer = setTimeout(function () {
@@ -20711,13 +23020,13 @@ function refreshAccountQr() {
 }
 function _refreshAccountQr() {
   _refreshAccountQr = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee115() {
-    var acc, myToken, authInfo, guideEl, confirmBtn, res, data, nmtMatch, officialQrUrl, pollQqQrStatus, _pollQqQrStatus, _res, qrsigMatch, qrsig, hash, i, ptqrtoken, isLite, kgAppid, kgVer, midStr, qrParams, _res2, json, d, rawB64, _t87, _t88, _t89;
+    var acc, myToken, authInfo, guideEl, confirmBtn, res, data, nmtMatch, officialQrUrl, pollQqQrStatus, _pollQqQrStatus, _res, qrsigMatch, qrsig, hash, i, ptqrtoken, isLite, kgAppid, kgVer, midStr, qrParams, _res2, json, d, rawB64, _t89, _t90, _t91;
     return _regenerator().w(function (_context116) {
       while (1) switch (_context116.p = _context116.n) {
         case 0:
           _pollQqQrStatus = function _pollQqQrStatus3() {
             _pollQqQrStatus = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee114(qrsig, ptqrtoken, myToken) {
-              var acc, pollUrl, _res3, m, code, jumpUrl, nick, finalCookie, jRes, _t86;
+              var acc, pollUrl, _res3, m, code, jumpUrl, nick, finalCookie, jRes, _t88;
               return _regenerator().w(function (_context115) {
                 while (1) switch (_context115.p = _context115.n) {
                   case 0:
@@ -20819,7 +23128,7 @@ function _refreshAccountQr() {
                     break;
                   case 11:
                     _context115.p = 11;
-                    _t86 = _context115.v;
+                    _t88 = _context115.v;
                   case 12:
                     if (myToken === qrSessionToken) {
                       qrPollTimer = setTimeout(function () {
@@ -20907,7 +23216,7 @@ function _refreshAccountQr() {
           break;
         case 6:
           _context116.p = 6;
-          _t87 = _context116.v;
+          _t89 = _context116.v;
         case 7:
           if (!(acc.id === 'qqmusic' && nativeBridge.isNativeAndroid())) {
             _context116.n = 14;
@@ -20964,7 +23273,7 @@ function _refreshAccountQr() {
           break;
         case 13:
           _context116.p = 13;
-          _t88 = _context116.v;
+          _t90 = _context116.v;
         case 14:
           if (!((acc.id === 'kugou_concept' || acc.id === 'kugou') && nativeBridge.isNativeAndroid())) {
             _context116.n = 20;
@@ -21039,7 +23348,7 @@ function _refreshAccountQr() {
           break;
         case 19:
           _context116.p = 19;
-          _t89 = _context116.v;
+          _t91 = _context116.v;
         case 20:
           // 3. 汽水 / Spotify 等其他平台：标准 ISO 二维码 + 一键拉起手机已安装官方 App
           renderInlineQrSvg(authInfo.url, acc.color);
@@ -21291,7 +23600,7 @@ function syncRealPlatformPlaylists(_x103) {
 }
 function _syncRealPlatformPlaylists() {
   _syncRealPlatformPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee118(acc) {
-    var ck, uinMatch, uin, res, j, creator, isGreenVip, myDiss, synced, _t90;
+    var ck, uinMatch, uin, res, j, creator, isGreenVip, myDiss, synced, _t92;
     return _regenerator().w(function (_context119) {
       while (1) switch (_context119.p = _context119.n) {
         case 0:
@@ -21374,7 +23683,7 @@ function _syncRealPlatformPlaylists() {
           break;
         case 7:
           _context119.p = 7;
-          _t90 = _context119.v;
+          _t92 = _context119.v;
         case 8:
           if (!((acc.id === 'kugou' || acc.id === 'kugou_concept') && nativeBridge.isNativeAndroid())) {
             _context119.n = 11;
@@ -21414,7 +23723,7 @@ function kugouHttpJson(_x104, _x105) {
 }
 function _kugouHttpJson() {
   _kugouHttpJson = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee119(url, opts) {
-    var method, bodyStr, headers, r, cleaned, jsonpMatch, _t91;
+    var method, bodyStr, headers, r, cleaned, jsonpMatch, _t93;
     return _regenerator().w(function (_context120) {
       while (1) switch (_context120.p = _context120.n) {
         case 0:
@@ -21452,7 +23761,7 @@ function _kugouHttpJson() {
           });
         case 3:
           _context120.p = 3;
-          _t91 = _context120.v;
+          _t93 = _context120.v;
         case 4:
           return _context120.a(2, {
             ok: false,
@@ -21477,7 +23786,7 @@ function syncRealKugouUserPlaylists(_x106) {
 }
 function _syncRealKugouUserPlaylists() {
   _syncRealKugouUserPlaylists = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee120(acc) {
-    var auth, isLite, clienttime, bodyObj, bodyStr, params, r, infoList, valid, _t92;
+    var auth, isLite, clienttime, bodyObj, bodyStr, params, r, infoList, valid, _t94;
     return _regenerator().w(function (_context121) {
       while (1) switch (_context121.p = _context121.n) {
         case 0:
@@ -21555,7 +23864,7 @@ function _syncRealKugouUserPlaylists() {
           return _context121.a(2, true);
         case 4:
           _context121.p = 4;
-          _t92 = _context121.v;
+          _t94 = _context121.v;
           return _context121.a(2, false);
       }
     }, _callee120, null, [[1, 4]]);
@@ -21767,7 +24076,7 @@ function fetchKugouByGlobalCollectionId(_x111, _x112, _x113, _x114) {
 }
 function _fetchKugouByGlobalCollectionId() {
   _fetchKugouByGlobalCollectionId = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee123(gcid, fallbackTitle, fallbackCover, authInfo) {
-    var plTitle, plCover, totalCount, infoParams, infoRes, info, rawSongs, maxPages, pg, listParams, listRes, arr, isLite, beginIdx, clienttime, p2, r2, arr2, tracks, _t93, _t94, _t95;
+    var plTitle, plCover, totalCount, infoParams, infoRes, info, rawSongs, maxPages, pg, listParams, listRes, arr, isLite, beginIdx, clienttime, p2, r2, arr2, tracks, _t95, _t96, _t97;
     return _regenerator().w(function (_context124) {
       while (1) switch (_context124.p = _context124.n) {
         case 0:
@@ -21813,7 +24122,7 @@ function _fetchKugouByGlobalCollectionId() {
           break;
         case 4:
           _context124.p = 4;
-          _t93 = _context124.v;
+          _t95 = _context124.v;
         case 5:
           // Step 2: 通道 A — pubsongscdn.tx.kugou.com/v2/get_other_list_file（自动分页拉齐至 1000 首，告别只导入 100 首！）
           rawSongs = [];
@@ -21865,7 +24174,7 @@ function _fetchKugouByGlobalCollectionId() {
           break;
         case 12:
           _context124.p = 12;
-          _t94 = _context124.v;
+          _t96 = _context124.v;
         case 13:
           if (rawSongs.length) {
             _context124.n = 21;
@@ -21932,7 +24241,7 @@ function _fetchKugouByGlobalCollectionId() {
           break;
         case 20:
           _context124.p = 20;
-          _t95 = _context124.v;
+          _t97 = _context124.v;
         case 21:
           if (rawSongs.length) {
             _context124.n = 22;
@@ -21968,7 +24277,7 @@ function fetchKugouByGcidChain(_x115, _x116) {
 }
 function _fetchKugouByGcidChain() {
   _fetchKugouByGcidChain = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee124(gcid, chain) {
-    var listInfo, allSongs, pg, params, r, d, songs, plTitle, tracks, _t96;
+    var listInfo, allSongs, pg, params, r, d, songs, plTitle, tracks, _t98;
     return _regenerator().w(function (_context125) {
       while (1) switch (_context125.p = _context125.n) {
         case 0:
@@ -22062,7 +24371,7 @@ function _fetchKugouByGcidChain() {
           });
         case 10:
           _context125.p = 10;
-          _t96 = _context125.v;
+          _t98 = _context125.v;
           return _context125.a(2, null);
       }
     }, _callee124, null, [[1, 10]]);
@@ -22074,7 +24383,7 @@ function fetchKugouByChain(_x117) {
 }
 function _fetchKugouByChain() {
   _fetchKugouByChain = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee125(chain) {
-    var r, d, byChain, byGcid, plTitle, tracks, _t97;
+    var r, d, byChain, byGcid, plTitle, tracks, _t99;
     return _regenerator().w(function (_context126) {
       while (1) switch (_context126.p = _context126.n) {
         case 0:
@@ -22159,7 +24468,7 @@ function _fetchKugouByChain() {
           break;
         case 12:
           _context126.p = 12;
-          _t97 = _context126.v;
+          _t99 = _context126.v;
         case 13:
           return _context126.a(2, null);
       }
@@ -22172,7 +24481,7 @@ function fetchKugouBySpecialId(_x118) {
 }
 function _fetchKugouBySpecialId() {
   _fetchKugouBySpecialId = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee126(specialId) {
-    var allArr, pg, params, r, arr, tracks, _t98;
+    var allArr, pg, params, r, arr, tracks, _t100;
     return _regenerator().w(function (_context127) {
       while (1) switch (_context127.p = _context127.n) {
         case 0:
@@ -22254,7 +24563,7 @@ function _fetchKugouBySpecialId() {
           });
         case 10:
           _context127.p = 10;
-          _t98 = _context127.v;
+          _t100 = _context127.v;
           return _context127.a(2, null);
       }
     }, _callee126, null, [[1, 10]]);
@@ -22267,7 +24576,7 @@ function fetchKugouCodePlaylist(_x119) {
 }
 function _fetchKugouCodePlaylist() {
   _fetchKugouCodePlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee127(rawCodeOrUrl) {
-    var m, kgCode, step1, d1, info, byGcid, bySp, rawSongs, targetCnt, maxPages, pagedSongs, pg, step2, chunk, plTitle, tracks, _t99;
+    var m, kgCode, step1, d1, info, byGcid, bySp, rawSongs, targetCnt, maxPages, pagedSongs, pg, step2, chunk, plTitle, tracks, _t101;
     return _regenerator().w(function (_context128) {
       while (1) switch (_context128.p = _context128.n) {
         case 0:
@@ -22423,7 +24732,7 @@ function _fetchKugouCodePlaylist() {
           });
         case 18:
           _context128.p = 18;
-          _t99 = _context128.v;
+          _t101 = _context128.v;
           return _context128.a(2, null);
       }
     }, _callee127, null, [[2, 18]]);
@@ -22436,7 +24745,7 @@ function fetchKugouSharePlaylist(_x120) {
 }
 function _fetchKugouSharePlaylist() {
   _fetchKugouSharePlaylist = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee129(rawInput) {
-    var text, urlMatch, startUrl, tryExtractFromUrlOrText, _tryExtractFromUrlOrText, direct, r, fromFinal, html, fromHtml, titleMatch, plTitle, pairs, _seen, fnReg, m, raw, k, tracks, _t100;
+    var text, urlMatch, startUrl, tryExtractFromUrlOrText, _tryExtractFromUrlOrText, direct, r, fromFinal, html, fromHtml, titleMatch, plTitle, pairs, _seen, fnReg, m, raw, k, tracks, _t102;
     return _regenerator().w(function (_context130) {
       while (1) switch (_context130.p = _context130.n) {
         case 0:
@@ -22721,7 +25030,7 @@ function _fetchKugouSharePlaylist() {
           break;
         case 11:
           _context130.p = 11;
-          _t100 = _context130.v;
+          _t102 = _context130.v;
         case 12:
           return _context130.a(2, null);
       }
@@ -22808,7 +25117,7 @@ function startLocalApkUpdate() {
 }
 function _startLocalApkUpdate() {
   _startLocalApkUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee130() {
-    var res, _t101;
+    var res, _t103;
     return _regenerator().w(function (_context131) {
       while (1) switch (_context131.p = _context131.n) {
         case 0:
@@ -22843,8 +25152,8 @@ function _startLocalApkUpdate() {
           break;
         case 4:
           _context131.p = 4;
-          _t101 = _context131.v;
-          showMiniNotice('本地更新失败：' + (_t101 && _t101.message ? _t101.message : '请选择正确的 APK 文件'));
+          _t103 = _context131.v;
+          showMiniNotice('本地更新失败：' + (_t103 && _t103.message ? _t103.message : '请选择正确的 APK 文件'));
         case 5:
           return _context131.a(2);
       }
@@ -23189,7 +25498,7 @@ function startAutoDownloadUpdate() {
 }
 function _startAutoDownloadUpdate() {
   _startAutoDownloadUpdate = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee135() {
-    var apkUrl, btn, progWrap, progFill, progStage, progPct, res, _t102;
+    var apkUrl, btn, progWrap, progFill, progStage, progPct, res, _t104;
     return _regenerator().w(function (_context136) {
       while (1) switch (_context136.p = _context136.n) {
         case 0:
@@ -23238,8 +25547,8 @@ function _startAutoDownloadUpdate() {
           break;
         case 5:
           _context136.p = 5;
-          _t102 = _context136.v;
-          setUpdateStatusUI('下载失败', '下载受阻（' + (_t102 && _t102.message ? _t102.message : '网络波动') + '），可稍后重试。', 'err');
+          _t104 = _context136.v;
+          setUpdateStatusUI('下载失败', '下载受阻（' + (_t104 && _t104.message ? _t104.message : '网络波动') + '），可稍后重试。', 'err');
           showMiniNotice('自动下载失败，请稍后重试');
         case 6:
           _context136.p = 6;
@@ -23485,6 +25794,7 @@ function openFullPlayerFromCollapsed() {
     var accumDown = 0;
     var accumUp = 0;
     var rafId = null;
+    var fabCheckTimer = null;
     sc.addEventListener('scroll', function () {
       if (rafId) return;
       rafId = requestAnimationFrame(function () {
@@ -23527,7 +25837,13 @@ function openFullPlayerFromCollapsed() {
           }
         }
         lastTop = curTop;
-        updateLocatePlayingFab();
+        // 避免在 120Hz 活跃滚动帧中调用 getBoundingClientRect，节流至滚动停顿/间隔 140ms 后更新定位浮标
+        if (!fabCheckTimer) {
+          fabCheckTimer = setTimeout(function () {
+            fabCheckTimer = null;
+            updateLocatePlayingFab();
+          }, 140);
+        }
       });
     }, {
       passive: true
@@ -23962,7 +26278,7 @@ function openPersonalizeDrawer() {
   }
   selectCoverStyle(state.coverStyle || 'vinyl', true);
   selectPlayRingMode(state.playRingMode || 'show', true);
-  selectSurfaceStyle(state.surfaceStyle || 'solid', true);
+  selectSurfaceStyle(state.surfaceStyle || 'glass', true);
   updatePersonalizeSummaryUI();
   openBackdrop();
   var drawer = document.getElementById('personalizeDrawer');
@@ -24108,7 +26424,7 @@ function handleLocalPluginFiles(_x123) {
 }
 function _handleLocalPluginFiles() {
   _handleLocalPluginFiles = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee136(evt) {
-    var files, activeCount, addedCount, i, file, text, baseName, parsed, _r4, r, _t103, _t104;
+    var files, activeCount, addedCount, i, file, text, baseName, parsed, _r6, r, _t105, _t106;
     return _regenerator().w(function (_context137) {
       while (1) switch (_context137.p = _context137.n) {
         case 0:
@@ -24144,16 +26460,16 @@ function _handleLocalPluginFiles() {
             _context137.n = 6;
             break;
           }
-          _r4 = installSinglePluginCode(parsed.name || baseName, 'local://' + file.name, parsed.version || 'v1.0', text);
+          _r6 = installSinglePluginCode(parsed.name || baseName, 'local://' + file.name, parsed.version || 'v1.0', text);
           addedCount++;
-          if (_r4.activated) activeCount++;
+          if (_r6.activated) activeCount++;
           return _context137.a(3, 10);
         case 6:
           _context137.n = 8;
           break;
         case 7:
           _context137.p = 7;
-          _t103 = _context137.v;
+          _t105 = _context137.v;
         case 8:
           r = installSinglePluginCode(baseName, 'local://' + file.name, 'v1.0', text);
           addedCount++;
@@ -24162,7 +26478,7 @@ function _handleLocalPluginFiles() {
           break;
         case 9:
           _context137.p = 9;
-          _t104 = _context137.v;
+          _t106 = _context137.v;
         case 10:
           i++;
           _context137.n = 2;
@@ -24271,7 +26587,7 @@ function confirmInstallPluginFromUrl() {
 }
 function _confirmInstallPluginFromUrl() {
   _confirmInstallPluginFromUrl = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee140() {
-    var input, url, addedCount, activeCount, fetchRawText, _fetchRawText, installSingleJsPlugin, _installSingleJsPlugin, txt, json, r, list, i, item, pName, cleanSeg, finalName, latest, reason, _t107;
+    var input, url, addedCount, activeCount, fetchRawText, _fetchRawText, installSingleJsPlugin, _installSingleJsPlugin, txt, json, r, list, i, item, pName, cleanSeg, finalName, latest, reason, _t109;
     return _regenerator().w(function (_context141) {
       while (1) switch (_context141.p = _context141.n) {
         case 0:
@@ -24300,7 +26616,7 @@ function _confirmInstallPluginFromUrl() {
           };
           _fetchRawText = function _fetchRawText3() {
             _fetchRawText = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee138(targetUrl) {
-              var _r5, _r6, _t105, _t106;
+              var _r7, _r8, _t107, _t108;
               return _regenerator().w(function (_context139) {
                 while (1) switch (_context139.p = _context139.n) {
                   case 0:
@@ -24311,31 +26627,31 @@ function _confirmInstallPluginFromUrl() {
                     _context139.n = 1;
                     return nativeBridge.httpGet(targetUrl, 9500);
                   case 1:
-                    _r5 = _context139.v;
-                    return _context139.a(2, _r5 && _r5.ok ? _r5.body : '');
+                    _r7 = _context139.v;
+                    return _context139.a(2, _r7 && _r7.ok ? _r7.body : '');
                   case 2:
                     _context139.p = 2;
                     _context139.n = 3;
                     return fetchWithTimeout(targetUrl, 7000);
                   case 3:
-                    _r6 = _context139.v;
-                    if (!_r6.ok) {
+                    _r8 = _context139.v;
+                    if (!_r8.ok) {
                       _context139.n = 5;
                       break;
                     }
                     _context139.n = 4;
-                    return _r6.text();
+                    return _r8.text();
                   case 4:
-                    _t105 = _context139.v;
+                    _t107 = _context139.v;
                     _context139.n = 6;
                     break;
                   case 5:
-                    _t105 = '';
+                    _t107 = '';
                   case 6:
-                    return _context139.a(2, _t105);
+                    return _context139.a(2, _t107);
                   case 7:
                     _context139.p = 7;
-                    _t106 = _context139.v;
+                    _t108 = _context139.v;
                     return _context139.a(2, '');
                 }
               }, _callee138, null, [[2, 7]]);
@@ -24407,7 +26723,7 @@ function _confirmInstallPluginFromUrl() {
           break;
         case 9:
           _context141.p = 9;
-          _t107 = _context141.v;
+          _t109 = _context141.v;
         case 10:
           _context141.n = 12;
           break;

@@ -247,6 +247,51 @@ public final class NativeStreamResolver {
                     java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:^|;\\s*)(?:uin|p_uin)=o?(\\d+)").matcher(qqCookie);
                     if (m.find() && m.group(1) != null) uin = m.group(1);
                 }
+                Map<String, String> headers = new HashMap<>();
+                headers.put("Content-Type", "application/json");
+                headers.put("Referer", "https://y.qq.com/");
+                headers.put("User-Agent", DESKTOP_UA);
+                if (qqCookie != null && !qqCookie.trim().isEmpty()) {
+                    headers.put("Cookie", qqCookie.trim());
+                }
+
+                // 先探测真实 media_mid（原代码误用 songMid+songMid 导致 CgiGetVkey 恒返回空 purl）
+                String mediaMid = songMid;
+                try {
+                    JSONObject probeParam = new JSONObject();
+                    probeParam.put("guid", "10000");
+                    probeParam.put("songmid", new JSONArray().put(songMid));
+                    probeParam.put("songtype", new JSONArray().put(0));
+                    probeParam.put("uin", uin);
+                    probeParam.put("loginflag", 1);
+                    probeParam.put("platform", "20");
+                    JSONObject probeReq = new JSONObject();
+                    probeReq.put("module", "vkey.GetVkeyServer");
+                    probeReq.put("method", "CgiGetVkey");
+                    probeReq.put("param", probeParam);
+                    JSONObject probeComm = new JSONObject();
+                    probeComm.put("uin", uin);
+                    probeComm.put("format", "json");
+                    probeComm.put("ct", 24);
+                    probeComm.put("cv", 0);
+                    JSONObject probePayload = new JSONObject();
+                    probePayload.put("req_0", probeReq);
+                    probePayload.put("comm", probeComm);
+                    String pResp = httpText("POST", "https://u.y.qq.com/cgi-bin/musicu.fcg", probePayload.toString(), headers, 5500);
+                    if (pResp != null && !pResp.isEmpty()) {
+                        JSONObject pRoot = new JSONObject(pResp);
+                        JSONObject pData = pRoot.optJSONObject("req_0") != null ? pRoot.optJSONObject("req_0").optJSONObject("data") : null;
+                        JSONArray pInfos = pData != null ? pData.optJSONArray("midurlinfo") : null;
+                        JSONObject pInfo = (pInfos != null && pInfos.length() > 0) ? pInfos.optJSONObject(0) : null;
+                        if (pInfo != null) {
+                            String fn = pInfo.optString("filename", "");
+                            java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^[A-Z]\\d{3}([0-9A-Za-z]{12,18})\\.").matcher(fn);
+                            if (mm.find() && mm.group(1) != null) mediaMid = mm.group(1);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+
                 String[] prefixes = ("999".equals(prefBr) || "740".equals(prefBr))
                         ? new String[]{"F000", "M800", "M500", "C400"}
                         : new String[]{"M800", "M500", "C400"};
@@ -258,7 +303,7 @@ public final class NativeStreamResolver {
                 JSONArray songmids = new JSONArray();
                 JSONArray songtypes = new JSONArray();
                 for (int i = 0; i < prefixes.length; i++) {
-                    filenames.put(prefixes[i] + songMid + songMid + exts[i]);
+                    filenames.put(prefixes[i] + mediaMid + exts[i]);
                     songmids.put(songMid);
                     songtypes.put(0);
                 }
@@ -286,13 +331,6 @@ public final class NativeStreamResolver {
                 payload.put("req_0", req0);
                 payload.put("comm", comm);
 
-                Map<String, String> headers = new HashMap<>();
-                headers.put("Content-Type", "application/json");
-                headers.put("Referer", "https://y.qq.com/");
-                headers.put("User-Agent", DESKTOP_UA);
-                if (qqCookie != null && !qqCookie.trim().isEmpty()) {
-                    headers.put("Cookie", qqCookie.trim());
-                }
                 String resp = httpText("POST", "https://u.y.qq.com/cgi-bin/musicu.fcg", payload.toString(), headers, 7000);
                 if (resp != null && !resp.isEmpty()) {
                     JSONObject root = new JSONObject(resp);
@@ -317,22 +355,29 @@ public final class NativeStreamResolver {
             } catch (Throwable ignored) {
             }
 
-            // 2) vkeys 通道（必须传 mid，仅放行完整版、拒绝 RS02 试听片段）
-            try {
-                String qUrl = VKEYS_BASE + "/tencent?mid=" + URLEncoder.encode(songMid, "UTF-8") + "&quality=8";
-                String resp = httpText("GET", qUrl, null, null, 6500);
-                if (resp != null && !resp.isEmpty()) {
-                    JSONObject root = new JSONObject(resp);
-                    JSONObject d = root.optJSONObject("data");
-                    if (d != null) {
-                        String u = d.optString("url", "");
-                        String qLabel = d.optString("quality", "");
-                        if (u.startsWith("http") && !u.contains("/RS02") && !qLabel.contains("试听")) {
-                            return new ResolvedStream(u.replaceFirst("^http://", "https://"), "https://y.qq.com/", DESKTOP_UA, "vkeys-tencent");
+            // 2) vkeys 通道（质量级联降档 8 -> 6 -> 4，优先放行完整版、拒绝 RS02 试听）
+            int[] qualities = ("999".equals(prefBr) || "740".equals(prefBr))
+                    ? new int[]{10, 8, 6, 4}
+                    : new int[]{8, 6, 4};
+            for (int qVal : qualities) {
+                try {
+                    String qUrl = VKEYS_BASE + "/tencent?mid=" + URLEncoder.encode(songMid, "UTF-8") + "&quality=" + qVal;
+                    String resp = httpText("GET", qUrl, null, null, 6500);
+                    if (resp != null && !resp.isEmpty()) {
+                        JSONObject root = new JSONObject(resp);
+                        if (root.optInt("code", 0) != 200) continue;
+                        JSONObject d = root.optJSONObject("data");
+                        if (d != null) {
+                            String u = d.optString("url", "");
+                            String qLabel = d.optString("quality", "");
+                            if (u.startsWith("http")) {
+                                if (u.contains("/RS02") || qLabel.contains("试听")) break;
+                                return new ResolvedStream(u.replaceFirst("^http://", "https://"), "https://y.qq.com/", DESKTOP_UA, "vkeys-tencent");
+                            }
                         }
                     }
+                } catch (Throwable ignored) {
                 }
-            } catch (Throwable ignored) {
             }
         }
         return null;
