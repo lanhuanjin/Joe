@@ -43,6 +43,7 @@ public final class NativeStreamResolver {
         public String jooxId = "";
         public String tencentId = "";
         public String tencentMid = "";
+        public String kuwoId = "";
         public String bvid = "";
         public String audioUrl = "";
         public long audioUrlTs = 0L;
@@ -67,6 +68,7 @@ public final class NativeStreamResolver {
             t.jooxId = o.optString("jooxId", "");
             t.tencentId = o.optString("tencentId", "");
             t.tencentMid = o.optString("tencentMid", "");
+            t.kuwoId = o.optString("kuwoId", "");
             t.bvid = o.optString("bvid", "");
             t.audioUrl = o.optString("audioUrl", "");
             t.audioUrlTs = t.audioUrl.startsWith("http") ? System.currentTimeMillis() : 0L;
@@ -119,14 +121,14 @@ public final class NativeStreamResolver {
         }
 
         // 2.5) 若指定源暂不可用，再按曲目携带的其他已知平台 ID 兜底直连
-        String[] fallbackProvs = new String[]{"joox", "netease", "tencent", "bilibili"};
+        String[] fallbackProvs = new String[]{"joox", "netease", "tencent", "kuwo", "bilibili"};
         for (String fp : fallbackProvs) {
             if (fp.equals(prefProv)) continue;
             ResolvedStream rs = resolveByProvider(fp, track, neteaseCookie, qqCookie, pref);
             if (rs != null) return cacheAndReturn(track, rs);
         }
 
-        // 3) 跨源后台原唱自愈：原平台 VIP/失效时，自动检索 JOOX（腾讯系母带）与网易云原版，保锁屏不断播！
+        // 3) 跨源后台原唱自愈：原平台 VIP/失效时，自动检索 JOOX（腾讯系母带）、网易云与酷我原版，保锁屏不断播！
         String q = buildCleanSearchQuery(track.title, track.artist);
         if (!q.isEmpty()) {
             ResolvedStream jooxMatch = searchAndResolveGd("joox", q, track.title, track.artist, pref);
@@ -134,6 +136,9 @@ public final class NativeStreamResolver {
 
             ResolvedStream neteaseMatch = searchAndResolveGd("netease", q, track.title, track.artist, pref);
             if (neteaseMatch != null) return cacheAndReturn(track, neteaseMatch);
+
+            ResolvedStream kuwoMatch = searchAndResolveGd("kuwo", q, track.title, track.artist, pref);
+            if (kuwoMatch != null) return cacheAndReturn(track, kuwoMatch);
 
             ResolvedStream biliMatch = searchAndResolveBilibili(q, track.title, track.artist);
             if (biliMatch != null) return cacheAndReturn(track, biliMatch);
@@ -190,10 +195,21 @@ public final class NativeStreamResolver {
             }
             return null;
         }
-        if ("kuwo".equals(prov) || "kugou".equals(prov)) {
-            String gid = prov.equals(track.provider) ? track.providerTrackId : "";
+        if ("kuwo".equals(prov)) {
+            String kid = !track.kuwoId.isEmpty() ? track.kuwoId
+                    : ("kuwo".equals(track.provider) ? track.providerTrackId : "");
+            if (!kid.isEmpty()) {
+                ResolvedStream kwGd = resolveGdUrl("kuwo", kid, pref);
+                if (kwGd != null) return kwGd;
+                ResolvedStream kwPub = resolveKuwoPublicUrl(kid);
+                if (kwPub != null) return kwPub;
+            }
+            return null;
+        }
+        if ("kugou".equals(prov)) {
+            String gid = "kugou".equals(track.provider) ? track.providerTrackId : "";
             if (!gid.isEmpty()) {
-                return resolveGdUrl(prov, gid, pref);
+                return resolveGdUrl("kugou", gid, pref);
             }
             return null;
         }
@@ -469,6 +485,27 @@ public final class NativeStreamResolver {
     }
 
     @Nullable
+    private static ResolvedStream resolveKuwoPublicUrl(String rawId) {
+        if (rawId == null || rawId.trim().isEmpty()) return null;
+        try {
+            String rid = rawId.trim().replaceFirst("^MUSIC_", "");
+            String url = "https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_"
+                    + URLEncoder.encode(rid, "UTF-8") + "&format=mp3&response=url";
+            Map<String, String> h = new HashMap<>();
+            h.put("Referer", "https://www.kuwo.cn/");
+            String resp = httpText("GET", url, null, h, 6000);
+            if (resp != null) {
+                String trimmed = resp.trim();
+                if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    return new ResolvedStream(trimmed.replaceFirst("^http://", "https://"), "https://www.kuwo.cn/", MOBILE_UA, "kuwo-public");
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
     private static ResolvedStream resolveMetingNetease(String neteaseId) {
         if (neteaseId == null || !neteaseId.matches("\\d+")) return null;
         HttpURLConnection conn = null;
@@ -680,8 +717,8 @@ public final class NativeStreamResolver {
         return (t + " " + a).trim();
     }
 
-    private static final String TRAD_CHARS = "愛錯聽說説聲傷夢戀遺離開關飛雲風淚還沒這為與雙獨溫暖紅藍黃歲舊樂語華國體覺變轉遠精選單純紀念專輯臺馬龍區廣東粵會場動畫面電頭髮發願邊界際時間長樣閃陽陰隨難無過給裡裏總斷寫讀認識試謝誰該調談賣買輕載連遲達適錄鏡鎖鐘鐵鋼鑽寶貝煙塵霧橋樹葉島灣櫻蘭鈴銀萬學張強歸當徹恆悅惡驚懼慘慣應懷懸戲戶擴擔擁換據捲擇擋損採搶護擊數決淨滿激濃濤燈煉煩燒營燦環現產瘋療監盤眾確碼禮種穩窮競筆節範簡類緊級紙細絡經統絲絕維網編練緣縱繼續繩繪職腸臉臨舉艦裝補觀規視覽觸訂記設許評詳誇誌誤請論諾議譯負財責質貨貴費資賞賠賺賽贊贏躍蹤車軍軟輝輩輸辭辦農郵鄭鄰閒閱隊階閉隱靈靜頂項順須預領頻題額顏顯飄飾養館驅駛驕驗鮮鳥鳳鳴麗麥點黨齊齡龜藝億僅從儀們價優傳倫側偵倆個備劃劇創勁勞勢勵勸醫員啞喚喪喬嘗嚴壞堅塊報執墊墜墮墳牆處複夠獎奧奮妝媽姊婦娛嬌嬰爭習鄉亂虧壓厭厲參叢嘆啟吳吶孫陳周鄧蔡蘇楊羅劉趙蕭盧蔣韓韋譚鍾鄺許賴鄒竇顧伊傑澤凱瑋駿軒鵬榮偉穎韻潔瑩瑤珊薇蓮樺楓銘鈞鴻鶴鷹鷗嶼嶽巔峽淵溪淺遙迴覓晝曉惜憐恨哭笑悲祕擱謙憶後";
-    private static final String SIMP_CHARS = "爱错听说说声伤梦恋遗离开关飞云风泪还没这为与双独温暖红蓝黄岁旧乐语华国体觉变转远精选单纯纪念专辑台马龙区广东粤会场动画面电头发发愿边界际时间长样闪阳阴随难无过给里里总断写读认识试谢谁该调谈买卖轻载连迟达适录镜锁钟铁钢钻宝贝烟尘雾桥树叶岛湾樱兰铃银万学张强归当彻恒悦恶惊惧惨惯应怀悬戏户扩担拥换据卷择挡损采抢护击数决净满激浓涛灯炼烦烧营灿环现产疯疗监盘众确码礼种稳穷竞笔节范简类紧级纸细络经统丝绝维网编练缘纵继续绳绘职肠脸临举舰装补观规视览触订记设许评详夸志误请论诺议译负财责质货贵费资赏赔赚赛赞赢跃踪车军软辉辈输辞办农邮郑邻闲阅队阶闭隐灵静顶项顺须预领频题额颜显飘饰养馆驱驶骄验鲜鸟凤鸣丽麦点党齐龄龟艺亿仅从仪们价优传伦侧侦俩个备划剧创劲劳势励劝医员哑唤丧乔尝严坏坚块报执垫坠堕坟墙处复够奖奥奋妆妈姊妇娱娇婴争习乡乱亏压厌厉参丛叹启吴呐孙陈周邓蔡苏杨罗刘赵萧卢蒋韩韦谭钟邝许赖邹窦顾伊杰泽凯玮骏轩鹏荣伟颖韵洁莹瑶珊薇莲桦枫铭钧鸿鹤鹰鸥屿岳巅峡渊溪浅遥回觅昼晓惜怜恨哭笑悲秘搁谦忆后";
+    private static final String TRAD_CHARS = "愛錯聽說説聲傷夢戀遺離開關飛雲風淚還沒這為與雙獨溫暖紅藍黃歲舊樂語華國體覺變轉遠精選單純紀念專輯臺馬龍區廣東粵會場動畫面電頭髮發願邊界際時間長樣閃陽陰隨難無過給裡裏總斷寫讀認識試謝誰該調談賣買輕載連遲達適錄鏡鎖鐘鐵鋼鑽寶貝煙塵霧橋樹葉島灣櫻蘭鈴銀萬學張強歸當徹恆悅惡驚懼慘慣應懷懸戲戶擴擔擁換據捲擇擋損採搶護擊數決淨滿激濃濤燈煉煩燒營燦環現產瘋療監盤眾確碼禮種穩窮競筆節範簡類緊級紙細絡經統絲絕維網編練緣縱繼續繩繪職腸臉臨舉艦裝補觀規視覽觸訂記設許評詳誇誌誤請論諾議譯負財責質貨貴費資賞賠賺賽贊贏躍蹤車軍軟輝輩輸辭辦農郵鄭鄰閒閱隊階閉隱靈靜頂項順須預領頻題額顏顯飄飾養館驅駛驕驗鮮鳥鳳鳴麗麥點黨齊齡龜藝億僅從儀們價優傳倫側偵倆個備劃劇創勁勞勢勵勸醫員啞喚喪喬嘗嚴壞堅塊報執墊墜墮墳牆處複夠獎奧奮妝媽姊婦娛嬌嬰爭習鄉亂虧壓厭厲參叢嘆啟吳吶孫陳周鄧蔡蘇楊羅劉趙蕭盧蔣韓韋譚鍾鄺許賴鄒竇顧伊傑澤凱瑋駿軒鵬榮偉穎韻潔瑩瑤珊薇蓮樺楓銘鈞鴻鶴鷹鷗嶼嶽巔峽淵溪淺遙迴覓晝曉惜憐恨哭笑悲祕擱謙憶後騰緯綠對團詠鋒兒樑聖彥";
+    private static final String SIMP_CHARS = "爱错听说说声伤梦恋遗离开关飞云风泪还没这为与双独温暖红蓝黄岁旧乐语华国体觉变转远精选单纯纪念专辑台马龙区广东粤会场动画面电头发发愿边界际时间长样闪阳阴随难无过给里里总断写读认识试谢谁该调谈买卖轻载连迟达适录镜锁钟铁钢钻宝贝烟尘雾桥树叶岛湾樱兰铃银万学张强归当彻恒悦恶惊惧惨惯应怀悬戏户扩担拥换据卷择挡损采抢护击数决净满激浓涛灯炼烦烧营灿环现产疯疗监盘众确码礼种稳穷竞笔节范简类紧级纸细络经统丝绝维网编练缘纵继续绳绘职肠脸临举舰装补观规视览触订记设许评详夸志误请论诺议译负财责质货贵费资赏赔赚赛赞赢跃踪车军软辉辈输辞办农邮郑邻闲阅队阶闭隐灵静顶项顺须预领频题额颜显飘饰养馆驱驶骄验鲜鸟凤鸣丽麦点党齐龄龟艺亿仅从仪们价优传伦侧侦俩个备划剧创劲劳势励劝医员哑唤丧乔尝严坏坚块报执垫坠堕坟墙处复够奖奥奋妆妈姊妇娱娇婴争习乡乱亏压厌厉参丛叹启吴呐孙陈周邓蔡苏杨罗刘赵萧卢蒋韩韦谭钟邝许赖邹窦顾伊杰泽凯玮骏轩鹏荣伟颖韵洁莹瑶珊薇莲桦枫铭钧鸿鹤鹰鸥屿岳巅峡渊溪浅遥回觅昼晓惜怜恨哭笑悲秘搁谦忆后腾纬绿对团咏锋儿梁圣彦";
 
     private static String normText(String s) {
         if (s == null) return "";

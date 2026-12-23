@@ -21,11 +21,11 @@ import java.nio.ByteOrder;
  */
 @OptIn(markerClass = UnstableApi.class)
 public class SpectrumAudioProcessor extends BaseAudioProcessor {
-    public static final int BAND_COUNT = 16;
+    public static final int BAND_COUNT = 32;
     private static final int FFT_SIZE = 1024;
     private static final long MIN_EMIT_INTERVAL_MS = 33L; // ~30Hz
     private static final float MIN_FREQ = 40f;
-    private static final float MAX_FREQ = 16000f;
+    private static final float MAX_FREQ = 15000f;
 
     public interface SpectrumListener {
         void onSpectrumFrame(float[] bands, float rmsDb);
@@ -226,14 +226,13 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                 cnt++;
             }
             float raw = cnt > 0 ? (peak * 0.72f + (sum / cnt) * 0.28f) : 0f;
-            // 保留每首歌自身的真实动态差异与瞬态爆发力（鼓点/人声起落干脆利落，绝不糊成一团！）
+            // 32 频段高动态对比：静音低谷干脆回落，真实鼓点与人声峰值清晰弹出！
             float tilt = (float) Math.pow(2.0, b * (Math.log(MAX_FREQ / MIN_FREQ) / Math.log(2.0)) / BAND_COUNT * 0.46);
             float db = (float) (20.0 * Math.log10(Math.max(1e-7, raw * tilt)));
             float lin = Math.max(0f, Math.min(1f, (db + 54f) / 48f));
-            // 扩张动态范围：弱音低伏、强拍冲顶，鼓点与人声层次分明
-            float norm = (float) Math.pow(lin, 1.48);
+            float norm = (float) Math.pow(lin, 1.55);
             float prev = smoothedBands[b];
-            float alpha = norm > prev ? 0.88f : 0.42f;
+            float alpha = norm > prev ? 0.90f : 0.48f;
             smoothedBands[b] = prev + (norm - prev) * alpha;
             out[b] = smoothedBands[b];
         }

@@ -172,6 +172,20 @@
             </div>
           </div>
 
+          <!-- 顶部艺人直达液态玻璃卡（搜索歌手时自动浮现，一键直达艺人主页） -->
+          <div id="searchArtistCard" class="search-artist-direct-card hidden" onclick="openSearchedArtistDirect()" role="button" tabindex="0">
+            <div class="search-artist-avatar-wrap">
+              <img id="searchArtistAvatar" class="search-artist-avatar" referrerpolicy="no-referrer" decoding="async" alt="" />
+            </div>
+            <div class="min-w-0 flex-1">
+              <div id="searchArtistName" class="search-artist-name truncate"></div>
+              <div id="searchArtistSub" class="search-artist-sub truncate">艺人 · 点击查看全部热门歌曲与专辑</div>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 opacity-45">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+          </div>
+
           <!-- 搜索结果列表 -->
           <div id="searchResultList" class="am-track-list"></div>
         </section>
@@ -261,6 +275,22 @@
                   完成
                 </button>
                 <button
+                  id="libLayoutToggleBtn"
+                  type="button"
+                  onclick="cycleLibraryLayoutMode()"
+                  aria-label="切换排版"
+                  title="切换歌单排版"
+                  class="lib-layout-btn w-7 h-7 rounded-full coda-card flex items-center justify-center active:scale-90 transition-transform"
+                  style="color: var(--text-sub);"
+                >
+                  <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                    <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                    <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                  </svg>
+                </button>
+                <button
                   id="libraryMoreMenuBtn"
                   type="button"
                   onclick="toggleLibraryMorePopover(event)"
@@ -294,8 +324,18 @@
                 </div>
               </div>
             </div>
-            <div id="libraryPlaylistSegments" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
-            <div id="libraryPlaylistsGrid" class="grid grid-cols-2 gap-3.5"></div>
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <div id="libraryPlaylistSegments" class="flex items-center gap-1.5 shrink-0"></div>
+              <button
+                id="libFilterFavArtistsBtn"
+                type="button"
+                onclick="setLibraryPlaylistFilter('artists')"
+                class="lib-filter-chip shrink-0"
+              >
+                收藏的艺人 (<span id="libFavArtistCount">0</span>)
+              </button>
+            </div>
+            <div id="libraryPlaylistsGrid" class="lib-layout-grid2"></div>
             <div id="libraryPlaylistsExpandWrap" class="hidden pt-1 text-center"></div>
           </div>
         </section>
@@ -523,7 +563,7 @@
           </div>
         </div>
 
-        <div class="playlist-detail-scroll flex-1 overflow-y-auto no-scrollbar space-y-5">
+        <div class="playlist-detail-scroll flex-1 overflow-y-auto no-scrollbar">
           <!-- Apple Music iOS 26 居中沉浸式艺人主页全幅头图（严格仅保留真实功能三键：随机 / 播放 / 收藏） -->
           <div id="artistHeroStage" class="artist-hero-stage hidden">
             <img id="artistHeroBgImg" class="artist-hero-img" referrerpolicy="no-referrer" alt="" />
@@ -554,8 +594,8 @@
                   aria-label="播放艺人热门歌曲"
                   class="artist-hero-play-circle rounded-full flex items-center justify-center active:scale-95 transition-transform"
                 >
-                  <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" style="transform: translateX(1.5px);">
-                    <polygon points="7 4.5 20 12 7 19.5 7 4.5"></polygon>
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="transform: translateX(1.5px);">
+                    <path d="M6.5 4.2c0-1.15 1.24-1.88 2.25-1.32l11.5 6.8c.98.58.98 2.06 0 2.64l-11.5 6.8C7.74 19.68 6.5 18.95 6.5 17.8V4.2z"></path>
                   </svg>
                 </button>
                 <button
@@ -578,7 +618,7 @@
             <div class="editorial-hero-visual">
               <img id="editorialHeroCoverImg" class="editorial-hero-img hidden" referrerpolicy="no-referrer" alt="" />
               <div id="editorialHeroHeartArt" class="editorial-hero-heart-art" aria-hidden="true">
-                <svg class="editorial-hero-heart-svg" width="118" height="118" viewBox="0 0 24 24" fill="currentColor">
+                <svg class="editorial-hero-heart-svg" width="136" height="136" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
                 </svg>
               </div>
@@ -1194,7 +1234,7 @@
         </div>
 
         <!-- 底部播放控制区（歌词模式 1 秒无操作自动丝滑隐藏，轻触底部或滚动歌词即刻唤起） -->
-        <div id="fullPlayerControls" class="full-player-controls px-6 pt-2 pb-6 shrink-0 space-y-4 relative">
+        <div id="fullPlayerControls" class="full-player-controls px-6 shrink-0 space-y-4 relative">
           <div>
             <div id="smoothSeekWrap" class="smooth-seek-wrap">
               <div id="smoothSeekTrack" class="smooth-seek-track">
@@ -1236,16 +1276,16 @@
               class="w-10 h-10 flex items-center justify-center"
               style="color: var(--text-sub);"
             >
-              <svg id="playModeSvg" class="mode-flow-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"></svg>
+              <svg id="playModeSvg" class="mode-flow-svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"></svg>
             </button>
 
             <button
               type="button"
               onclick="playPrevTrack(true)"
               aria-label="上一首"
-              class="w-11 h-11 flex items-center justify-center active:scale-90 transition-transform"
+              class="w-12 h-12 flex items-center justify-center active:scale-90 transition-transform"
             >
-              <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
                 <rect x="4.5" y="5" width="2.4" height="14" rx="1.1"></rect>
                 <path d="M18.8 5.4c.7-.45 1.6.05 1.6.88v11.44c0 .83-.9 1.33-1.6.88l-9.1-5.72a1.04 1.04 0 0 1 0-1.76l9.1-5.72z"></path>
               </svg>
@@ -1258,9 +1298,9 @@
               aria-label="播放或暂停"
               class="full-play-main-btn"
             >
-              <svg width="38" height="38" viewBox="0 0 24 24" fill="currentColor">
-                <path id="fullMorphLeft" d="M6.8,4.6 L19.8,12 L19.8,12 L6.8,19.4 Z"></path>
-                <path id="fullMorphRight" d="M13.5,8.6 L19.8,12 L19.8,12 L13.5,15.4 Z" opacity="0"></path>
+              <svg width="46" height="46" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="0.6" stroke-linejoin="round">
+                <path id="fullMorphLeft" d="M5.6,3.8 L20.2,12 L20.2,12 L5.6,20.2 Z"></path>
+                <path id="fullMorphRight" d="M14.2,8.4 L20.2,12 L20.2,12 L14.2,15.6 Z" opacity="0"></path>
               </svg>
             </button>
 
@@ -1268,9 +1308,9 @@
               type="button"
               onclick="playNextTrack(true)"
               aria-label="下一首"
-              class="w-11 h-11 flex items-center justify-center active:scale-90 transition-transform"
+              class="w-12 h-12 flex items-center justify-center active:scale-90 transition-transform"
             >
-              <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor">
+              <svg width="29" height="29" viewBox="0 0 24 24" fill="currentColor">
                 <rect x="17.1" y="5" width="2.4" height="14" rx="1.1"></rect>
                 <path d="M5.2 5.4c-.7-.45-1.6.05-1.6.88v11.44c0 .83.9 1.33 1.6.88l9.1-5.72a1.04 1.04 0 0 0 0-1.76L5.2 5.4z"></path>
               </svg>
@@ -1283,7 +1323,7 @@
               class="w-10 h-10 flex items-center justify-center active:scale-90 transition-transform"
               style="color: var(--text-sub);"
             >
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <line x1="4" y1="6" x2="15" y2="6"></line>
                 <line x1="4" y1="12" x2="13" y2="12"></line>
                 <line x1="4" y1="18" x2="11" y2="18"></line>
