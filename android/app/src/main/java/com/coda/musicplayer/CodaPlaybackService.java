@@ -66,6 +66,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider;
 import androidx.media3.session.MediaNotification;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
+import androidx.media3.session.MediaStyleNotificationHelper;
 
 import com.google.common.collect.ImmutableList;
 
@@ -486,14 +487,21 @@ public class CodaPlaybackService extends MediaSessionService {
     private void promoteToForegroundSafely() {
         if (mediaSession == null) return;
         try {
-            Notification notif = buildCenteredCustomNotification(mediaSession);
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIF_ID, notif);
-            }
+            // 统一交由 MediaSessionService 的 onUpdateNotification(mediaSession, true) 维护唯一 MediaStyle 通知 (NOTIF_ID=1001)，
+            // 杜绝额外 startForeground 未绑定 MediaStyle 通知导致 vivo OriginOS 锁屏出现双卡片！
+            onUpdateNotification(mediaSession, true);
             foregroundPromoted = true;
         } catch (Throwable ignored) {
+            try {
+                Notification notif = buildCenteredCustomNotification(mediaSession);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIF_ID, notif);
+                }
+                foregroundPromoted = true;
+            } catch (Throwable ignored2) {
+            }
         }
     }
 
@@ -812,6 +820,7 @@ public class CodaPlaybackService extends MediaSessionService {
         exoPlayer.prepare();
         exoPlayer.setPlayWhenReady(true);
         acquireWakeLockSafely();
+        if (originOsNativeIsland != null) originOsNativeIsland.cancelLegacyNotification();
         promoteToForegroundSafely();
         lastNotifProgressMs = 0L;
         ensureTickRunning();
@@ -1027,6 +1036,7 @@ public class CodaPlaybackService extends MediaSessionService {
         lastAdvanceWallMs = System.currentTimeMillis();
         nativeSeq++;
         rebuildSessionForActivePlayer();
+        if (originOsNativeIsland != null) originOsNativeIsland.cancelLegacyNotification();
         promoteToForegroundSafely();
         updateSnapshotState();
         CodaMediaPlugin.dispatchPlaybackTick(
@@ -1383,8 +1393,10 @@ public class CodaPlaybackService extends MediaSessionService {
         }
 
         if (superX != null) {
-            // SuperX 托管锁屏 / 通知中心 / 原子岛渲染：不再叠加 DecoratedCustomViewStyle，防止空白胶囊冲突
-            builder.addExtras(superX);
+            // 必须同时绑定 MediaStyle(session) + SuperX extras 到唯一 NOTIF_ID=1001，
+            // 让 Android / vivo OriginOS 识别为同一个 MediaSession 媒体通知，彻底杜绝锁屏双卡片与旧歌残留！
+            builder.setStyle(new MediaStyleNotificationHelper.MediaStyle(session))
+                    .addExtras(superX);
         } else {
             int progress = (int) Math.max(0L, Math.min(1000L, (posMs * 1000L) / Math.max(1000L, durMs)));
             String timeLabel = formatMs(posMs) + " / " + formatMs(durMs);
@@ -1947,6 +1959,7 @@ public class CodaPlaybackService extends MediaSessionService {
                     exoPlayer.prepare();
                     exoPlayer.setPlayWhenReady(true);
                     acquireWakeLockSafely();
+                    if (originOsNativeIsland != null) originOsNativeIsland.cancelLegacyNotification();
                     promoteToForegroundSafely();
                     if (nativeQueue.isEmpty() && sPendingQueuePayload != null && !sPendingQueuePayload.isEmpty()) {
                         syncNativeQueueFromJson(sPendingQueuePayload);

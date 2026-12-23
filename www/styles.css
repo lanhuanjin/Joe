@@ -1007,17 +1007,19 @@ html.ime-open .scroll-edge-bottom {
   transform: translate3d(0, -10px, 0) scale(0.84);
 }
 
-/* Apple Music 极简无框分隔线歌曲列表 & iOS Inset Grouped 分组容器 */
+/* Apple Music 极简无框呼吸歌曲列表（统一首页/搜索/歌单 64px 舒展节奏，去除杂乱细底线） */
 .am-track-list {
   display: flex;
   flex-direction: column;
+  gap: 4px;
 }
 .am-track-row {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 9px 4px;
+  gap: 14px;
+  min-height: 64px;
+  padding: 8px 6px;
   border-radius: 14px;
   cursor: pointer;
   content-visibility: auto;
@@ -1030,15 +1032,6 @@ html.ime-open .scroll-edge-bottom {
   transform: scale(0.988);
 }
 .am-track-row::after {
-  content: '';
-  position: absolute;
-  left: 64px;
-  right: 4px;
-  bottom: 0;
-  height: 0.5px;
-  background: var(--divider);
-}
-.am-track-row:last-child::after {
   display: none;
 }
 
@@ -1741,7 +1734,7 @@ html.ime-open .apple-collapsed-dock {
     0 0 0 0.5px rgba(255, 255, 255, 0.12) !important;
 }
 .android-frame[data-cover-style="artwork"] .full-player-overlay.lyrics-mode #fullVinylDisc {
-  border-radius: 24px !important;
+  border-radius: 18% !important;
 }
 /* 迷你胶囊与折叠胶囊方封面同心缩尺：保证四顶角距胶囊弧壁留足 Apple Music 级别呼吸边距 */
 .android-frame[data-cover-style="artwork"] #miniVinylDisc {
@@ -1898,17 +1891,16 @@ html.ime-open .apple-collapsed-dock {
     rgba(255, 255, 255, 0.88);
 }
 .am-editorial-thumb {
-  position: absolute;
-  right: 11px;
-  top: 12px;
-  width: 48px;
-  height: 48px;
-  border-radius: 11px;
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
   object-fit: cover;
-  opacity: 0.94;
-  transform: rotate(6deg);
+  opacity: 0.95;
+  transform: rotate(4deg);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.34);
   pointer-events: none;
 }
 
@@ -2612,6 +2604,42 @@ html.ime-open .apple-collapsed-dock {
 /* =========================================================================
    Apple Music 风格艺人主页（#playlistDetailPage.is-artist-mode）与专辑详情页（.is-album-mode）
    ========================================================================= */
+#playlistDetailPage.is-artist-mode .playlist-detail-header {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color 0.24s ease;
+}
+#playlistDetailPage.is-artist-mode .playlist-detail-header button {
+  pointer-events: auto;
+}
+#playlistDetailPage.is-artist-mode #plDetailTopTitle {
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+#playlistDetailPage.is-artist-mode.artist-scrolled .playlist-detail-header {
+  background: linear-gradient(180deg, rgba(10, 10, 14, 0.84) 0%, rgba(10, 10, 14, 0.48) 72%, transparent 100%);
+}
+.android-frame[data-theme="light"] #playlistDetailPage.is-artist-mode.artist-scrolled .playlist-detail-header {
+  background: linear-gradient(180deg, rgba(242, 242, 247, 0.92) 0%, rgba(242, 242, 247, 0.56) 72%, transparent 100%);
+}
+#playlistDetailPage.is-artist-mode.artist-scrolled #plDetailTopTitle {
+  opacity: 1;
+}
+#playlistDetailPage.is-artist-mode #plDetailSearchWrap {
+  position: absolute;
+  top: calc(56px + var(--safe-top));
+  left: 0;
+  right: 0;
+  z-index: 19;
+}
+#playlistDetailPage.is-artist-mode .playlist-detail-scroll {
+  padding-top: 0 !important;
+}
 #playlistDetailPage.is-artist-mode .pl-detail-hero,
 #playlistDetailPage.is-artist-mode .pl-detail-actions,
 #playlistDetailPage.is-artist-mode #plDetailTrackList {
@@ -2627,12 +2655,18 @@ html.ime-open .apple-collapsed-dock {
 .artist-hero-stage {
   display: none;
   position: relative;
-  height: 260px;
+  height: 330px;
+  width: calc(100% + 32px + var(--safe-left) + var(--safe-right));
   margin-left: calc(-16px - var(--safe-left));
   margin-right: calc(-16px - var(--safe-right));
-  margin-top: -8px;
+  margin-top: 0;
   overflow: hidden;
-  background: var(--card-bg);
+  background:
+    radial-gradient(125% 95% at 50% 24%, color-mix(in srgb, var(--pl-tint, #4f46e5) 48%, rgba(28, 30, 42, 0.92)) 0%, var(--app-bg) 100%);
+}
+.android-frame[data-theme="light"] .artist-hero-stage {
+  background:
+    radial-gradient(125% 95% at 50% 24%, color-mix(in srgb, var(--pl-tint, #6366f1) 24%, rgba(226, 232, 240, 0.9)) 0%, var(--app-bg) 100%);
 }
 .artist-sections-wrap {
   display: none;
@@ -2643,15 +2677,23 @@ html.ime-open .apple-collapsed-dock {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: center 22%;
+  object-position: center 20%;
+  opacity: 1;
+  transition: opacity 0.38s ease;
+}
+.artist-hero-img:not([src]),
+.artist-hero-img[src=""],
+.artist-hero-img.is-loading {
+  opacity: 0;
 }
 .artist-hero-scrim {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(0, 0, 0, 0.10) 0%,
-    rgba(0, 0, 0, 0.22) 48%,
+    rgba(0, 0, 0, 0.32) 0%,
+    rgba(0, 0, 0, 0.06) 24%,
+    rgba(0, 0, 0, 0.16) 52%,
     rgba(0, 0, 0, 0.84) 86%,
     var(--app-bg) 100%
   );
@@ -2660,9 +2702,10 @@ html.ime-open .apple-collapsed-dock {
 .android-frame[data-theme="light"] .artist-hero-scrim {
   background: linear-gradient(
     180deg,
-    rgba(242, 242, 247, 0.04) 0%,
-    rgba(15, 23, 42, 0.18) 46%,
-    rgba(242, 242, 247, 0.86) 88%,
+    rgba(15, 23, 42, 0.18) 0%,
+    rgba(242, 242, 247, 0.02) 24%,
+    rgba(15, 23, 42, 0.14) 50%,
+    rgba(242, 242, 247, 0.88) 88%,
     var(--app-bg) 100%
   );
 }
@@ -2670,12 +2713,12 @@ html.ime-open .apple-collapsed-dock {
   position: absolute;
   left: calc(16px + var(--safe-left));
   right: calc(16px + var(--safe-right));
-  bottom: 16px;
+  bottom: 18px;
   z-index: 2;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
+  gap: 14px;
 }
 .artist-hero-badge {
   display: inline-block;
@@ -2689,10 +2732,10 @@ html.ime-open .apple-collapsed-dock {
   color: rgba(15, 23, 42, 0.62);
 }
 .artist-hero-name {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.12;
+  letter-spacing: -0.022em;
+  line-height: 1.1;
   color: #ffffff;
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.35);
 }
@@ -2712,12 +2755,14 @@ html.ime-open .apple-collapsed-dock {
 .artist-hero-glass-btn {
   position: relative;
   overflow: hidden;
+  width: 46px;
+  height: 46px;
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(12px) saturate(200%);
-  -webkit-backdrop-filter: blur(12px) saturate(200%);
+  background: rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(14px) saturate(200%);
+  -webkit-backdrop-filter: blur(14px) saturate(200%);
   border: none;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
 }
 .artist-hero-glass-btn::before {
   content: '';
@@ -2727,7 +2772,7 @@ html.ime-open .apple-collapsed-dock {
   padding: 1px;
   background: linear-gradient(
     var(--lg-angle, 142deg),
-    rgba(255, 255, 255, 0.52) 0%,
+    rgba(255, 255, 255, 0.56) 0%,
     rgba(255, 255, 255, 0.16) 28%,
     rgba(255, 255, 255, 0) 56%,
     rgba(255, 255, 255, 0) 100%
@@ -2740,8 +2785,8 @@ html.ime-open .apple-collapsed-dock {
 }
 .android-frame[data-theme="light"] .artist-hero-glass-btn {
   color: #0f172a;
-  background: rgba(255, 255, 255, 0.56);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.10);
+  background: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
 }
 .android-frame[data-theme="light"] .artist-hero-glass-btn::before {
   background: linear-gradient(
@@ -2754,7 +2799,7 @@ html.ime-open .apple-collapsed-dock {
 }
 .artist-section-header {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   padding: 0 2px;
 }
@@ -2763,6 +2808,18 @@ html.ime-open .apple-collapsed-dock {
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--text-main);
+}
+.artist-section-shuffle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-sub);
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.08);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.android-frame[data-theme="light"] .artist-section-shuffle {
+  background: rgba(15, 23, 42, 0.06);
 }
 .artist-section-more {
   font-size: 12.5px;
@@ -3599,18 +3656,46 @@ html.ime-open .apple-collapsed-dock {
   transition: none !important;
 }
 
-/* 歌词模式顶部舒展曲目栏（双倍上下呼吸留白 14px/14px，总高 80px，中心严格对齐 52x52 左上角封面 Y=40px） */
+/* Apple Music 紧凑精致歌词顶栏（直贴拖拽条下方 8–10px，消除顶部/歌词上方巨大空白，46×46 圆角方封精准居中对齐 Y=30px） */
+.full-player-overlay.lyrics-mode #fullPullHandle {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
 .full-player-overlay.lyrics-mode #fullTopHeader {
-  padding-top: 8px;
-  padding-bottom: 10px;
+  height: 0 !important;
+  min-height: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin: 0 !important;
+  overflow: hidden;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+/* 歌词模式左上角 46×46 封面切换为 Apple Music 利落圆角方封（零黑胶黑边杂讯，退出歌词自动无损还原黑胶/封面形态） */
+.full-player-overlay.lyrics-mode #fullVinylDisc,
+.full-player-overlay.lyrics-mode .vinyl-disc-shell {
+  padding: 0 !important;
+  border-radius: 18% !important;
+  background: transparent !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(255, 255, 255, 0.14) !important;
+  overflow: hidden;
+}
+.full-player-overlay.lyrics-mode #fullVinylDisc::before,
+.full-player-overlay.lyrics-mode .vinyl-disc-shell::before {
+  display: none !important;
+}
+.full-player-overlay.lyrics-mode #fullVinylRotor,
+.full-player-overlay.lyrics-mode #fullCoverImg {
+  border-radius: inherit !important;
+  transform: none !important;
 }
 .lyrics-compact-header {
   position: absolute;
   top: 0;
-  left: 84px;
-  right: 20px;
-  height: 80px;
-  padding: 14px 0;
+  left: 78px;
+  right: 18px;
+  height: 60px;
+  padding: 6px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3627,21 +3712,21 @@ html.ime-open .apple-collapsed-dock {
   justify-content: center;
 }
 .lyrics-compact-title {
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1.26;
   letter-spacing: -0.01em;
 }
 .lyrics-compact-artist-btn {
-  margin-top: 4px;
-  line-height: 1.32;
+  margin-top: 2px;
+  line-height: 1.26;
 }
 .lyrics-compact-artist {
   font-size: 12.5px;
-  line-height: 1.32;
+  line-height: 1.26;
 }
 .lyrics-header-actions {
-  gap: 13px;
+  gap: 12px;
 }
 .lyrics-header-heart-btn {
   width: 30px;
@@ -3665,21 +3750,21 @@ html.ime-open .apple-collapsed-dock {
   visibility: hidden;
 }
 
-/* 黄金视觉锚点歌词滚动舞台（顶部留出 94px 充裕缓冲，杜绝歌词贴头压迫；右侧预留自然返回热区） */
+/* 黄金视觉锚点歌词滚动舞台（紧接 60px 曲目顶栏下方 66px 起排，消除顶部空洞，上沿 5% 紧凑柔和渐隐） */
 .lyrics-scroll-stage {
   position: absolute;
-  top: 94px;
+  top: 66px;
   left: 0;
   right: 0;
   bottom: 4px;
   overflow-y: auto;
-  padding: 19% 22% 38% 24px;
+  padding: 18px 12% 36% 24px;
   opacity: 0;
   pointer-events: none;
   transform: translate3d(0, 16px, 0);
   transition: opacity 0.32s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 14%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 84%, transparent 100%);
   z-index: 5;
 }
 .full-player-overlay.lyrics-mode .lyrics-scroll-stage {
@@ -3835,11 +3920,9 @@ html.ime-open .apple-collapsed-dock {
 }
 .full-player-overlay.lyrics-mode.lyrics-immersive .lyrics-scroll-stage {
   bottom: calc(-1 * var(--full-controls-h, 206px));
-  padding-top: 17%;
-  padding-right: 10%;
-  padding-bottom: 88px;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 11%, #000 80%, transparent 95%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 11%, #000 80%, transparent 95%);
+  padding: 16px 10% 112px 24px;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 82%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 5%, #000 82%, transparent 100%);
 }
 #fullTopHeader {
   transition: opacity 0.36s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
@@ -4068,13 +4151,13 @@ html.ime-open .apple-collapsed-dock {
   transform: scale(1);
 }
 
-/* 歌词全屏沉浸态 · 纯净无框全透明音频律动频谱（零黑底、零边框、零遮罩阴影，律动柱直接悬浮于流体背景上） */
+/* 歌词全屏沉浸态 · 全幅宽 92px 纯净无框全透明音频律动频谱（零黑底、零边框、零遮罩阴影，律动柱直接悬浮于流体背景上） */
 .lyrics-spectrum-wrap {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: max(6px, var(--safe-bottom));
-  height: 66px;
+  left: 6px;
+  right: 6px;
+  bottom: max(4px, var(--safe-bottom));
+  height: 92px;
   background: transparent !important;
   background-color: transparent !important;
   border: 0 !important;
@@ -4304,22 +4387,21 @@ html.ime-open .apple-collapsed-dock {
   color: #ffffff;
 }
 
-/* 推荐理由微标签 + 实时负反馈按钮 */
+/* 推荐理由微标签（极简柔和中性注脚，零红底胶囊拥挤感） + 实时负反馈按钮 */
 .discover-reason-tag {
-  display: inline-block;
-  font-size: 10px;
+  display: inline;
+  font-size: 11px;
   line-height: 1.3;
-  padding: 1px 6px;
-  border-radius: 6px;
-  background: rgba(250, 35, 59, 0.12);
-  color: #fa233b;
-  font-weight: 600;
-  margin-right: 5px;
-  vertical-align: 0.5px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 400;
+  margin-right: 0;
 }
 .android-frame[data-theme="light"] .discover-reason-tag {
-  background: rgba(225, 29, 72, 0.1);
-  color: #e11d48;
+  background: transparent;
+  color: var(--text-muted);
 }
 .discover-dislike-btn {
   width: 24px;
