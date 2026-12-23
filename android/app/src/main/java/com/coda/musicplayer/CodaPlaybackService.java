@@ -109,14 +109,42 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_CLEAR_PRELOAD = "com.coda.musicplayer.ACTION_CLEAR_PRELOAD";
     public static final String ACTION_SET_LIKED = "com.coda.musicplayer.ACTION_SET_LIKED";
     public static final String ACTION_SYNC_QUEUE = "com.coda.musicplayer.ACTION_SYNC_QUEUE";
+    public static final String ACTION_SET_APP_FOREGROUND = "com.coda.musicplayer.ACTION_SET_APP_FOREGROUND";
+    public static final String ACTION_SET_VISUALIZER_ACTIVE = "com.coda.musicplayer.ACTION_SET_VISUALIZER_ACTIVE";
 
     private static final ExecutorService ART_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final ExecutorService RESOLVE_EXECUTOR = Executors.newSingleThreadExecutor();
     private static volatile String sPendingQueuePayload = "";
+    private static volatile CodaPlaybackService sActiveService = null;
+    private static volatile boolean sAppInForeground = true;
+    private static volatile boolean sVisualizerRequested = false;
 
     public static void setPendingQueuePayload(String jsonPayload) {
         sPendingQueuePayload = jsonPayload != null ? jsonPayload : "";
     }
+
+    public static boolean isAppForegroundStatic() {
+        return sAppInForeground;
+    }
+
+    public static void setAppForeground(boolean visible) {
+        sAppInForeground = visible;
+        final CodaPlaybackService svc = sActiveService;
+        if (svc != null) {
+            svc.mainHandler.post(() -> svc.applyAppForegroundInternal(visible));
+        }
+    }
+
+    public static void setVisualizerActive(boolean active) {
+        sVisualizerRequested = active;
+        final CodaPlaybackService svc = sActiveService;
+        if (svc != null) {
+            svc.mainHandler.post(() -> svc.applyVisualizerRequestedInternal(active));
+        }
+    }
+
+    private volatile boolean appInForeground = true;
+    private volatile boolean visualizerRequested = false;
 
     private ExoPlayer exoPlayer;
     private ExoPlayer nextDeckPlayer;
@@ -391,6 +419,38 @@ public class CodaPlaybackService extends MediaSessionService {
 
     private float crossfadeMatchGain = 1f;
 
+    private void syncSpectrumProcessorState() {
+        boolean fftOn = appInForeground && visualizerRequested;
+        boolean rmsOn = fftOn || (smartTransitionSec == -1);
+        if (mainSpectrumProcessor != null) {
+            mainSpectrumProcessor.setFftEnabled(fftOn);
+            mainSpectrumProcessor.setRmsEnabled(rmsOn);
+        }
+        if (nextSpectrumProcessor != null) {
+            nextSpectrumProcessor.setFftEnabled(false);
+            nextSpectrumProcessor.setRmsEnabled(smartTransitionSec == -1);
+        }
+    }
+
+    private void applyAppForegroundInternal(boolean visible) {
+        boolean changed = (appInForeground != visible);
+        appInForeground = visible;
+        syncSpectrumProcessorState();
+        if (visible && changed && exoPlayer != null) {
+            pushTickToFrontend(false, "");
+            if (isPlayerEffectivelyPlaying(exoPlayer)) {
+                mainHandler.removeCallbacks(tickRunnable);
+                tickRunning = true;
+                mainHandler.post(tickRunnable);
+            }
+        }
+    }
+
+    private void applyVisualizerRequestedInternal(boolean active) {
+        visualizerRequested = active;
+        syncSpectrumProcessorState();
+    }
+
     private void acquireWakeLockSafely() {
         try {
             if (playbackWakeLock == null) {
@@ -401,24 +461,8 @@ public class CodaPlaybackService extends MediaSessionService {
                 }
             }
             if (playbackWakeLock != null) {
-                // 每次续期 2 小时，确保息屏听歌数小时不断电不冻结 CPU
+                // 仅在播放期持有 PARTIAL_WAKE_LOCK；彻底移除 WIFI_MODE_FULL_LOW_LATENCY，防止后台听歌发热或干扰游戏 Wi-Fi 射频！
                 playbackWakeLock.acquire(120 * 60 * 1000L);
-            }
-        } catch (Exception ignored) {
-        }
-        try {
-            if (playbackWifiLock == null) {
-                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-                if (wm != null) {
-                    int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
-                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
-                    playbackWifiLock = wm.createWifiLock(mode, "JoeFree:PlaybackWifiLock");
-                    playbackWifiLock.setReferenceCounted(false);
-                }
-            }
-            if (playbackWifiLock != null && !playbackWifiLock.isHeld()) {
-                playbackWifiLock.acquire();
             }
         } catch (Exception ignored) {
         }
@@ -618,6 +662,8 @@ public class CodaPlaybackService extends MediaSessionService {
 
         try {
             nextSpectrumProcessor = new SpectrumAudioProcessor();
+            nextSpectrumProcessor.setFftEnabled(false);
+            nextSpectrumProcessor.setRmsEnabled(smartTransitionSec == -1);
             nextDeckPlayer = createExoDeck(false, nextSpectrumProcessor);
             nextDeckPlayer.setVolume(0f);
             MediaMetadata.Builder mb = new MediaMetadata.Builder()
@@ -935,6 +981,7 @@ public class CodaPlaybackService extends MediaSessionService {
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.setListener(CodaMediaPlugin::dispatchSpectrumFrame);
         }
+        syncSpectrumProcessorState();
 
         try {
             oldDeck.setVolume(0f);
@@ -1023,13 +1070,22 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (!stallRehydrateSent) {
                     stallRehydrateSent = true;
                     CodaMediaPlugin.dispatchMediaAction("rehydrate", Math.max(lastKnownPosMs, curPosCheck));
-                    pushTickToFrontend(false, "Stream buffering stall", true, true);
-                    mainHandler.postDelayed(this, 450L);
+                    if (appInForeground) {
+                        pushTickToFrontend(false, "Stream buffering stall", true, true);
+                    } else {
+                        updateSnapshotState();
+                    }
+                    mainHandler.postDelayed(this, appInForeground ? 450L : 1000L);
                     return;
                 }
             }
-            pushTickToFrontend(false, "", false, playbackStalled);
+            if (appInForeground) {
+                pushTickToFrontend(false, "", false, playbackStalled);
+            } else {
+                updateSnapshotState();
+            }
 
+            long remForInterval = 999999L;
             // 智能过渡触发检测：
             // 1) AutoMix 模式 (smartTransitionSec == -1)：曲尾 14s 内实时侦测 PCM 弱尾奏 (RMS < -28dB 持续 380ms) 自动提前无缝衔接，消灭尾部空白；强能量收尾则在 5.5s 等功率平滑衔接
             // 2) 固定秒数模式 (4/6/8/10s)：临近曲尾等功率交叉淡化
@@ -1037,6 +1093,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 long dur = getEffectiveDurationMs();
                 long pos = Math.max(0L, exoPlayer.getCurrentPosition());
                 long rem = dur - pos;
+                remForInterval = rem;
                 if (dur > 25000L && rem > 1200L) {
                     if (smartTransitionSec == -1) {
                         // 相对阈值尾奏检测 + 真实静音尾快切（消灭长尾静音冷场，同时绝不误切安静民谣副歌）
@@ -1079,7 +1136,10 @@ public class CodaPlaybackService extends MediaSessionService {
                 }
             }
             if (isPlayerEffectivelyPlaying(exoPlayer)) {
-                mainHandler.postDelayed(this, 250);
+                long nextDelay = appInForeground
+                        ? 250L
+                        : ((crossfading || remForInterval <= 12000L) ? 250L : 1000L);
+                mainHandler.postDelayed(this, nextDelay);
             } else {
                 tickRunning = false;
             }
@@ -1437,7 +1497,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(sharedHttpFactory))
                 .setAudioAttributes(sharedAudioAttributes, handleAudioFocus)
                 .setHandleAudioBecomingNoisy(handleAudioFocus)
-                .setWakeMode(C.WAKE_MODE_NETWORK)
+                .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build();
     }
 
@@ -1775,11 +1835,15 @@ public class CodaPlaybackService extends MediaSessionService {
 
         mainSpectrumProcessor = new SpectrumAudioProcessor();
         mainSpectrumProcessor.setListener(CodaMediaPlugin::dispatchSpectrumFrame);
+        appInForeground = sAppInForeground;
+        visualizerRequested = sVisualizerRequested;
+        syncSpectrumProcessorState();
         exoPlayer = createExoDeck(true, mainSpectrumProcessor);
         attachMainPlayerListener(exoPlayer);
         rebuildSessionForActivePlayer();
         originOsNativeIsland = new OriginOsNativeIsland(this);
         originOsNativeIsland.cancelLegacyNotification();
+        sActiveService = this;
         sServiceRunning = true;
         updateSnapshotState();
         registerNetworkRecoveryCallback();
@@ -1847,6 +1911,7 @@ public class CodaPlaybackService extends MediaSessionService {
                     if (intent.hasExtra("smartTransitionSec")) {
                         smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("smartTransitionSec", 0)));
                     }
+                    syncSpectrumProcessorState();
                     quietOutroSinceMs = 0L;
                     silenceTailSinceMs = 0L;
                     if (mainSpectrumProcessor != null) mainSpectrumProcessor.resetEnergy();
@@ -1931,8 +1996,17 @@ public class CodaPlaybackService extends MediaSessionService {
                             intent.getLongExtra("durationMs", 210000L)
                     );
                 }
+            } else if (ACTION_SET_APP_FOREGROUND.equals(action)) {
+                boolean vis = intent.getBooleanExtra("visible", true);
+                sAppInForeground = vis;
+                applyAppForegroundInternal(vis);
+            } else if (ACTION_SET_VISUALIZER_ACTIVE.equals(action)) {
+                boolean act = intent.getBooleanExtra("active", false);
+                sVisualizerRequested = act;
+                applyVisualizerRequestedInternal(act);
             } else if (ACTION_SET_SMART_TRANSITION.equals(action)) {
                 smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("durationSec", 0)));
+                syncSpectrumProcessorState();
                 quietOutroSinceMs = 0L;
                 silenceTailSinceMs = 0L;
                 if (smartTransitionSec == 0) {
@@ -2026,6 +2100,7 @@ public class CodaPlaybackService extends MediaSessionService {
 
     @Override
     public void onDestroy() {
+        if (sActiveService == this) sActiveService = null;
         sServiceRunning = false;
         sIsPlaying = false;
         tickRunning = false;

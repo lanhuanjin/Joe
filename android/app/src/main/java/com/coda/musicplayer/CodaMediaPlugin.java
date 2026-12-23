@@ -174,6 +174,7 @@ public class CodaMediaPlugin extends Plugin {
     }
 
     public static void dispatchSpectrumFrame(float[] bands, float rmsDb) {
+        if (!CodaPlaybackService.isAppForegroundStatic()) return;
         CodaMediaPlugin inst = activeInstance;
         if (inst == null || bands == null) return;
         try {
@@ -577,6 +578,13 @@ public class CodaMediaPlugin extends Plugin {
             }
         } catch (Exception ignored) {
         }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void setVisualizerActive(PluginCall call) {
+        boolean active = Boolean.TRUE.equals(call.getBoolean("active", false));
+        CodaPlaybackService.setVisualizerActive(active);
         call.resolve();
     }
 

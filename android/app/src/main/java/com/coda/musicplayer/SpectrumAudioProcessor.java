@@ -32,6 +32,8 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     }
 
     private volatile SpectrumListener listener;
+    private volatile boolean fftEnabled = false;
+    private volatile boolean rmsEnabled = false;
     private volatile float currentRmsDb = -60f;
     private volatile float integratedRmsDb = -20f;
     private volatile boolean activeStreaming = false;
@@ -75,6 +77,19 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         this.listener = listener;
     }
 
+    public void setFftEnabled(boolean enabled) {
+        this.fftEnabled = enabled;
+        if (!enabled) {
+            for (int i = 0; i < BAND_COUNT; i++) {
+                smoothedBands[i] = 0f;
+            }
+        }
+    }
+
+    public void setRmsEnabled(boolean enabled) {
+        this.rmsEnabled = enabled;
+    }
+
     /** 短时响度（约 0.1s 平滑） */
     public float getCurrentRmsDb() {
         return currentRmsDb;
@@ -112,24 +127,49 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         int remaining = inputBuffer.remaining();
         if (remaining <= 0) return;
 
+        final boolean doFft = fftEnabled && listener != null;
+        final boolean doRms = doFft || rmsEnabled;
+
+        // 后台听歌/游戏时：直通零计算（0% FFT/PCM 分析开销，手机彻底降温不抢游戏帧率！）
+        if (!doFft && !doRms) {
+            ByteBuffer out = replaceOutputBuffer(remaining);
+            out.put(inputBuffer);
+            out.flip();
+            return;
+        }
+
         int startPos = inputBuffer.position();
         ByteBuffer slice = inputBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN);
         int frameBytes = channelCount * 2;
         int frameCount = remaining / frameBytes;
 
         double sumSq = 0.0;
-        for (int f = 0; f < frameCount; f++) {
-            int offset = startPos + f * frameBytes;
-            float mono = 0f;
-            for (int c = 0; c < channelCount; c++) {
-                mono += slice.getShort(offset + c * 2) / 32768f;
+        if (doFft) {
+            for (int f = 0; f < frameCount; f++) {
+                int offset = startPos + f * frameBytes;
+                float mono = 0f;
+                for (int c = 0; c < channelCount; c++) {
+                    mono += slice.getShort(offset + c * 2) / 32768f;
+                }
+                mono /= channelCount;
+                sumSq += mono * mono;
+                ringMono[ringWritePos] = mono;
+                ringWritePos = (ringWritePos + 1) & (FFT_SIZE - 1);
             }
-            mono /= channelCount;
-            sumSq += mono * mono;
-            ringMono[ringWritePos] = mono;
-            ringWritePos = (ringWritePos + 1) & (FFT_SIZE - 1);
+            samplesSinceEmit += frameCount;
+        } else {
+            // 仅 AutoMix 需要 RMS 时按 4 帧步长轻量化采样，零环形写、零 FFT
+            int sampled = 0;
+            for (int f = 0; f < frameCount; f += 4) {
+                int offset = startPos + f * frameBytes;
+                float mono = slice.getShort(offset) / 32768f;
+                sumSq += mono * mono;
+                sampled++;
+            }
+            if (sampled > 0) {
+                sumSq = sumSq * (frameCount / (double) sampled);
+            }
         }
-        samplesSinceEmit += frameCount;
 
         if (frameCount > 0) {
             double rms = Math.sqrt(sumSq / frameCount);
@@ -147,11 +187,13 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             }
         }
 
-        long now = System.currentTimeMillis();
-        if (samplesSinceEmit >= FFT_SIZE / 2 && (now - lastEmitTs) >= MIN_EMIT_INTERVAL_MS) {
-            lastEmitTs = now;
-            samplesSinceEmit = 0;
-            computeAndDispatchFft();
+        if (doFft) {
+            long now = System.currentTimeMillis();
+            if (samplesSinceEmit >= FFT_SIZE / 2 && (now - lastEmitTs) >= MIN_EMIT_INTERVAL_MS) {
+                lastEmitTs = now;
+                samplesSinceEmit = 0;
+                computeAndDispatchFft();
+            }
         }
 
         ByteBuffer out = replaceOutputBuffer(remaining);

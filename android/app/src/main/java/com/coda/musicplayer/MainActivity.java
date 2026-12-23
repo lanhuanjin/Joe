@@ -225,6 +225,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onStart() {
         super.onStart();
+        CodaPlaybackService.setAppForeground(true);
         // 按 Media3 官方最佳实践绑定 MediaController，双保险确保 MediaSessionService 与系统通知/原子岛稳定在线
         try {
             SessionToken sessionToken = new SessionToken(this, new ComponentName(this, CodaPlaybackService.class));
@@ -278,6 +279,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onStop() {
+        CodaPlaybackService.setAppForeground(false);
         if (controllerFuture != null) {
             try {
                 MediaController.releaseFuture(controllerFuture);

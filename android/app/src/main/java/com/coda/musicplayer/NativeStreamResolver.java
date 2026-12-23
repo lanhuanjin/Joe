@@ -190,6 +190,20 @@ public final class NativeStreamResolver {
             }
             return null;
         }
+        if ("kuwo".equals(prov) || "kugou".equals(prov)) {
+            String gid = prov.equals(track.provider) ? track.providerTrackId : "";
+            if (!gid.isEmpty()) {
+                return resolveGdUrl(prov, gid, pref);
+            }
+            return null;
+        }
+        if ("audius".equals(prov)) {
+            String aid = "audius".equals(track.provider) ? track.providerTrackId : "";
+            if (!aid.isEmpty()) {
+                return resolveAudiusUrl(aid);
+            }
+            return null;
+        }
         return null;
     }
 
@@ -384,8 +398,48 @@ public final class NativeStreamResolver {
     }
 
     @Nullable
+    private static ResolvedStream resolveAudiusUrl(String trackId) {
+        if (trackId == null || trackId.trim().isEmpty()) return null;
+        HttpURLConnection conn = null;
+        try {
+            String cur = "https://discoveryprovider.audius.co/v1/tracks/"
+                    + URLEncoder.encode(trackId.trim(), "UTF-8")
+                    + "/stream?app_name=JoeFree";
+            for (int r = 0; r < 5; r++) {
+                URL u = new URL(cur);
+                conn = (HttpURLConnection) u.openConnection();
+                conn.setRequestMethod("HEAD");
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(6000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", MOBILE_UA);
+                int st = conn.getResponseCode();
+                if (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    conn.disconnect();
+                    conn = null;
+                    if (loc == null || loc.isEmpty()) break;
+                    cur = new URL(u, loc).toString();
+                    continue;
+                }
+                if (st >= 200 && st < 400 && cur.startsWith("http")) {
+                    return new ResolvedStream(cur, "", "", "audius");
+                }
+                break;
+            }
+            return new ResolvedStream(cur, "", "", "audius");
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (conn != null) {
+                try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    @Nullable
     private static ResolvedStream resolveGdUrl(String source, String trackId, String prefBr) {
-        if (!"netease".equals(source) && !"joox".equals(source)) return null;
+        if (!"netease".equals(source) && !"joox".equals(source) && !"kuwo".equals(source) && !"kugou".equals(source)) return null;
         String[] allOrder = new String[]{"999", "740", "320", "192", "128"};
         int start = 2;
         for (int i = 0; i < allOrder.length; i++) {
