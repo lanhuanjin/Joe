@@ -9,6 +9,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -1636,6 +1638,155 @@ public class CodaMediaPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Save failed: " + e.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void extractCoverGrid(PluginCall call) {
+        final String urlStr = call.getString("url", "");
+        if (urlStr == null || urlStr.trim().isEmpty()) {
+            JSObject fail = new JSObject();
+            fail.put("ok", false);
+            call.resolve(fail);
+            return;
+        }
+        HTTP_EXECUTOR.execute(() -> {
+            Bitmap decoded = null;
+            Bitmap bmp32 = null;
+            Bitmap bmp8 = null;
+            try {
+                byte[] imgBytes = null;
+                String trimmed = urlStr.trim();
+                if (trimmed.startsWith("data:image/")) {
+                    int commaIdx = trimmed.indexOf(',');
+                    if (commaIdx > 0 && commaIdx < trimmed.length() - 1) {
+                        imgBytes = Base64.decode(trimmed.substring(commaIdx + 1), Base64.DEFAULT);
+                    }
+                } else if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    String currentUrl = trimmed;
+                    HttpURLConnection conn = null;
+                    try {
+                        for (int hop = 0; hop < 4; hop++) {
+                            URL u = new URL(currentUrl);
+                            conn = (HttpURLConnection) u.openConnection();
+                            conn.setRequestMethod("GET");
+                            conn.setInstanceFollowRedirects(false);
+                            conn.setConnectTimeout(6000);
+                            conn.setReadTimeout(6000);
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36");
+                            String hostLower = u.getHost() != null ? u.getHost().toLowerCase() : "";
+                            if (hostLower.contains("qq.com") || hostLower.contains("gtimg.cn")) {
+                                conn.setRequestProperty("Referer", "https://y.qq.com/");
+                            } else if (hostLower.contains("163.com") || hostLower.contains("126.net")) {
+                                conn.setRequestProperty("Referer", "https://music.163.com/");
+                            } else if (hostLower.contains("bilibili.com") || hostLower.contains("hdslb.com")) {
+                                conn.setRequestProperty("Referer", "https://www.bilibili.com/");
+                            }
+                            int code = conn.getResponseCode();
+                            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                                String loc = conn.getHeaderField("Location");
+                                conn.disconnect();
+                                conn = null;
+                                if (loc == null || loc.isEmpty()) break;
+                                currentUrl = new URL(u, loc).toString();
+                                continue;
+                            }
+                            if (code >= 200 && code < 300) {
+                                try (InputStream is = conn.getInputStream();
+                                     ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                                    byte[] buf = new byte[8192];
+                                    int total = 0;
+                                    int n;
+                                    while ((n = is.read(buf)) != -1) {
+                                        total += n;
+                                        if (total > 6 * 1024 * 1024) {
+                                            break;
+                                        }
+                                        baos.write(buf, 0, n);
+                                    }
+                                    imgBytes = baos.toByteArray();
+                                }
+                            }
+                            break;
+                        }
+                    } finally {
+                        if (conn != null) {
+                            try { conn.disconnect(); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+
+                if (imgBytes == null || imgBytes.length < 16) {
+                    JSObject fail = new JSObject();
+                    fail.put("ok", false);
+                    call.resolve(fail);
+                    return;
+                }
+
+                BitmapFactory.Options boundsOpts = new BitmapFactory.Options();
+                boundsOpts.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length, boundsOpts);
+                int sampleSize = 1;
+                int maxDim = Math.max(boundsOpts.outWidth, boundsOpts.outHeight);
+                while (maxDim > 0 && (maxDim / sampleSize) > 256) {
+                    sampleSize *= 2;
+                }
+
+                BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+                decodeOpts.inSampleSize = sampleSize;
+                decodeOpts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                decoded = BitmapFactory.decodeByteArray(imgBytes, 0, imgBytes.length, decodeOpts);
+                if (decoded == null) {
+                    JSObject fail = new JSObject();
+                    fail.put("ok", false);
+                    call.resolve(fail);
+                    return;
+                }
+
+                bmp32 = Bitmap.createScaledBitmap(decoded, 32, 32, true);
+                bmp8 = Bitmap.createScaledBitmap(bmp32, 8, 8, true);
+
+                JSArray grid = new JSArray();
+                double totalLuma = 0.0;
+                int brightPixels = 0;
+                for (int y = 0; y < 8; y++) {
+                    for (int x = 0; x < 8; x++) {
+                        int px = bmp8.getPixel(x, y);
+                        int r = Color.red(px);
+                        int g = Color.green(px);
+                        int b = Color.blue(px);
+                        grid.put(r);
+                        grid.put(g);
+                        grid.put(b);
+                        double relLuma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0;
+                        totalLuma += relLuma;
+                        if (relLuma > 0.62) brightPixels++;
+                    }
+                }
+                double meanLuma = totalLuma / 64.0;
+                double brightRatio = brightPixels / 64.0;
+                double perceivedLuma = Math.max(0.0, Math.min(1.0, meanLuma * 0.78 + brightRatio * 0.22));
+
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("grid", grid);
+                ret.put("luma", perceivedLuma);
+                call.resolve(ret);
+            } catch (Exception e) {
+                JSObject fail = new JSObject();
+                fail.put("ok", false);
+                call.resolve(fail);
+            } finally {
+                if (bmp8 != null && bmp8 != bmp32 && bmp8 != decoded && !bmp8.isRecycled()) {
+                    try { bmp8.recycle(); } catch (Exception ignored) {}
+                }
+                if (bmp32 != null && bmp32 != decoded && !bmp32.isRecycled()) {
+                    try { bmp32.recycle(); } catch (Exception ignored) {}
+                }
+                if (decoded != null && !decoded.isRecycled()) {
+                    try { decoded.recycle(); } catch (Exception ignored) {}
+                }
+            }
+        });
     }
 
     private void requestNotificationPermissionOnce() {

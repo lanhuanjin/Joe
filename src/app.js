@@ -576,6 +576,20 @@ const nativeBridge = {
     } catch (_) {}
   },
 
+  async extractCoverGrid(url) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.extractCoverGrid !== 'function') return null;
+    try {
+      const res = await plugin.extractCoverGrid({ url: String(url || '') });
+      if (res && res.ok && Array.isArray(res.grid) && res.grid.length >= 192) {
+        return res;
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  },
+
   bindPlaybackTick(cb) {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.addListener !== 'function') return;
@@ -4708,7 +4722,82 @@ function rgbTupleToStr(t) {
   return 'rgb(' + Math.round(t[0]) + ',' + Math.round(t[1]) + ',' + Math.round(t[2]) + ')';
 }
 
-function applyCoverPaletteVars(primary, secondary, tertiary, deep, lumaVal, accent) {
+function synthesizeFallback8x8Field(c0Rgb, c1Rgb, c2Rgb, c3Rgb, c4Rgb) {
+  const out = new Uint8Array(8 * 8 * 4);
+  const c0 = c0Rgb || [180, 50, 40];
+  const c1 = c1Rgb || [110, 45, 75];
+  const c2 = c2Rgb || [200, 80, 50];
+  const c3 = c3Rgb || [160, 95, 135];
+  const c4 = c4Rgb || [24, 18, 30];
+  for (let y = 0; y < 8; y++) {
+    const v = y / 7;
+    for (let x = 0; x < 8; x++) {
+      const u = x / 7;
+      // 柔和双线性四角 + 中心微调色场，避免纯色呆板
+      const topR = c0[0] * (1 - u) + c1[0] * u;
+      const topG = c0[1] * (1 - u) + c1[1] * u;
+      const topB = c0[2] * (1 - u) + c1[2] * u;
+      const botR = c2[0] * (1 - u) + c3[0] * u;
+      const botG = c2[1] * (1 - u) + c3[1] * u;
+      const botB = c2[2] * (1 - u) + c3[2] * u;
+      let r = topR * (1 - v) + botR * v;
+      let g = topG * (1 - v) + botG * v;
+      let b = topB * (1 - v) + botB * v;
+      const dx = u - 0.5;
+      const dy = v - 0.5;
+      const edgeDeep = Math.min(0.28, (dx * dx + dy * dy) * 0.65);
+      r = r * (1 - edgeDeep) + c4[0] * edgeDeep;
+      g = g * (1 - edgeDeep) + c4[1] * edgeDeep;
+      b = b * (1 - edgeDeep) + c4[2] * edgeDeep;
+      const idx = (y * 8 + x) * 4;
+      out[idx] = Math.max(0, Math.min(255, Math.round(r)));
+      out[idx + 1] = Math.max(0, Math.min(255, Math.round(g)));
+      out[idx + 2] = Math.max(0, Math.min(255, Math.round(b)));
+      out[idx + 3] = 255;
+    }
+  }
+  return out;
+}
+
+function grid192ToField256(grid192) {
+  const out = new Uint8Array(8 * 8 * 4);
+  for (let i = 0; i < 64; i++) {
+    const s = i * 3;
+    const d = i * 4;
+    out[d] = Math.max(0, Math.min(255, Math.round(Number(grid192[s]) || 0)));
+    out[d + 1] = Math.max(0, Math.min(255, Math.round(Number(grid192[s + 1]) || 0)));
+    out[d + 2] = Math.max(0, Math.min(255, Math.round(Number(grid192[s + 2]) || 0)));
+    out[d + 3] = 255;
+  }
+  return out;
+}
+
+function extract8x8ColorFieldFromImage(img) {
+  const c32 = document.createElement('canvas');
+  c32.width = 32;
+  c32.height = 32;
+  const ctx32 = c32.getContext('2d');
+  ctx32.imageSmoothingEnabled = true;
+  if (typeof ctx32.imageSmoothingQuality === 'string') ctx32.imageSmoothingQuality = 'high';
+  ctx32.drawImage(img, 0, 0, 32, 32);
+
+  const c8 = document.createElement('canvas');
+  c8.width = 8;
+  c8.height = 8;
+  const ctx8 = c8.getContext('2d');
+  ctx8.imageSmoothingEnabled = true;
+  if (typeof ctx8.imageSmoothingQuality === 'string') ctx8.imageSmoothingQuality = 'high';
+  ctx8.drawImage(c32, 0, 0, 8, 8);
+
+  const raw = ctx8.getImageData(0, 0, 8, 8).data;
+  const field = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) {
+    field[i] = (i & 3) === 3 ? 255 : raw[i];
+  }
+  return field;
+}
+
+function applyCoverPaletteVars(primary, secondary, tertiary, deep, lumaVal, accent, field256) {
   const root = document.documentElement;
   const p = primary || '#c8321e';
   const s = secondary || p || '#64748b';
@@ -4756,9 +4845,12 @@ function applyCoverPaletteVars(primary, secondary, tertiary, deep, lumaVal, acce
     }
   }
 
-  // 驱动 100% 纯主题色 5 瓣 Apple Music WebGL 流体背景（严禁放大专辑图，1.8s 丝滑溶色）
-  if (typeof setAppleMeshTargetPalette === 'function') {
-    setAppleMeshTargetPalette(pRgb, sRgb, tRgb, aRgb, dRgb);
+  // 驱动真·Apple Music 8×8 超低分辨率纯色场 WebGL 流体（零可辨识原图细节，1.8s 精确烘焙平滑溶色）
+  if (typeof setAppleMeshTargetField === 'function') {
+    const targetField = (field256 && field256.length >= 256)
+      ? field256
+      : synthesizeFallback8x8Field(pRgb, sRgb, tRgb, aRgb, dRgb);
+    setAppleMeshTargetField(targetField, !!(field256 && field256.length >= 256));
   }
 }
 
@@ -4804,77 +4896,69 @@ function buildFallbackAlbumPalette(fallbackTint, seedStr) {
 let lastExtractedCoverUrl = '';
 let coverExtractToken = 0;
 
-function extractFiveThemeColorsFromImage(img) {
-  const S = 40;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const ctx = c.getContext('2d');
-  ctx.drawImage(img, 0, 0, S, S);
-  const data = ctx.getImageData(0, 0, S, S).data;
+function derivePaletteFrom8x8Field(field256) {
+  if (!field256 || field256.length < 256) return null;
 
-  // 12 色相聚类桶（30°/桶）+ 明暗无彩色桶 + 深影桶：真实还原封面标志性多色组合（如 Lover 粉/天蓝/浅金、Black 深红/炭黑/暖焰）
+  // 直接从真实 8×8 色场提取声波主色与自适应对比亮度（严禁伪造随机哈希色）
   const hueBuckets = [];
   for (let h = 0; h < 12; h++) {
     hueBuckets.push({ r: 0, g: 0, b: 0, w: 0, score: 0, count: 0 });
   }
   const neutralBuckets = [
-    { r: 0, g: 0, b: 0, w: 0 }, // dark
-    { r: 0, g: 0, b: 0, w: 0 }, // mid
-    { r: 0, g: 0, b: 0, w: 0 }  // light
+    { r: 0, g: 0, b: 0, w: 0 },
+    { r: 0, g: 0, b: 0, w: 0 },
+    { r: 0, g: 0, b: 0, w: 0 }
   ];
   let deepR = 0, deepG = 0, deepB = 0, deepW = 0;
   let totalLuma = 0;
   let brightPixels = 0;
   let opaqueCount = 0;
 
-  for (let py = 0; py < S; py++) {
-    for (let px = 0; px < S; px++) {
-      const idx = (py * S + px) * 4;
-      const r = data[idx], g = data[idx + 1], b = data[idx + 2], a = data[idx + 3];
-      if (a < 128) continue;
-      opaqueCount++;
-      const relLuma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-      totalLuma += relLuma;
-      if (relLuma > 0.62) brightPixels++;
+  for (let i = 0; i < 64; i++) {
+    const idx = i * 4;
+    const r = field256[idx], g = field256[idx + 1], b = field256[idx + 2], a = field256[idx + 3];
+    if (a < 128) continue;
+    opaqueCount++;
+    const relLuma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+    totalLuma += relLuma;
+    if (relLuma > 0.62) brightPixels++;
 
-      const maxC = Math.max(r, g, b);
-      const minC = Math.min(r, g, b);
-      const chroma = maxC - minC;
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const chroma = maxC - minC;
 
-      if (relLuma < 0.38) {
-        const dw = (0.42 - relLuma) * (1 + chroma / 75);
-        deepR += r * dw;
-        deepG += g * dw;
-        deepB += b * dw;
-        deepW += dw;
-      }
+    if (relLuma < 0.40) {
+      const dw = (0.44 - relLuma) * (1 + chroma / 75);
+      deepR += r * dw;
+      deepG += g * dw;
+      deepB += b * dw;
+      deepW += dw;
+    }
 
-      if (chroma >= 18 && relLuma > 0.07 && relLuma < 0.96) {
-        let hueDeg = 0;
-        if (maxC === r) hueDeg = 60 * (((g - b) / chroma) % 6);
-        else if (maxC === g) hueDeg = 60 * ((b - r) / chroma + 2);
-        else hueDeg = 60 * ((r - g) / chroma + 4);
-        if (hueDeg < 0) hueDeg += 360;
-        const bIdx = Math.floor(hueDeg / 30) % 12;
-        const lumaPref = 1.0 - Math.abs(relLuma - 0.54) * 0.75;
-        const satNorm = chroma / Math.max(1, maxC);
-        const w = (0.55 + satNorm * 2.2 + (chroma / 120)) * Math.max(0.28, lumaPref);
-        const hb = hueBuckets[bIdx];
-        hb.r += r * w;
-        hb.g += g * w;
-        hb.b += b * w;
-        hb.w += w;
-        hb.score += w * (0.75 + satNorm * 0.9);
-        hb.count++;
-      } else {
-        const nIdx = relLuma < 0.34 ? 0 : (relLuma < 0.72 ? 1 : 2);
-        const nb = neutralBuckets[nIdx];
-        nb.r += r;
-        nb.g += g;
-        nb.b += b;
-        nb.w += 1;
-      }
+    if (chroma >= 14 && relLuma > 0.06 && relLuma < 0.96) {
+      let hueDeg = 0;
+      if (maxC === r) hueDeg = 60 * (((g - b) / chroma) % 6);
+      else if (maxC === g) hueDeg = 60 * ((b - r) / chroma + 2);
+      else hueDeg = 60 * ((r - g) / chroma + 4);
+      if (hueDeg < 0) hueDeg += 360;
+      const bIdx = Math.floor(hueDeg / 30) % 12;
+      const lumaPref = 1.0 - Math.abs(relLuma - 0.54) * 0.75;
+      const satNorm = chroma / Math.max(1, maxC);
+      const w = (0.55 + satNorm * 2.2 + (chroma / 120)) * Math.max(0.28, lumaPref);
+      const hb = hueBuckets[bIdx];
+      hb.r += r * w;
+      hb.g += g * w;
+      hb.b += b * w;
+      hb.w += w;
+      hb.score += w * (0.75 + satNorm * 0.9);
+      hb.count++;
+    } else {
+      const nIdx = relLuma < 0.34 ? 0 : (relLuma < 0.72 ? 1 : 2);
+      const nb = neutralBuckets[nIdx];
+      nb.r += r;
+      nb.g += g;
+      nb.b += b;
+      nb.w += 1;
     }
   }
 
@@ -4890,7 +4974,7 @@ function extractFiveThemeColorsFromImage(img) {
   const clusters = [];
   for (let h = 0; h < 12; h++) {
     const hb = hueBuckets[h];
-    if (hb.w > 0 && hb.count >= 3) {
+    if (hb.w > 0 && hb.count >= 1) {
       const rgb = [
         Math.min(244, Math.max(24, Math.round(hb.r / hb.w))),
         Math.min(240, Math.max(22, Math.round(hb.g / hb.w))),
@@ -4901,7 +4985,6 @@ function extractFiveThemeColorsFromImage(img) {
   }
   clusters.sort(function (a, b) { return b.score - a.score; });
 
-  // 若为纯黑白/极低饱和封面，回退使用封面真实的明暗无彩色聚类
   if (clusters.length === 0) {
     for (let n = 0; n < 3; n++) {
       const nb = neutralBuckets[n];
@@ -4922,7 +5005,7 @@ function extractFiveThemeColorsFromImage(img) {
   if (clusters.length === 0) return null;
 
   const picked = [clusters[0].rgb];
-  const thresholds = [62, 42, 24];
+  const thresholds = [62, 42, 22];
   for (let need = 1; need < 4; need++) {
     let bestCand = null;
     let bestMetric = -1;
@@ -4971,10 +5054,10 @@ function extractFiveThemeColorsFromImage(img) {
     }
   }
 
-  const c0 = boostOrbChroma(picked[0], 1.20);
-  const c1 = boostOrbChroma(picked[1], 1.26);
-  const c2 = boostOrbChroma(picked[2], 1.24);
-  const c3 = boostOrbChroma(picked[3], 1.18);
+  const c0 = boostOrbChroma(picked[0], 1.18);
+  const c1 = boostOrbChroma(picked[1], 1.24);
+  const c2 = boostOrbChroma(picked[2], 1.22);
+  const c3 = boostOrbChroma(picked[3], 1.16);
   const c4Deep = deepW > 0
     ? [
         Math.min(88, Math.max(12, Math.round((deepR / deepW) * 0.82))),
@@ -5001,7 +5084,7 @@ function extractCoverTint(imgUrl, fallbackTint) {
   const myExtractToken = ++coverExtractToken;
   const fb = buildFallbackAlbumPalette(fallbackTint, seedKey);
   if (!imgUrl || imgUrl.startsWith('data:image/svg') || imgUrl.startsWith('data:image/gif')) {
-    applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+    applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null, null);
     return;
   }
 
@@ -5010,46 +5093,75 @@ function extractCoverTint(imgUrl, fallbackTint) {
     window.location.protocol === 'http:';
   const canProxyRetry = isLocalDev && /^https?:\/\//i.test(imgUrl) && imgUrl.indexOf('/__dev_proxy') === -1;
 
-  function loadAndSample(srcUrl, triedProxy) {
+  function applyReal8x8Field(field256, nativeLuma) {
+    if (myExtractToken !== coverExtractToken) return;
+    const pal = derivePaletteFrom8x8Field(field256);
+    if (pal) {
+      const lumaUse = (typeof nativeLuma === 'number' && isFinite(nativeLuma)) ? nativeLuma : pal.luma;
+      applyCoverPaletteVars(
+        rgbTupleToStr(pal.c0),
+        rgbTupleToStr(pal.c1),
+        rgbTupleToStr(pal.c2),
+        rgbTupleToStr(pal.c4),
+        lumaUse,
+        pal.c3,
+        field256
+      );
+      return;
+    }
+    applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null, field256);
+  }
+
+  function loadAndSampleWeb(srcUrl, triedProxy) {
     const img = new Image();
     img.crossOrigin = 'Anonymous';
     img.referrerPolicy = 'no-referrer';
     img.onload = function () {
       if (myExtractToken !== coverExtractToken) return;
       try {
-        const pal = extractFiveThemeColorsFromImage(img);
-        if (pal) {
-          applyCoverPaletteVars(
-            rgbTupleToStr(pal.c0),
-            rgbTupleToStr(pal.c1),
-            rgbTupleToStr(pal.c2),
-            rgbTupleToStr(pal.c4),
-            pal.luma,
-            pal.c3
-          );
+        const field256 = extract8x8ColorFieldFromImage(img);
+        if (field256) {
+          applyReal8x8Field(field256, null);
           return;
         }
       } catch (_) {
         if (!triedProxy && canProxyRetry) {
-          loadAndSample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+          loadAndSampleWeb('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
           return;
         }
       }
-      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null, null);
     };
     img.onerror = function () {
       if (myExtractToken !== coverExtractToken) return;
       if (!triedProxy && canProxyRetry) {
-        loadAndSample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+        loadAndSampleWeb('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
         return;
       }
-      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null);
+      applyCoverPaletteVars(fb.primary, fb.secondary, fb.tertiary, fb.deep, fb.luma, null, null);
     };
     img.src = srcUrl;
   }
 
-  // 切歌时保持上一首流体色盘，等真实新封面解码完成后一次性 1.8s 丝滑溶色，绝不先闪随机兜底色！
-  loadAndSample(imgUrl, false);
+  // Android 端 100% 无 CORS 原生提取真实 8×8 封面色场（彻底终结 QQ/网易云/酷狗/B站封面 CORS 盲猜随机色！）
+  if (nativeBridge.isNativeAndroid()) {
+    nativeBridge.extractCoverGrid(imgUrl).then(function (res) {
+      if (myExtractToken !== coverExtractToken) return;
+      if (res && res.ok && Array.isArray(res.grid) && res.grid.length >= 192) {
+        const field256 = grid192ToField256(res.grid);
+        applyReal8x8Field(field256, res.luma);
+      } else {
+        loadAndSampleWeb(imgUrl, false);
+      }
+    }).catch(function () {
+      if (myExtractToken !== coverExtractToken) return;
+      loadAndSampleWeb(imgUrl, false);
+    });
+    return;
+  }
+
+  // 切歌时保持上一首色场，等真实新封面 8×8 色场就绪后一次性 1.8s 丝滑溶色，绝不先闪随机兜底色！
+  loadAndSampleWeb(imgUrl, false);
 }
 
 function isInstrumentalTrack(track) {
@@ -8051,20 +8163,21 @@ function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
       lyricsAutoScrollUntil = Date.now() + 260;
       stage.scrollTop = targetTop;
     }
-    // 瞬间同步所有行归零，避免切歌/刚进歌词页产生错位
+    // 瞬间同步所有行归零，避免切歌/刚进歌词页产生错位（景深模糊由静态 CSS 类零重绘接管）
     lyricPhysics.waveNodes = [];
+    lyricPhysics.idleSettled = false;
     for (let i = 0; i < nodes.length; i++) {
       const dist = Math.abs(i - newIdx);
       const tgt = getLineDepthTargets(dist, stage.classList.contains('lyrics-browsing'));
       const n = nodes[i];
       n.style.setProperty('--line-y', '0px');
       n.style.setProperty('--line-scale', tgt.scale.toFixed(4));
-      n.style.setProperty('--line-blur', tgt.blur.toFixed(2) + 'px');
       n.style.setProperty('--line-opacity', tgt.opacity.toFixed(3));
     }
     return;
   }
 
+  lyricPhysics.idleSettled = false;
   if (canAutoScroll) {
     if (!lyricPhysics.scrollDriven) {
       lyricPhysics.scrollSp.x = currentTop;
@@ -8097,7 +8210,6 @@ function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
     const curScrollVel = prev ? prev.scrollSp.v : 0;
     const curScale = prev ? prev.scaleSp.x : getLineDepthTargets(Math.abs(i - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).scale;
     const curScaleVel = prev ? prev.scaleSp.v : 0;
-    const curBlur = prev ? prev.blur : getLineDepthTargets(Math.abs(i - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).blur;
     const curOp = prev ? prev.opacity : getLineDepthTargets(Math.abs(i - (prevIdx >= 0 ? prevIdx : newIdx)), browsing).opacity;
 
     nextWaveList.push({
@@ -8121,8 +8233,6 @@ function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
         c: i === newIdx ? 20.4 : 18.8,
         m: 1
       },
-      blur: curBlur,
-      targetBlur: tgt.blur,
       opacity: curOp,
       targetOpacity: tgt.opacity
     });
@@ -8136,7 +8246,6 @@ function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
       const tgt = getLineDepthTargets(dist, browsing);
       oldItem.node.style.setProperty('--line-y', '0px');
       oldItem.node.style.setProperty('--line-scale', tgt.scale.toFixed(4));
-      oldItem.node.style.setProperty('--line-blur', tgt.blur.toFixed(2) + 'px');
       oldItem.node.style.setProperty('--line-opacity', tgt.opacity.toFixed(3));
     }
   }
@@ -8412,38 +8521,44 @@ function updateLyricSweepProgress(nowArg, dtSecArg, forceSnap) {
     const curScrollTop = stage.scrollTop;
     const waveArr = lyricPhysics.waveNodes;
     const reducedMotion = state.fpsMode === '30';
+    let waveAllSettled = true;
     for (let i = 0; i < waveArr.length; i++) {
       const item = waveArr[i];
       const dist = Math.abs(item.idx - idx);
       const tgt = getLineDepthTargets(dist, browsing);
       item.scaleSp.target = tgt.scale;
-      item.targetBlur = tgt.blur;
       item.targetOpacity = tgt.opacity;
 
       if (userInteracting || browsing || reducedMotion) {
-        // 用户主动翻阅歌词时立即平滑归零波浪位差并快速去模糊，阅读清晰零拖影
+        // 用户主动翻阅歌词时立即平滑归零波浪位差，阅读清晰零拖影（景深模糊由静态 CSS 类接管，严禁每帧改 filter！）
         item.scrollSp.x += (curScrollTop - item.scrollSp.x) * Math.min(1, 0.32 * dtSec * 60);
         item.scrollSp.v *= 0.6;
         item.scrollSp.target = curScrollTop;
         stepDampedSpring(item.scaleSp, dtSec);
-        item.blur += (item.targetBlur - item.blur) * Math.min(1, 0.34 * dtSec * 60);
         item.opacity += (item.targetOpacity - item.opacity) * Math.min(1, 0.30 * dtSec * 60);
       } else if (now >= item.activateAt) {
         stepDampedSpring(item.scrollSp, dtSec);
         stepDampedSpring(item.scaleSp, dtSec);
-        item.blur += (item.targetBlur - item.blur) * Math.min(1, 0.14 * dtSec * 60);
         item.opacity += (item.targetOpacity - item.opacity) * Math.min(1, 0.16 * dtSec * 60);
+      } else {
+        waveAllSettled = false;
       }
       // 物理连续波浪位差：-(该行滞后虚拟滚动位置 - 容器真实滚动位置)，t=0 恒为 0、全程 C1 连续无跳变！
       const rawLagY = -(item.scrollSp.x - curScrollTop);
       const clampedLagY = Math.max(-34, Math.min(34, rawLagY));
       const finalY = Math.abs(clampedLagY) < 0.08 ? 0 : clampedLagY;
 
+      if (finalY !== 0 || !isSpringSettled(item.scaleSp, 0.001, 0.004) || Math.abs(item.opacity - item.targetOpacity) > 0.004) {
+        waveAllSettled = false;
+      }
+
       item.node.style.setProperty('--line-y', finalY.toFixed(2) + 'px');
       item.node.style.setProperty('--line-scale', item.scaleSp.x.toFixed(4));
-      item.node.style.setProperty('--line-blur', Math.max(0, item.blur).toFixed(2) + 'px');
       item.node.style.setProperty('--line-opacity', Math.max(0.15, Math.min(1, item.opacity)).toFixed(3));
     }
+    lyricPhysics._waveSettled = waveAllSettled && !lyricPhysics.scrollDriven && !userInteracting;
+  } else {
+    lyricPhysics._waveSettled = true;
   }
 
   if (state.lyricSweepMode === 'solid') {
@@ -8494,12 +8609,13 @@ function updateLyricSweepProgress(nowArg, dtSecArg, forceSnap) {
   if (singleLine) singleLine.style.setProperty('--lyric-pct', pctStr);
 
   // 2. 逐字连续插值 + 实时人声音量联动 + 水面欠阻尼弹簧回落 + 延音发光胀大
+  let activeWordsSettled = true;
   if (state.lyricsViewOpen) {
     const vocalE = sampleLiveVocalEnergy(now, dtSec, pct / 100);
     const vocalGain = 0.72 + vocalE * 0.56;
 
     if (lyricPhysics.activeEntry && lyricPhysics.activeEntry.idx === idx && lyricPhysics.activeEntry.node.classList.contains('has-word-spans')) {
-      stepWordPhysicsForEntry(lyricPhysics.activeEntry, calibratedT, dtSec, vocalGain, false, !!forceSnap);
+      activeWordsSettled = stepWordPhysicsForEntry(lyricPhysics.activeEntry, calibratedT, dtSec, vocalGain, false, !!forceSnap);
     } else {
       const activeText = document.querySelector('#lyricsScrollStage .lyric-line.active .lyric-line-text');
       if (activeText) activeText.style.setProperty('--lyric-pct', pctStr);
@@ -8516,6 +8632,8 @@ function updateLyricSweepProgress(nowArg, dtSecArg, forceSnap) {
       }
     }
   }
+
+  lyricPhysics.idleSettled = !state.isPlaying && !state.isScrubbing && !!lyricPhysics._waveSettled && activeWordsSettled && lyricPhysics.retiringEntries.length === 0;
 }
 
 let loadTrackToken = 0;
@@ -9244,6 +9362,11 @@ function trackRealOnlineListeningSec(elapsedSec) {
   }
 }
 
+let lastPaintedDashVal = '';
+let lastPaintedSeekPct = '';
+let lastPaintedTimeFmt = '';
+let lastPaintedLensRatio = -1;
+
 function masterRenderLoop(now) {
   requestAnimationFrame(masterRenderLoop);
 
@@ -9288,37 +9411,51 @@ function masterRenderLoop(now) {
     }
   }
 
+  // 缓存上次写入值：暂停或进度静止时 0 次冗余 DOM 写入（手机彻底降温！）
   const ratio = state.duration > 0 ? Math.max(0, Math.min(1, state.currentTime / state.duration)) : 0;
   const dashVal = (RING_CIRCUMFERENCE * (1 - ratio)).toFixed(2);
-  const miniCircle = document.getElementById('miniProgressCircle');
-  if (miniCircle) miniCircle.style.strokeDashoffset = dashVal;
-  const colCircle = document.getElementById('collapsedProgressCircle');
-  if (colCircle) colCircle.style.strokeDashoffset = dashVal;
+  if (dashVal !== lastPaintedDashVal) {
+    lastPaintedDashVal = dashVal;
+    const miniCircle = document.getElementById('miniProgressCircle');
+    if (miniCircle) miniCircle.style.strokeDashoffset = dashVal;
+    const colCircle = document.getElementById('collapsedProgressCircle');
+    if (colCircle) colCircle.style.strokeDashoffset = dashVal;
+  }
 
   if (!state.isScrubbing) {
     const pct = (ratio * 100).toFixed(3) + '%';
-    const fill = document.getElementById('smoothSeekFill');
-    const lensTime = document.getElementById('smoothSeekLensTime');
-    if (fill) fill.style.width = pct;
+    if (pct !== lastPaintedSeekPct) {
+      lastPaintedSeekPct = pct;
+      const fill = document.getElementById('smoothSeekFill');
+      if (fill) fill.style.width = pct;
+    }
     const fmt = formatTime(state.currentTime);
-    if (lensTime) lensTime.textContent = fmt;
-    const curEl = document.getElementById('seekCurrentTime');
-    if (curEl) curEl.textContent = fmt;
-    if (typeof window.__syncSeekLensRest === 'function') {
-      window.__syncSeekLensRest(ratio);
+    if (fmt !== lastPaintedTimeFmt) {
+      lastPaintedTimeFmt = fmt;
+      const lensTime = document.getElementById('smoothSeekLensTime');
+      if (lensTime) lensTime.textContent = fmt;
+      const curEl = document.getElementById('seekCurrentTime');
+      if (curEl) curEl.textContent = fmt;
+    }
+    if (Math.abs(ratio - lastPaintedLensRatio) > 0.0002) {
+      lastPaintedLensRatio = ratio;
+      if (typeof window.__syncSeekLensRest === 'function') {
+        window.__syncSeekLensRest(ratio);
+      }
     }
   }
 
-  // 流体背景随音乐低频节奏柔和跳动（仅在全屏播放且正在播放时活跃，暂停零开销）
+  // 流体背景（28fps 节流 + 暂停完全休眠 0% GPU 绘制）
   if (state.fullPlayerOpen && typeof updateBeatReactiveMesh === 'function') {
     updateBeatReactiveMesh(now, elapsedSec);
   }
 
   if (state.isPlaying) {
+    lyricPhysics.idleSettled = false;
     updateActiveLyricHighlight(false);
     updateLyricSweepProgress(now, elapsedSec, false);
     updateMediaSessionPositionState(false);
-  } else {
+  } else if (state.isScrubbing || lyricsUserTouchActive || Date.now() <= lyricsUserScrollIntentUntil || !lyricPhysics.idleSettled) {
     updateLyricSweepProgress(now, elapsedSec, false);
   }
 
@@ -9767,28 +9904,38 @@ const appleMeshState = {
   canvas: null,
   gl: null,
   ctx2d: null,
+  fieldCanvas2d: null,
+  fieldCtx2d: null,
   prog: null,
   locs: null,
+  texOld: null,
+  texNew: null,
+  texDirty: true,
   time: 12.0,
-  flowRate: 0.22,
+  flowRate: 0.0,
   warmth: 0,
   isLight: 0,
   crossfade: 1.0,
-  hasInitialPalette: false,
-  colorsOld: new Float32Array([
-    0.78, 0.20, 0.16,
-    0.45, 0.14, 0.24,
-    0.88, 0.38, 0.18,
-    0.66, 0.22, 0.34,
-    0.10, 0.05, 0.08
-  ]),
-  colorsNew: new Float32Array([
-    0.78, 0.20, 0.16,
-    0.45, 0.14, 0.24,
-    0.88, 0.38, 0.18,
-    0.66, 0.22, 0.34,
-    0.10, 0.05, 0.08
-  ])
+  hasInitialField: false,
+  hasRealField: false,
+  lastDrawTs: 0,
+  drawCount: 0,
+  sleeping: false,
+  forceNextDraw: true,
+  fieldOldData: synthesizeFallback8x8Field([198, 52, 42], [115, 36, 62], [224, 96, 46], [168, 56, 86], [26, 13, 20]),
+  fieldNewData: synthesizeFallback8x8Field([198, 52, 42], [115, 36, 62], [224, 96, 46], [168, 56, 86], [26, 13, 20])
+};
+
+window.__getAppleMeshStats = function () {
+  return {
+    mode: appleMeshState.mode,
+    sleeping: !!appleMeshState.sleeping,
+    drawCount: appleMeshState.drawCount,
+    crossfade: appleMeshState.crossfade,
+    flowRate: appleMeshState.flowRate,
+    isLight: appleMeshState.isLight,
+    hasRealField: !!appleMeshState.hasRealField
+  };
 };
 
 function smoothstepCubic01(t) {
@@ -9808,6 +9955,31 @@ function createWebglShader(gl, type, src) {
   return sh;
 }
 
+function create8x8FieldTexture(gl, rgbaData) {
+  const tex = gl.createTexture();
+  if (!tex) return null;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 8, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgbaData);
+  return tex;
+}
+
+function uploadAppleMeshFieldTextures(gl) {
+  if (!gl || !appleMeshState.texOld || !appleMeshState.texNew) return;
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, appleMeshState.texOld);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 8, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, appleMeshState.fieldOldData);
+
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, appleMeshState.texNew);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 8, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, appleMeshState.fieldNewData);
+
+  appleMeshState.texDirty = false;
+}
+
 function initAppleMeshWebgl() {
   if (appleMeshState.inited) return appleMeshState.mode !== 'none';
   const canvas = document.getElementById('appleMeshWebglCanvas');
@@ -9815,6 +9987,7 @@ function initAppleMeshWebgl() {
   appleMeshState.inited = true;
   appleMeshState.canvas = canvas;
   appleMeshState.isLight = state.theme === 'light' ? 1.0 : 0.0;
+  appleMeshState.flowRate = state.isPlaying ? 1.0 : 0.0;
   canvas.width = 180;
   canvas.height = 320;
 
@@ -9843,58 +10016,60 @@ function initAppleMeshWebgl() {
       'uniform vec2 u_resolution;',
       'uniform float u_crossfade;',
       'uniform float u_isLight;',
-      'uniform vec3 u_colorsOld[5];',
-      'uniform vec3 u_colorsNew[5];',
+      'uniform sampler2D u_fieldOld;',
+      'uniform sampler2D u_fieldNew;',
       'uniform float u_warmth;',
       '',
       'float softKnee(float x) {',
       '  return x / (1.0 + x);',
       '}',
       '',
-      'vec3 evalPureFluidMesh(vec2 wp, vec3 c0, vec3 c1, vec3 c2, vec3 c3, vec3 c4, float t) {',
-      '  // 5 瓣大跨度宽幅李萨如流光轨道（横跨四角与边缘 ±0.54，拒绝聚团发灰）',
-      '  vec2 p0 = vec2(-0.34 + 0.24 * cos(t * 0.19 + 0.3),  0.42 + 0.18 * sin(t * 0.15 + 0.6));',
-      '  vec2 p1 = vec2( 0.36 + 0.22 * sin(t * 0.16 + 1.4),  0.24 + 0.28 * cos(t * 0.18 + 1.1));',
-      '  vec2 p2 = vec2(-0.32 + 0.26 * sin(t * 0.17 + 2.9), -0.36 + 0.22 * cos(t * 0.14 + 2.3));',
-      '  vec2 p3 = vec2( 0.32 + 0.24 * cos(t * 0.14 + 4.2), -0.34 + 0.24 * sin(t * 0.17 + 3.6));',
-      '  vec2 p4 = vec2( 0.18 * sin(t * 0.12 + 5.1),         0.20 * cos(t * 0.11 + 4.7));',
-      '  float w0 = exp(-dot(wp - p0, wp - p0) * 3.55);',
-      '  float w1 = exp(-dot(wp - p1, wp - p1) * 3.45);',
-      '  float w2 = exp(-dot(wp - p2, wp - p2) * 3.60);',
-      '  float w3 = exp(-dot(wp - p3, wp - p3) * 3.50);',
-      '  float w4 = exp(-dot(wp - p4, wp - p4) * 2.20) * 0.58;',
-      '  float wSum = w0 + w1 + w2 + w3 + w4 + 0.001;',
-      '  return (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3 + c4 * w4) / wSum;',
+      'vec2 rot2d(vec2 v, float a) {',
+      '  float c = cos(a);',
+      '  float s = sin(a);',
+      '  return vec2(v.x * c - v.y * s, v.x * s + v.y * c);',
+      '}',
+      '',
+      '// 真·Apple Music 8x8 纯色场丝绸采样：3 组大尺度旋转色云叠加 + 轻柔低频卷曲，零原图边缘/文字/人脸',
+      'vec3 sampleSilkCloud(sampler2D fieldTex, vec2 p, float t) {',
+      '  vec2 curlA = vec2(sin(p.y * 2.0 + t * 0.16), cos(p.x * 1.8 - t * 0.14)) * 0.11;',
+      '  vec2 uvA = rot2d(p * 0.72 + curlA, t * 0.082 + 0.35) + vec2(0.5 + 0.06 * cos(t * 0.11), 0.5 + 0.06 * sin(t * 0.13));',
+      '',
+      '  vec2 curlB = vec2(cos(p.y * 1.7 - t * 0.13), sin(p.x * 2.1 + t * 0.15)) * 0.12;',
+      '  vec2 uvB = rot2d(p * 0.64 + curlB, -t * 0.070 + 2.15) + vec2(0.5 + 0.07 * sin(t * 0.10), 0.5 + 0.05 * cos(t * 0.12));',
+      '',
+      '  vec2 curlC = vec2(sin((p.x + p.y) * 1.45 + t * 0.11), cos((p.x - p.y) * 1.55 - t * 0.10)) * 0.09;',
+      '  vec2 uvC = rot2d(p * 0.58 + curlC, t * 0.055 + 4.10) + vec2(0.5 + 0.05 * cos(t * 0.09 + 1.2), 0.5 + 0.06 * sin(t * 0.08 + 2.4));',
+      '',
+      '  vec3 sA = texture2D(fieldTex, clamp(uvA, 0.06, 0.94)).rgb;',
+      '  vec3 sB = texture2D(fieldTex, clamp(uvB, 0.06, 0.94)).rgb;',
+      '  vec3 sC = texture2D(fieldTex, clamp(uvC, 0.06, 0.94)).rgb;',
+      '  return sA * 0.52 + sB * 0.32 + sC * 0.16;',
       '}',
       '',
       'void main() {',
       '  float aspect = u_resolution.x / max(1.0, u_resolution.y);',
       '  vec2 p = (v_uv - 0.5) * vec2(aspect, 1.0);',
       '  float r = length(p);',
-      '  float ang = 0.48 * sin(u_time * 0.16 + r * 1.75) + 0.28 * cos(u_time * 0.12 - p.y * 1.45);',
-      '  float ca = cos(ang);',
-      '  float sa = sin(ang);',
-      '  vec2 wp = mat2(ca, -sa, sa, ca) * p;',
-      '  wp.x += 0.16 * sin(wp.y * 2.2 + u_time * 0.22) + 0.08 * cos(wp.x * 1.8 - u_time * 0.17);',
-      '  wp.y += 0.16 * cos(wp.x * 2.0 - u_time * 0.19) + 0.08 * sin(wp.y * 1.6 + u_time * 0.15);',
       '',
-      '  vec3 meshOld = evalPureFluidMesh(wp, u_colorsOld[0], u_colorsOld[1], u_colorsOld[2], u_colorsOld[3], u_colorsOld[4], u_time);',
-      '  vec3 meshNew = evalPureFluidMesh(wp, u_colorsNew[0], u_colorsNew[1], u_colorsNew[2], u_colorsNew[3], u_colorsNew[4], u_time);',
-      '  vec3 col = mix(meshOld, meshNew, u_crossfade);',
+      '  vec3 cloudOld = sampleSilkCloud(u_fieldOld, p, u_time);',
+      '  vec3 cloudNew = sampleSilkCloud(u_fieldNew, p, u_time);',
+      '  vec3 col = mix(cloudOld, cloudNew, u_crossfade);',
       '',
-      '  // 鲜活宝石色饱和增强 + 暗色模式柔膝峰值保护（luma 上限 ~0.48，饱满清澈不发闷灰）',
+      '  // 丰盈丝绸彩度增强 + 暗色模式柔膝高亮守卫（亮色封面绝不发白刺眼，深色封面饱满通透不发灰）',
       '  float avgC = (col.r + col.g + col.b) / 3.0;',
-      '  vec3 satCol = clamp(vec3(avgC) + (col - vec3(avgC)) * 1.28, 0.0, 1.0);',
+      '  vec3 satCol = clamp(vec3(avgC) + (col - vec3(avgC)) * 1.34, 0.0, 1.0);',
       '  float luma = dot(satCol, vec3(0.2126, 0.7152, 0.0722));',
-      '  float excess = max(0.0, luma - 0.42);',
-      '  float guardedLuma = 0.42 + 0.14 * softKnee(excess * 2.8);',
-      '  float lumaScale = luma > 0.42 ? (guardedLuma / max(luma, 0.001)) : 0.94;',
-      '  float vig = 0.84 + 0.16 * (1.0 - clamp(r * 0.88, 0.0, 1.0));',
+      '  float excess = max(0.0, luma - 0.40);',
+      '  float guardedLuma = 0.40 + 0.13 * softKnee(excess * 2.8);',
+      '  float lumaScale = luma > 0.40 ? (guardedLuma / max(luma, 0.001)) : 0.94;',
+      '  float vig = 0.84 + 0.16 * (1.0 - clamp(r * 0.85, 0.0, 1.0));',
       '  vec3 darkCol = clamp(satCol * lumaScale * vig * (1.0 + u_warmth), 0.03, 0.92);',
       '',
-      '  // 浅色模式清透多色粉彩丝绸（保留清晰粉/蓝/金多色流动层次，同时深墨文字锐利可读）',
-      '  vec3 pastel = mix(vec3(0.958, 0.964, 0.986), clamp(satCol * 0.62 + vec3(0.38), 0.0, 1.0), 0.64);',
-      '  vec3 lightCol = clamp(pastel * (1.0 + u_warmth * 0.40), 0.68, 0.985);',
+      '  // 浅色模式通透多色粉彩丝绸（忠实保留专辑原色相，同时保障深色墨字高对比可读）',
+      '  vec3 lightTint = clamp(satCol * 0.58 + vec3(0.42), 0.0, 1.0);',
+      '  vec3 pastel = mix(vec3(0.955, 0.962, 0.985), lightTint, 0.68);',
+      '  vec3 lightCol = clamp(pastel * (1.0 + u_warmth * 0.35), 0.70, 0.985);',
       '',
       '  vec3 finalCol = mix(darkCol, lightCol, u_isLight);',
       '  float dither = (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;',
@@ -9919,13 +10094,16 @@ function initAppleMeshWebgl() {
 
         appleMeshState.gl = gl;
         appleMeshState.prog = prog;
+        appleMeshState.texOld = create8x8FieldTexture(gl, appleMeshState.fieldOldData);
+        appleMeshState.texNew = create8x8FieldTexture(gl, appleMeshState.fieldNewData);
+        appleMeshState.texDirty = true;
         appleMeshState.locs = {
           u_time: gl.getUniformLocation(prog, 'u_time'),
           u_resolution: gl.getUniformLocation(prog, 'u_resolution'),
           u_crossfade: gl.getUniformLocation(prog, 'u_crossfade'),
           u_isLight: gl.getUniformLocation(prog, 'u_isLight'),
-          u_colorsOld: gl.getUniformLocation(prog, 'u_colorsOld[0]'),
-          u_colorsNew: gl.getUniformLocation(prog, 'u_colorsNew[0]'),
+          u_fieldOld: gl.getUniformLocation(prog, 'u_fieldOld'),
+          u_fieldNew: gl.getUniformLocation(prog, 'u_fieldNew'),
           u_warmth: gl.getUniformLocation(prog, 'u_warmth')
         };
         appleMeshState.mode = 'webgl';
@@ -9934,11 +10112,16 @@ function initAppleMeshWebgl() {
     }
   }
 
-  // 自动降级至 2D Canvas 同款 5 色纯主题流体渲染器（同样单调时间、零闪跳、无封面图）
+  // 自动降级至 2D Canvas 同款 8×8 色场丝绸渲染器（同样单调时间、零闪跳、暂停休眠）
   try {
     const ctx2d = canvas.getContext('2d');
     if (ctx2d) {
       appleMeshState.ctx2d = ctx2d;
+      const fc = document.createElement('canvas');
+      fc.width = 8;
+      fc.height = 8;
+      appleMeshState.fieldCanvas2d = fc;
+      appleMeshState.fieldCtx2d = fc.getContext('2d');
       appleMeshState.mode = '2d';
       return true;
     }
@@ -9946,73 +10129,87 @@ function initAppleMeshWebgl() {
   return false;
 }
 
-function setAppleMeshTargetPalette(c0Rgb, c1Rgb, c2Rgb, c3Rgb, c4Rgb) {
-  const safeDeep = c4Rgb || [28, 22, 34];
-  const nextArr = [
-    (c0Rgb[0] || 180) / 255, (c0Rgb[1] || 50) / 255, (c0Rgb[2] || 40) / 255,
-    (c1Rgb[0] || 110) / 255, (c1Rgb[1] || 45) / 255, (c1Rgb[2] || 75) / 255,
-    (c2Rgb[0] || 200) / 255, (c2Rgb[1] || 80) / 255, (c2Rgb[2] || 50) / 255,
-    (c3Rgb[0] || 160) / 255, (c3Rgb[1] || 95) / 255, (c3Rgb[2] || 135) / 255,
-    (safeDeep[0] || 24) / 255, (safeDeep[1] || 18) / 255, (safeDeep[2] || 30) / 255
-  ];
+function setAppleMeshTargetField(nextField256, isRealCoverField) {
+  if (!nextField256 || nextField256.length < 256) return;
+  appleMeshState.hasRealField = !!isRealCoverField;
+  appleMeshState.sleeping = false;
+  appleMeshState.forceNextDraw = true;
 
-  if (!appleMeshState.hasInitialPalette) {
-    for (let i = 0; i < 15; i++) {
-      appleMeshState.colorsOld[i] = nextArr[i];
-      appleMeshState.colorsNew[i] = nextArr[i];
+  if (!appleMeshState.hasInitialField) {
+    for (let i = 0; i < 256; i++) {
+      appleMeshState.fieldOldData[i] = nextField256[i];
+      appleMeshState.fieldNewData[i] = nextField256[i];
     }
     appleMeshState.crossfade = 1.0;
-    appleMeshState.hasInitialPalette = true;
+    appleMeshState.hasInitialField = true;
+    appleMeshState.texDirty = true;
     return;
   }
 
-  // 精确烘焙当前过渡中间色进 Old，再以 1.8s 丝滑溶入 New（连点下一首也 0 跳帧！）
+  // 在 CPU 极速烘焙当前过渡中间态（256 字节 <0.01ms）进 fieldOldData，再以 1.8s 丝滑溶入新 8×8 色场（连点 3× 下一首 0.00% 跳帧！）
   const e = smoothstepCubic01(appleMeshState.crossfade);
-  for (let i = 0; i < 15; i++) {
-    appleMeshState.colorsOld[i] = appleMeshState.colorsOld[i] + (appleMeshState.colorsNew[i] - appleMeshState.colorsOld[i]) * e;
-    appleMeshState.colorsNew[i] = nextArr[i];
+  for (let i = 0; i < 256; i++) {
+    const o = appleMeshState.fieldOldData[i];
+    const n = appleMeshState.fieldNewData[i];
+    appleMeshState.fieldOldData[i] = Math.max(0, Math.min(255, Math.round(o + (n - o) * e)));
+    appleMeshState.fieldNewData[i] = nextField256[i];
   }
   appleMeshState.crossfade = 0.0;
+  appleMeshState.texDirty = true;
 }
 
 function renderAppleMesh2dFallback(easedCf) {
   const ctx = appleMeshState.ctx2d;
   const c = appleMeshState.canvas;
-  if (!ctx || !c) return;
+  const fc = appleMeshState.fieldCanvas2d;
+  const fctx = appleMeshState.fieldCtx2d;
+  if (!ctx || !c || !fc || !fctx) return;
   const w = c.width;
   const h = c.height;
   const t = appleMeshState.time;
   const isL = appleMeshState.isLight;
-  const mixCol = function (idx) {
-    const o = idx * 3;
-    const r = appleMeshState.colorsOld[o] + (appleMeshState.colorsNew[o] - appleMeshState.colorsOld[o]) * easedCf;
-    const g = appleMeshState.colorsOld[o + 1] + (appleMeshState.colorsNew[o + 1] - appleMeshState.colorsOld[o + 1]) * easedCf;
-    const b = appleMeshState.colorsOld[o + 2] + (appleMeshState.colorsNew[o + 2] - appleMeshState.colorsOld[o + 2]) * easedCf;
-    const dr = Math.min(0.68, r * 0.78), dg = Math.min(0.68, g * 0.78), db = Math.min(0.72, b * 0.78);
-    const lr = 0.958 * 0.36 + (r * 0.62 + 0.38) * 0.64;
-    const lg = 0.964 * 0.36 + (g * 0.62 + 0.38) * 0.64;
-    const lb = 0.986 * 0.36 + (b * 0.62 + 0.38) * 0.64;
-    const fr = Math.round((dr + (lr - dr) * isL) * 255);
-    const fg = Math.round((dg + (lg - dg) * isL) * 255);
-    const fb = Math.round((db + (lb - db) * isL) * 255);
-    return fr + ',' + fg + ',' + fb;
-  };
-  ctx.fillStyle = 'rgb(' + mixCol(4) + ')';
-  ctx.fillRect(0, 0, w, h);
-  const orbs = [
-    { x: w * (0.20 + 0.24 * Math.cos(t * 0.19)), y: h * (0.18 + 0.18 * Math.sin(t * 0.15)), r: w * 0.96, col: mixCol(0) },
-    { x: w * (0.82 + 0.20 * Math.sin(t * 0.16 + 1.4)), y: h * (0.34 + 0.24 * Math.cos(t * 0.18)), r: w * 0.94, col: mixCol(1) },
-    { x: w * (0.22 + 0.24 * Math.sin(t * 0.17 + 2.9)), y: h * (0.78 + 0.18 * Math.cos(t * 0.14)), r: w * 0.92, col: mixCol(2) },
-    { x: w * (0.80 + 0.22 * Math.cos(t * 0.14 + 4.2)), y: h * (0.76 + 0.20 * Math.sin(t * 0.17)), r: w * 0.90, col: mixCol(3) }
-  ];
-  for (let i = 0; i < orbs.length; i++) {
-    const o = orbs[i];
-    const g = ctx.createRadialGradient(o.x, o.y, 4, o.x, o.y, o.r);
-    g.addColorStop(0, 'rgba(' + o.col + ', 0.90)');
-    g.addColorStop(1, 'rgba(' + o.col + ', 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+
+  const imgData = fctx.createImageData(8, 8);
+  const d = imgData.data;
+  for (let i = 0; i < 64; i++) {
+    const p = i * 4;
+    let r = (appleMeshState.fieldOldData[p] + (appleMeshState.fieldNewData[p] - appleMeshState.fieldOldData[p]) * easedCf) / 255;
+    let g = (appleMeshState.fieldOldData[p + 1] + (appleMeshState.fieldNewData[p + 1] - appleMeshState.fieldOldData[p + 1]) * easedCf) / 255;
+    let b = (appleMeshState.fieldOldData[p + 2] + (appleMeshState.fieldNewData[p + 2] - appleMeshState.fieldOldData[p + 2]) * easedCf) / 255;
+    const avg = (r + g + b) / 3;
+    r = Math.max(0, Math.min(1, avg + (r - avg) * 1.30));
+    g = Math.max(0, Math.min(1, avg + (g - avg) * 1.30));
+    b = Math.max(0, Math.min(1, avg + (b - avg) * 1.30));
+    const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const scaleDark = luma > 0.40 ? ((0.40 + 0.13 * ((luma - 0.40) * 2.8) / (1 + (luma - 0.40) * 2.8)) / Math.max(luma, 0.001)) : 0.90;
+    const dr = Math.max(0.03, Math.min(0.90, r * scaleDark));
+    const dg = Math.max(0.03, Math.min(0.90, g * scaleDark));
+    const db = Math.max(0.03, Math.min(0.90, b * scaleDark));
+    const lr = Math.max(0.70, Math.min(0.985, 0.955 * 0.32 + Math.min(1, r * 0.58 + 0.42) * 0.68));
+    const lg = Math.max(0.70, Math.min(0.985, 0.962 * 0.32 + Math.min(1, g * 0.58 + 0.42) * 0.68));
+    const lb = Math.max(0.70, Math.min(0.985, 0.985 * 0.32 + Math.min(1, b * 0.58 + 0.42) * 0.68));
+    d[p] = Math.round((dr + (lr - dr) * isL) * 255);
+    d[p + 1] = Math.round((dg + (lg - dg) * isL) * 255);
+    d[p + 2] = Math.round((db + (lb - db) * isL) * 255);
+    d[p + 3] = 255;
   }
+  fctx.putImageData(imgData, 0, 0);
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 1.0;
+  ctx.translate(w * 0.5, h * 0.5);
+  ctx.rotate(t * 0.08 + 0.3);
+  ctx.drawImage(fc, -w * 0.95, -h * 0.95, w * 1.9, h * 1.9);
+  ctx.restore();
+
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.globalAlpha = 0.42;
+  ctx.translate(w * 0.5, h * 0.5);
+  ctx.rotate(-t * 0.07 + 2.1);
+  ctx.drawImage(fc, -w * 0.95, -h * 0.95, w * 1.9, h * 1.9);
+  ctx.restore();
 }
 
 function renderAppleMeshFrame(now, dtSec, smoothedBass) {
@@ -10021,12 +10218,25 @@ function renderAppleMeshFrame(now, dtSec, smoothedBass) {
   if (appleMeshState.mode === 'none') return;
 
   const dt = Math.min(0.05, Math.max(0.004, dtSec || 0.016));
-  const targetFlow = state.isPlaying ? (1.0 + smoothedBass * 0.18) : 0.22;
+  const targetFlow = state.isPlaying ? (1.0 + smoothedBass * 0.18) : 0.0;
   const targetWarmth = state.isPlaying ? (smoothedBass * 0.022) : 0.0;
   const targetLight = state.theme === 'light' ? 1.0 : 0.0;
 
-  // 平滑惯性加减速（tau≈0.65s），播放/暂停 0% 亮度闪跳！
-  const flowAlpha = 1 - Math.exp(-dt / 0.65);
+  const themeMoving = Math.abs(appleMeshState.isLight - targetLight) >= 0.002;
+  const crossfading = appleMeshState.crossfade < 1.0;
+
+  // 手机发烫治理：暂停且切歌/主题过渡完成、流速平滑归零后，彻底停止 gl.drawArrays()（0% GPU 占用！）
+  if (!state.isPlaying && !crossfading && !themeMoving && appleMeshState.flowRate < 0.03 && !appleMeshState.texDirty && !appleMeshState.forceNextDraw && appleMeshState.readyMarked) {
+    appleMeshState.flowRate = 0;
+    appleMeshState.warmth = 0;
+    appleMeshState.isLight = targetLight;
+    appleMeshState.sleeping = true;
+    return;
+  }
+  appleMeshState.sleeping = false;
+
+  // 平滑惯性加减速（tau≈0.55s），播放/暂停丝滑缓停、0% 亮度闪跳！
+  const flowAlpha = 1 - Math.exp(-dt / 0.55);
   const warmthAlpha = 1 - Math.exp(-dt / 0.70);
   const lightAlpha = 1 - Math.exp(-dt / 0.22);
 
@@ -10040,24 +10250,41 @@ function renderAppleMeshFrame(now, dtSec, smoothedBass) {
   if (appleMeshState.crossfade < 1.0) {
     appleMeshState.crossfade = Math.min(1.0, appleMeshState.crossfade + dt / 1.8);
   }
+
+  // WebGL 绘制节流至 ~28fps（minGap = 34ms）：丝绸慢流在 28fps 下视觉与 120fps 完全无差，手机 GPU 功耗直降 75%+！
+  if (!appleMeshState.forceNextDraw && !appleMeshState.texDirty && appleMeshState.readyMarked && (now - appleMeshState.lastDrawTs) < 34) {
+    return;
+  }
+  appleMeshState.lastDrawTs = now;
+  appleMeshState.forceNextDraw = false;
+
   const easedCf = smoothstepCubic01(appleMeshState.crossfade);
 
   if (appleMeshState.mode === 'webgl' && appleMeshState.gl && appleMeshState.prog && appleMeshState.locs) {
     const gl = appleMeshState.gl;
     const locs = appleMeshState.locs;
     const c = appleMeshState.canvas;
+    if (appleMeshState.texDirty) {
+      uploadAppleMeshFieldTextures(gl);
+    }
     gl.viewport(0, 0, c.width, c.height);
     gl.useProgram(appleMeshState.prog);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, appleMeshState.texOld);
+    gl.uniform1i(locs.u_fieldOld, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, appleMeshState.texNew);
+    gl.uniform1i(locs.u_fieldNew, 1);
     gl.uniform1f(locs.u_time, appleMeshState.time);
     gl.uniform2f(locs.u_resolution, c.width, c.height);
     gl.uniform1f(locs.u_crossfade, easedCf);
     gl.uniform1f(locs.u_isLight, appleMeshState.isLight);
-    gl.uniform3fv(locs.u_colorsOld, appleMeshState.colorsOld);
-    gl.uniform3fv(locs.u_colorsNew, appleMeshState.colorsNew);
     gl.uniform1f(locs.u_warmth, appleMeshState.warmth);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
+    appleMeshState.drawCount += 1;
   } else if (appleMeshState.mode === '2d') {
     renderAppleMesh2dFallback(easedCf);
+    appleMeshState.drawCount += 1;
   }
 
   if (!appleMeshState.readyMarked) {
@@ -12452,6 +12679,7 @@ function openMoreActionDrawer(triggerEv) {
   const d = document.getElementById('moreActionDrawer');
   if (d) {
     applyMenuOriginFromTrigger(d, triggerEv, 'moreActionTriggerBtn');
+    void d.offsetWidth;
     d.classList.add('open');
   }
   if (state.fullPlayerOpen) {
@@ -12749,6 +12977,7 @@ function openQualitySourceDrawer(triggerEv) {
   const d = document.getElementById('qualitySourceDrawer');
   if (d) {
     applyMenuOriginFromTrigger(d, triggerEv, 'qualitySelectorBtn');
+    void d.offsetWidth;
     d.classList.add('open');
   }
   if (state.fullPlayerOpen) {
@@ -18909,7 +19138,12 @@ function bootCodaApp() {
 
       const posMsNow = (typeof evt.positionMs === 'number' && evt.positionMs >= 0) ? evt.positionMs : -1;
       if (!state.isScrubbing && posMsNow >= 0) {
-        state.currentTime = posMsNow / 1000;
+        const newSec = posMsNow / 1000;
+        if (state.nativeExoActive && state.isPlaying && !state.nativeExoBuffering && Math.abs(newSec - state.currentTime) < 0.28) {
+          state.currentTime += (newSec - state.currentTime) * 0.22;
+        } else {
+          state.currentTime = newSec;
+        }
       }
       state.nativeExoBuffering = !!evt.isBuffering;
       state.nativeExoStalled = !!evt.stalled;

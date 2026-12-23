@@ -1064,7 +1064,7 @@
               <button
                 id="qualitySelectorBtn"
                 type="button"
-                onclick="openQualitySourceDrawer()"
+                onclick="openQualitySourceDrawer(event)"
                 class="full-chrome-pill full-quality-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-medium active:scale-95 transition-transform"
               >
                 <span id="seekCenterHint">高品 320K</span>
@@ -1198,7 +1198,7 @@
             <button
               id="moreActionTriggerBtn"
               type="button"
-              onclick="event.stopPropagation(); openMoreActionDrawer()"
+              onclick="event.stopPropagation(); openMoreActionDrawer(event)"
               aria-label="更多操作"
               class="relative w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform"
               style="color: var(--text-sub);"

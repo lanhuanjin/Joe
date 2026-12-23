@@ -2866,10 +2866,14 @@ html.ime-open .apple-collapsed-dock {
 .apple-mesh-webgl-canvas.is-ready {
   opacity: 1;
 }
+/* WebGL 流体激活后彻底卸载 10 层隐藏大半径 blur DOM（display:none + 停动画 + 释放合成层），大幅降低移动端 GPU 发热 */
 #fullAppleMeshBg.webgl-active .apple-mesh-layer,
-#fullAppleMeshBg.webgl-active .fluid-orb-stage {
-  opacity: 0 !important;
-  transition: opacity 0.9s ease;
+#fullAppleMeshBg.webgl-active .apple-mesh-blob,
+#fullAppleMeshBg.webgl-active .fluid-orb-stage,
+#fullAppleMeshBg.webgl-active .fluid-orb {
+  display: none !important;
+  animation: none !important;
+  will-change: auto !important;
 }
 /* 回退 CSS 多色液态流光球体：固定恒定周期（严禁动态改写 animation-duration 或 brightness 造成跳帧闪屏！） */
 .fluid-orb-stage {
@@ -3378,20 +3382,20 @@ html.ime-open .apple-collapsed-dock {
   pointer-events: auto;
   transform: translate3d(0, 0, 0);
 }
-/* 统一字号 + 纯 GPU transform/opacity/filter 驱动（杜绝切行改变 font-size 导致重排跳动！） */
+/* 统一字号 + 纯 GPU transform/opacity + 静态分级景深模糊（彻底告别逐帧 15 行重绘模糊导致手机发烫卡顿） */
 .lyric-line {
   --line-y: 0px;
   --line-scale: 0.86;
-  --line-blur: 1.95px;
   --line-opacity: 0.34;
   padding: 10px 0;
   font-size: 19px;
   font-weight: 700;
   line-height: 1.46;
   color: var(--text-muted);
+  contain: layout style;
   transform-origin: left center;
   transform: translate3d(0, var(--line-y), 0) scale(var(--line-scale));
-  filter: blur(var(--line-blur));
+  filter: blur(1.75px);
   opacity: var(--line-opacity);
   will-change: transform, opacity;
   transition: color 0.32s ease;
@@ -3456,8 +3460,8 @@ html.ime-open .apple-collapsed-dock {
 }
 .lyric-line.active {
   --line-scale: 1.04;
-  --line-blur: 0px;
   --line-opacity: 1;
+  filter: none;
   color: var(--text-main);
 }
 .lyric-line.active .lyric-line-text {
@@ -3480,27 +3484,27 @@ html.ime-open .apple-collapsed-dock {
   color: var(--text-main) !important;
   -webkit-text-fill-color: var(--text-main) !important;
 }
-/* 空间景深递进：由 JS 整片波浪弹簧连续插值，CSS 保留离线静态基线值 */
+/* 静态空间景深分级（纯静态 CSS 模糊，绝不在滚动或切行期间逐帧动画 filter） */
 .lyric-line.near {
   --line-scale: 0.90;
-  --line-blur: 0.95px;
   --line-opacity: 0.54;
+  filter: blur(0.85px);
   color: var(--text-sub);
 }
 .lyric-line.dist-2 {
   --line-scale: 0.86;
-  --line-blur: 1.95px;
   --line-opacity: 0.34;
+  filter: blur(1.75px);
   color: var(--text-sub);
 }
 .lyric-line.far {
   --line-scale: 0.83;
-  --line-blur: 2.95px;
   --line-opacity: 0.20;
+  filter: blur(2.5px);
 }
 /* 用户手指主动滑动浏览歌词时，瞬间清晰去模糊以便提前阅读 */
 .lyrics-scroll-stage.lyrics-browsing .lyric-line:not(.active) {
-  filter: blur(0px) !important;
+  filter: none !important;
   opacity: 0.78 !important;
   transform: translate3d(0, 0, 0) scale(0.96) !important;
 }
@@ -4904,50 +4908,34 @@ html.ime-open .apple-collapsed-dock {
   bottom: calc(16px + var(--safe-bottom));
   border-radius: 28px;
   padding-bottom: 18px;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.02) 30%, rgba(255, 255, 255, 0.05) 100%),
-    rgba(24, 24, 32, 0.54) !important;
-  backdrop-filter: blur(28px) saturate(195%) contrast(1.04) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(195%) contrast(1.04) !important;
-  border: 0.5px solid rgba(255, 255, 255, 0.10) !important;
+  background: rgba(24, 24, 32, 0.54) !important;
+  backdrop-filter: blur(26px) saturate(195%) contrast(1.04) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(195%) contrast(1.04) !important;
+  border: none !important;
   box-shadow:
-    0 calc(16px + var(--lg-shadow-strength, 0.78) * 10px) calc(38px + var(--lg-shadow-strength, 0.78) * 20px) rgba(0, 0, 0, calc(0.34 + var(--lg-shadow-strength, 0.78) * 0.28)),
-    0 4px 12px rgba(0, 0, 0, 0.24),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.36),
-    inset 0 -1.25px 2px rgba(0, 0, 0, 0.26) !important;
+    0 14px 36px rgba(0, 0, 0, 0.34),
+    0 3px 10px rgba(0, 0, 0, 0.18),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.28) !important;
   opacity: 0;
-  transform-origin: var(--menu-origin-x, 86%) var(--menu-origin-y, 92%);
-  transform: translate3d(0, 14px, 0) scale(0.78);
+  visibility: hidden;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: var(--menu-origin-x, 50%) var(--menu-origin-y, 82%);
+  transform: translate3d(0, 18px, 0) scale(0.76);
   transition:
-    transform 0.38s cubic-bezier(0.22, 1.12, 0.36, 1),
-    opacity 0.22s ease,
-    visibility 0s linear 0.28s;
+    transform 0.38s cubic-bezier(0.32, 1.18, 0.56, 1),
+    opacity 0.24s ease,
+    visibility 0s linear 0.38s;
 }
 .bottom-sheet-drawer.lg-floating-menu::before {
   content: '';
   position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 1.25px;
-  background:
-    linear-gradient(
-      var(--lg-angle, 138deg),
-      rgba(255, 255, 255, 0.72) 0%,
-      rgba(255, 255, 255, 0.14) 28%,
-      transparent 56%,
-      rgba(255, 255, 255, 0.24) 100%
-    ),
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, 0.58) 0%,
-      rgba(255, 255, 255, 0.08) 26%,
-      transparent 58%,
-      rgba(255, 255, 255, 0.12) 100%
-    );
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  mask-composite: exclude;
+  top: 0;
+  left: 20px;
+  right: 20px;
+  height: 1px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.42) 50%, transparent 100%);
   pointer-events: none;
   z-index: 2;
 }
@@ -4957,30 +4945,19 @@ html.ime-open .apple-collapsed-dock {
   visibility: visible;
   pointer-events: auto;
   transition:
-    transform 0.40s cubic-bezier(0.22, 1.12, 0.36, 1),
+    transform 0.38s cubic-bezier(0.32, 1.18, 0.56, 1),
     opacity 0.22s ease,
     visibility 0s linear 0s;
 }
 .android-frame[data-theme="light"] .bottom-sheet-drawer.lg-floating-menu {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.50) 0%, rgba(255, 255, 255, 0.16) 36%, rgba(255, 255, 255, 0.28) 100%),
-    rgba(248, 250, 255, 0.58) !important;
-  border: 0.5px solid rgba(15, 23, 42, 0.06) !important;
+  background: rgba(255, 255, 255, 0.64) !important;
+  border: none !important;
   box-shadow:
-    0 calc(14px + var(--lg-shadow-strength, 0.78) * 8px) calc(34px + var(--lg-shadow-strength, 0.78) * 18px) rgba(15, 23, 42, calc(0.10 + var(--lg-shadow-strength, 0.78) * 0.12)),
-    inset 0 1.5px 1px rgba(255, 255, 255, 0.98),
-    inset 0 -1.25px 1.5px rgba(15, 23, 42, 0.07) !important;
+    0 12px 32px rgba(15, 23, 42, 0.11),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.94) !important;
 }
 .android-frame[data-theme="light"] .bottom-sheet-drawer.lg-floating-menu::before {
-  background:
-    linear-gradient(
-      var(--lg-angle, 138deg),
-      rgba(255, 255, 255, 1) 0%,
-      rgba(255, 255, 255, 0.42) 30%,
-      rgba(15, 23, 42, 0.05) 60%,
-      rgba(15, 23, 42, 0.14) 100%
-    ),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, transparent 32%, rgba(15, 23, 42, 0.09) 100%);
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.96) 50%, transparent 100%);
 }
 /* 浮窗内选项组采用轻量扁平半透，绝不二次叠毛玻璃 */
 .bottom-sheet-drawer.lg-floating-menu .am-grouped-card,
@@ -5002,8 +4979,11 @@ html.ime-open .apple-collapsed-dock {
 .android-frame[data-theme="light"] .bottom-sheet-drawer.lg-floating-menu .am-grouped-row:active {
   background: rgba(15, 23, 42, 0.05);
 }
+#moreActionDrawer.lg-floating-menu {
+  transform-origin: var(--menu-origin-x, 86%) var(--menu-origin-y, 92%);
+}
 #qualitySourceDrawer.lg-floating-menu {
-  transform-origin: var(--menu-origin-x, 50%) var(--menu-origin-y, 88%);
+  transform-origin: var(--menu-origin-x, 50%) var(--menu-origin-y, 82%);
 }
 
 /* 右侧半屏设置抽屉 */
