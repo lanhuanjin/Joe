@@ -1797,6 +1797,96 @@ public class CodaMediaPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void setAudioCacheLimit(PluginCall call) {
+        final int limitMb = call.getInt("limitMb", 1024);
+        final Context ctx = getContext();
+        VAULT_IO_EXECUTOR.execute(() -> {
+            CodaPlaybackService.setAudioCacheLimitMb(ctx, limitMb);
+            long usedBytes = CodaPlaybackService.getAudioCacheUsedBytes(ctx);
+            int actualLimit = CodaPlaybackService.getAudioCacheLimitMb(ctx);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("limitMb", actualLimit);
+            ret.put("usedBytes", usedBytes);
+            ret.put("usedMb", Math.round((usedBytes / (1024.0 * 1024.0)) * 10.0) / 10.0);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void getAudioCacheStats(PluginCall call) {
+        final Context ctx = getContext();
+        VAULT_IO_EXECUTOR.execute(() -> {
+            long usedBytes = CodaPlaybackService.getAudioCacheUsedBytes(ctx);
+            int limitMb = CodaPlaybackService.getAudioCacheLimitMb(ctx);
+            boolean loudnessEnabled = CodaPlaybackService.getLoudnessNormPref(ctx);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("usedBytes", usedBytes);
+            ret.put("usedMb", Math.round((usedBytes / (1024.0 * 1024.0)) * 10.0) / 10.0);
+            ret.put("limitMb", limitMb);
+            ret.put("loudnessEnabled", loudnessEnabled);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void clearAudioCache(PluginCall call) {
+        final Context ctx = getContext();
+        VAULT_IO_EXECUTOR.execute(() -> {
+            boolean cleared = CodaPlaybackService.clearAudioCache(ctx);
+            int limitMb = CodaPlaybackService.getAudioCacheLimitMb(ctx);
+            JSObject ret = new JSObject();
+            ret.put("ok", cleared);
+            ret.put("usedBytes", 0L);
+            ret.put("usedMb", 0.0);
+            ret.put("limitMb", limitMb);
+            call.resolve(ret);
+        });
+    }
+
+    @PluginMethod
+    public void setLoudnessNormalization(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        try {
+            Context ctx = getContext();
+            CodaPlaybackService.setLoudnessNormPref(ctx, enabled);
+            if (serviceStarted || CodaPlaybackService.isServiceAlive()) {
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SET_LOUDNESS_NORM);
+                i.putExtra("enabled", enabled);
+                safeStartService(ctx, i, false);
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("enabled", enabled);
+            call.resolve(ret);
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            ret.put("enabled", enabled);
+            call.resolve(ret);
+        }
+    }
+
+    @PluginMethod
+    public void syncSourceManifest(PluginCall call) {
+        String manifestJson = call.getString("manifestJson", "");
+        try {
+            if (manifestJson != null && !manifestJson.trim().isEmpty()) {
+                NativeStreamResolver.applyRemoteManifestJson(manifestJson, getContext());
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            JSObject ret = new JSObject();
+            ret.put("ok", false);
+            call.resolve(ret);
+        }
+    }
+
     private void requestNotificationPermissionOnce() {
         if (notificationPermAsked) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

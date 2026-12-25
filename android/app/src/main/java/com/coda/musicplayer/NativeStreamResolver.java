@@ -1,5 +1,8 @@
 package com.coda.musicplayer;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -13,7 +16,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -23,12 +30,115 @@ import java.util.Map;
  * CodaPlaybackService 直接在后台线程解析下一曲真实音频流并驱动 ExoPlayer 无限连续播放。
  */
 public final class NativeStreamResolver {
-    private static final String GD_API_BASE = "https://music-api.gdstudio.xyz/api.php";
-    private static final String VKEYS_BASE = "https://api.vkeys.cn/v2/music";
+    private static final String DEFAULT_GD_API_BASE = "https://music-api.gdstudio.xyz/api.php";
+    private static final String DEFAULT_VKEYS_BASE = "https://api.vkeys.cn/v2/music";
+    private static final String DEFAULT_METING_BASE = "https://api.injahow.cn/meting/";
+    private static final String MANIFEST_PREFS = "joefree_source_manifest_prefs";
+    private static final String KEY_MANIFEST_JSON = "manifest_json";
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
     private static final String MOBILE_UA = "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36";
+    private static final long GD_CB_TTL_MS = 180_000L;
+    private static final int GD_TIMEOUT_MS = 4500;
+
+    private static volatile long sGdTrippedUntilMs = 0L;
+    private static volatile List<String> sGdApiBases = Collections.singletonList(DEFAULT_GD_API_BASE);
+    private static volatile List<String> sVkeysBases = Collections.singletonList(DEFAULT_VKEYS_BASE);
+    private static volatile List<String> sMetingBases = Collections.singletonList(DEFAULT_METING_BASE);
+    private static volatile List<String> sProviderOrder = Arrays.asList("joox", "netease", "tencent", "kuwo", "bilibili", "audius");
+
+    private static boolean isGdTripped() {
+        return System.currentTimeMillis() < sGdTrippedUntilMs;
+    }
+
+    private static void tripGdBreaker() {
+        sGdTrippedUntilMs = System.currentTimeMillis() + GD_CB_TTL_MS;
+    }
+
+    private static final class HttpResult {
+        final int status;
+        @Nullable
+        final String body;
+        final boolean timedOut;
+
+        HttpResult(int status, @Nullable String body, boolean timedOut) {
+            this.status = status;
+            this.body = body;
+            this.timedOut = timedOut;
+        }
+    }
 
     private NativeStreamResolver() {}
+
+    public static void loadPersistedManifest(@Nullable Context ctx) {
+        if (ctx == null) return;
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(MANIFEST_PREFS, Context.MODE_PRIVATE);
+            String json = sp.getString(KEY_MANIFEST_JSON, "");
+            if (json != null && !json.trim().isEmpty()) {
+                applyRemoteManifestJson(json, null);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void applyRemoteManifestJson(@Nullable String manifestJson, @Nullable Context persistCtx) {
+        if (manifestJson == null || manifestJson.trim().isEmpty()) return;
+        try {
+            JSONObject root = new JSONObject(manifestJson);
+            List<String> gd = parseUrlArray(root.optJSONArray("gdApiBases"));
+            List<String> vk = parseUrlArray(root.optJSONArray("vkeysBases"));
+            List<String> mt = parseUrlArray(root.optJSONArray("metingBases"));
+            List<String> po = parseStringArray(root.optJSONArray("providerOrder"));
+            if (!gd.isEmpty()) sGdApiBases = gd;
+            if (!vk.isEmpty()) sVkeysBases = vk;
+            if (!mt.isEmpty()) sMetingBases = mt;
+            if (!po.isEmpty()) sProviderOrder = po;
+            if (persistCtx != null) {
+                persistCtx.getSharedPreferences(MANIFEST_PREFS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(KEY_MANIFEST_JSON, manifestJson)
+                        .apply();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static List<String> parseUrlArray(@Nullable JSONArray arr) {
+        List<String> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String u = arr.optString(i, "").trim();
+            if (u.startsWith("https://") || u.startsWith("http://")) {
+                out.add(u);
+            }
+        }
+        return out;
+    }
+
+    private static List<String> parseStringArray(@Nullable JSONArray arr) {
+        List<String> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            String s = arr.optString(i, "").trim().toLowerCase(Locale.ROOT);
+            if (!s.isEmpty()) out.add(s);
+        }
+        return out;
+    }
+
+    private static String getGdApiBase() {
+        List<String> list = sGdApiBases;
+        return (list != null && !list.isEmpty()) ? list.get(0) : DEFAULT_GD_API_BASE;
+    }
+
+    private static String getVkeysBase() {
+        List<String> list = sVkeysBases;
+        return (list != null && !list.isEmpty()) ? list.get(0) : DEFAULT_VKEYS_BASE;
+    }
+
+    private static String getMetingBase() {
+        List<String> list = sMetingBases;
+        return (list != null && !list.isEmpty()) ? list.get(0) : DEFAULT_METING_BASE;
+    }
 
     public static final class NativeTrackInfo {
         public String id = "";
@@ -120,25 +230,36 @@ public final class NativeStreamResolver {
             if (pinned != null) return cacheAndReturn(track, pinned);
         }
 
-        // 2.5) 若指定源暂不可用，再按曲目携带的其他已知平台 ID 兜底直连
-        String[] fallbackProvs = new String[]{"joox", "netease", "tencent", "kuwo", "bilibili"};
-        for (String fp : fallbackProvs) {
-            if (fp.equals(prefProv)) continue;
+        // 2.5) 若指定源暂不可用，按热更新清单优先级顺序依次尝试曲目携带的其他已知平台 ID
+        List<String> order = sProviderOrder;
+        for (String fp : order) {
+            if (fp == null || fp.equals(prefProv)) continue;
             ResolvedStream rs = resolveByProvider(fp, track, neteaseCookie, qqCookie, pref);
             if (rs != null) return cacheAndReturn(track, rs);
         }
 
-        // 3) 跨源后台原唱自愈：原平台 VIP/失效时，自动检索 JOOX（腾讯系母带）、网易云与酷我原版，保锁屏不断播！
+        // 3) 跨源后台原唱自愈（带归一化曲目指纹校验 + gdstudio 熔断直切实时 vkeys QQ/网易云 + 酷我 + B站 DASH）
         String q = buildCleanSearchQuery(track.title, track.artist);
+        long expDurSec = track.durationMs > 1000L ? (track.durationMs / 1000L) : 0L;
         if (!q.isEmpty()) {
-            ResolvedStream jooxMatch = searchAndResolveGd("joox", q, track.title, track.artist, pref);
-            if (jooxMatch != null) return cacheAndReturn(track, jooxMatch);
+            if (!isGdTripped()) {
+                ResolvedStream kuwoMatch = searchAndResolveGd("kuwo", q, track.title, track.artist, expDurSec, pref);
+                if (kuwoMatch != null) return cacheAndReturn(track, kuwoMatch);
 
-            ResolvedStream neteaseMatch = searchAndResolveGd("netease", q, track.title, track.artist, pref);
-            if (neteaseMatch != null) return cacheAndReturn(track, neteaseMatch);
+                ResolvedStream jooxMatch = searchAndResolveGd("joox", q, track.title, track.artist, expDurSec, pref);
+                if (jooxMatch != null) return cacheAndReturn(track, jooxMatch);
 
-            ResolvedStream kuwoMatch = searchAndResolveGd("kuwo", q, track.title, track.artist, pref);
-            if (kuwoMatch != null) return cacheAndReturn(track, kuwoMatch);
+                if (!"netease".equals(prefProv)) {
+                    ResolvedStream neteaseMatch = searchAndResolveGd("netease", q, track.title, track.artist, expDurSec, pref);
+                    if (neteaseMatch != null) return cacheAndReturn(track, neteaseMatch);
+                }
+            }
+
+            ResolvedStream vkTencent = searchAndResolveVkeysTencent(q, track.title, track.artist, expDurSec, qqCookie, pref);
+            if (vkTencent != null) return cacheAndReturn(track, vkTencent);
+
+            ResolvedStream vkNetease = searchAndResolveVkeysNetease(q, track.title, track.artist, expDurSec, neteaseCookie, pref);
+            if (vkNetease != null) return cacheAndReturn(track, vkNetease);
 
             ResolvedStream biliMatch = searchAndResolveBilibili(q, track.title, track.artist);
             if (biliMatch != null) return cacheAndReturn(track, biliMatch);
@@ -167,6 +288,8 @@ public final class NativeStreamResolver {
                 if (neAuth != null) return neAuth;
                 ResolvedStream neGd = resolveGdUrl("netease", nid, pref);
                 if (neGd != null) return neGd;
+                ResolvedStream neVkeys = resolveVkeysNeteaseUrl(nid, pref);
+                if (neVkeys != null) return neVkeys;
                 ResolvedStream neMeting = resolveMetingNetease(nid);
                 if (neMeting != null) return neMeting;
             }
@@ -234,34 +357,42 @@ public final class NativeStreamResolver {
     @Nullable
     private static ResolvedStream resolveNeteaseAuth(String neteaseId, @Nullable String cookie, String prefBr) {
         if (cookie == null || cookie.trim().isEmpty()) return null;
-        try {
-            String ck = cookie.contains("=") ? cookie.trim() : ("MUSIC_U=" + cookie.trim());
-            String level = "exhigh";
-            if ("999".equals(prefBr)) level = "hires";
-            else if ("740".equals(prefBr)) level = "lossless";
-            else if ("192".equals(prefBr)) level = "higher";
-            else if ("128".equals(prefBr)) level = "standard";
+        String ck = cookie.contains("=") ? cookie.trim() : ("MUSIC_U=" + cookie.trim());
+        String[] levels = new String[]{"hires", "lossless", "exhigh", "higher", "standard"};
+        int startIdx = 2; // exhigh default
+        if ("999".equals(prefBr)) startIdx = 0;
+        else if ("740".equals(prefBr)) startIdx = 1;
+        else if ("192".equals(prefBr)) startIdx = 3;
+        else if ("128".equals(prefBr)) startIdx = 4;
 
-            String url = "https://music.163.com/api/song/enhance/player/url/v1?ids=[" +
-                    URLEncoder.encode(neteaseId, "UTF-8") + "]&level=" + level + "&encodeType=mp3";
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Referer", "https://music.163.com/");
-            headers.put("Cookie", "os=pc; " + ck);
-            String body = httpText("POST", url, "", headers, 7000);
-            if (body == null || body.isEmpty()) return null;
-            JSONObject root = new JSONObject(body);
-            JSONArray arr = root.optJSONArray("data");
-            if (arr != null && arr.length() > 0) {
-                JSONObject item = arr.optJSONObject(0);
-                if (item != null) {
-                    String audioUrl = item.optString("url", "");
-                    boolean isTrial = !item.isNull("freeTrialInfo");
-                    if (audioUrl.startsWith("http") && !isTrial) {
-                        return new ResolvedStream(audioUrl.replaceFirst("^http://", "https://"), "", "", "netease-official");
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Referer", "https://music.163.com/");
+        headers.put("Cookie", "os=pc; " + ck);
+
+        for (int i = startIdx; i < levels.length; i++) {
+            try {
+                String url = "https://music.163.com/api/song/enhance/player/url/v1?ids=[" +
+                        URLEncoder.encode(neteaseId, "UTF-8") + "]&level=" + levels[i] + "&encodeType=mp3";
+                String body = httpText("POST", url, "", headers, 6500);
+                if (body == null || body.isEmpty()) continue;
+                JSONObject root = new JSONObject(body);
+                int rootCode = root.optInt("code", 200);
+                if (rootCode == 301 || rootCode == -460) return null;
+                JSONArray arr = root.optJSONArray("data");
+                if (arr != null && arr.length() > 0) {
+                    JSONObject item = arr.optJSONObject(0);
+                    if (item != null) {
+                        int itemCode = item.optInt("code", 200);
+                        if (itemCode == 301 || itemCode == -460) return null;
+                        String audioUrl = item.optString("url", "");
+                        boolean isTrial = !item.isNull("freeTrialInfo");
+                        if (audioUrl.startsWith("http") && !isTrial) {
+                            return new ResolvedStream(audioUrl.replaceFirst("^http://", "https://"), "", "", "netease-official");
+                        }
                     }
                 }
+            } catch (Throwable ignored) {
             }
-        } catch (Throwable ignored) {
         }
         return null;
     }
@@ -391,7 +522,7 @@ public final class NativeStreamResolver {
                     : new int[]{8, 6, 4};
             for (int qVal : qualities) {
                 try {
-                    String qUrl = VKEYS_BASE + "/tencent?mid=" + URLEncoder.encode(songMid, "UTF-8") + "&quality=" + qVal;
+                    String qUrl = getVkeysBase() + "/tencent?mid=" + URLEncoder.encode(songMid, "UTF-8") + "&quality=" + qVal;
                     String resp = httpText("GET", qUrl, null, null, 6500);
                     if (resp != null && !resp.isEmpty()) {
                         JSONObject root = new JSONObject(resp);
@@ -455,6 +586,7 @@ public final class NativeStreamResolver {
 
     @Nullable
     private static ResolvedStream resolveGdUrl(String source, String trackId, String prefBr) {
+        if (isGdTripped()) return null;
         if (!"netease".equals(source) && !"joox".equals(source) && !"kuwo".equals(source) && !"kugou".equals(source)) return null;
         String[] allOrder = new String[]{"999", "740", "320", "192", "128"};
         int start = 2;
@@ -464,24 +596,157 @@ public final class NativeStreamResolver {
                 break;
             }
         }
-        for (int i = start; i < allOrder.length; i++) {
+        List<String> bases = sGdApiBases;
+        if (bases == null || bases.isEmpty()) bases = Collections.singletonList(DEFAULT_GD_API_BASE);
+        for (String gdBase : bases) {
+            if (isGdTripped()) return null;
+            for (int i = start; i < allOrder.length; i++) {
+                try {
+                    String url = gdBase + "?types=url&source=" + URLEncoder.encode(source, "UTF-8")
+                            + "&id=" + URLEncoder.encode(trackId, "UTF-8")
+                            + "&br=" + allOrder[i];
+                    HttpResult hr = httpRequestResult("GET", url, null, null, GD_TIMEOUT_MS);
+                    if (hr.timedOut || hr.status == 521 || hr.status == 522 || hr.status == 524 || hr.status == 403) {
+                        tripGdBreaker();
+                        return null;
+                    }
+                    String resp = hr.body;
+                    if (resp == null || !resp.trim().startsWith("{")) continue;
+                    JSONObject obj = new JSONObject(resp);
+                    String audioUrl = obj.optString("url", "");
+                    long size = obj.optLong("size", 0L);
+                    long minSize = "netease".equals(source) ? 1400000L : 150000L;
+                    if (audioUrl.startsWith("http") && (size == 0L || size >= minSize)) {
+                        return new ResolvedStream(audioUrl, "", "", "gd-" + source);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveVkeysNeteaseUrl(String neteaseId, String prefBr) {
+        if (neteaseId == null || neteaseId.trim().isEmpty()) return null;
+        int[] qualities = ("999".equals(prefBr) || "740".equals(prefBr))
+                ? new int[]{4, 3, 2, 1}
+                : new int[]{3, 2, 1};
+        for (int qVal : qualities) {
             try {
-                String url = GD_API_BASE + "?types=url&source=" + URLEncoder.encode(source, "UTF-8")
-                        + "&id=" + URLEncoder.encode(trackId, "UTF-8")
-                        + "&br=" + allOrder[i];
-                String resp = httpText("GET", url, null, null, 7500);
-                if (resp == null || !resp.trim().startsWith("{")) continue;
-                JSONObject obj = new JSONObject(resp);
-                String audioUrl = obj.optString("url", "");
-                long size = obj.optLong("size", 0L);
-                long minSize = "netease".equals(source) ? 1400000L : 150000L;
-                if (audioUrl.startsWith("http") && (size == 0L || size >= minSize)) {
-                    return new ResolvedStream(audioUrl, "", "", "gd-" + source);
+                String qUrl = getVkeysBase() + "/netease?id=" + URLEncoder.encode(neteaseId.trim(), "UTF-8") + "&quality=" + qVal;
+                String resp = httpText("GET", qUrl, null, null, 5500);
+                if (resp == null || resp.isEmpty()) continue;
+                JSONObject root = new JSONObject(resp);
+                if (root.optInt("code", 0) != 200) continue;
+                JSONObject d = root.optJSONObject("data");
+                if (d != null) {
+                    String u = d.optString("url", "");
+                    String qLabel = d.optString("quality", "");
+                    if (u.startsWith("http") && !qLabel.contains("试听")) {
+                        return new ResolvedStream(u.replaceFirst("^http://", "https://"), "https://music.163.com/", DESKTOP_UA, "vkeys-netease");
+                    }
                 }
             } catch (Throwable ignored) {
             }
         }
         return null;
+    }
+
+    @Nullable
+    private static ResolvedStream searchAndResolveVkeysTencent(String query, String targetTitle, String targetArtist, long expectedDurSec, @Nullable String qqCookie, String prefBr) {
+        try {
+            String url = getVkeysBase() + "/tencent?word=" + URLEncoder.encode(query, "UTF-8") + "&num=8";
+            String resp = httpText("GET", url, null, null, 5500);
+            if (resp == null || resp.isEmpty()) return null;
+            JSONObject root = new JSONObject(resp);
+            JSONArray arr = root.optJSONArray("data");
+            if (arr == null || arr.length() == 0) return null;
+            String bestMid = "";
+            String bestId = "";
+            int bestScore = -9999;
+            String normTitle = normText(targetTitle);
+            String normArtist = normText(targetArtist);
+            boolean origHasVariantTag = hasVariantTag(targetTitle);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                String mid = item.optString("mid", "");
+                String id = item.optString("id", "");
+                String song = item.optString("song", "");
+                String singer = item.optString("singer", "");
+                if ((mid.isEmpty() && id.isEmpty()) || song.isEmpty()) continue;
+                long durSec = parseIntervalSeconds(item.optString("interval", ""));
+                int sc = scoreCandidate(song, singer, durSec, normTitle, normArtist, expectedDurSec, origHasVariantTag);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    bestMid = mid;
+                    bestId = id;
+                }
+            }
+            if ((!bestMid.isEmpty() || !bestId.isEmpty()) && bestScore >= 15) {
+                return resolveTencentUrl(bestMid, bestId, qqCookie, prefBr);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    @Nullable
+    private static ResolvedStream searchAndResolveVkeysNetease(String query, String targetTitle, String targetArtist, long expectedDurSec, @Nullable String neteaseCookie, String prefBr) {
+        try {
+            String url = getVkeysBase() + "/netease?word=" + URLEncoder.encode(query, "UTF-8") + "&num=8";
+            String resp = httpText("GET", url, null, null, 5500);
+            if (resp == null || resp.isEmpty()) return null;
+            JSONObject root = new JSONObject(resp);
+            JSONArray arr = root.optJSONArray("data");
+            if (arr == null || arr.length() == 0) return null;
+            String bestId = "";
+            int bestScore = -9999;
+            String normTitle = normText(targetTitle);
+            String normArtist = normText(targetArtist);
+            boolean origHasVariantTag = hasVariantTag(targetTitle);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                String id = item.optString("id", "");
+                String song = item.optString("song", "");
+                String singer = item.optString("singer", "");
+                if (id.isEmpty() || song.isEmpty()) continue;
+                long durSec = parseIntervalSeconds(item.optString("interval", ""));
+                int sc = scoreCandidate(song, singer, durSec, normTitle, normArtist, expectedDurSec, origHasVariantTag);
+                if (sc > bestScore) {
+                    bestScore = sc;
+                    bestId = id;
+                }
+            }
+            if (!bestId.isEmpty() && bestScore >= 15) {
+                ResolvedStream auth = resolveNeteaseAuth(bestId, neteaseCookie, prefBr);
+                if (auth != null) return auth;
+                ResolvedStream vk = resolveVkeysNeteaseUrl(bestId, prefBr);
+                if (vk != null) return vk;
+                return resolveMetingNetease(bestId);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static long parseIntervalSeconds(@Nullable String raw) {
+        if (raw == null || raw.trim().isEmpty()) return 0L;
+        try {
+            String s = raw.trim();
+            if (s.contains(":")) {
+                String[] parts = s.split(":");
+                if (parts.length == 2) {
+                    return Long.parseLong(parts[0].trim()) * 60L + Long.parseLong(parts[1].trim());
+                }
+            }
+            long v = Long.parseLong(s);
+            return v > 2000L ? (v / 1000L) : v;
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 
     @Nullable
@@ -510,7 +775,7 @@ public final class NativeStreamResolver {
         if (neteaseId == null || !neteaseId.matches("\\d+")) return null;
         HttpURLConnection conn = null;
         try {
-            String cur = "https://api.injahow.cn/meting/?server=netease&type=url&id=" + URLEncoder.encode(neteaseId, "UTF-8");
+            String cur = getMetingBase() + "?server=netease&type=url&id=" + URLEncoder.encode(neteaseId, "UTF-8");
             for (int r = 0; r < 6; r++) {
                 URL u = new URL(cur);
                 conn = (HttpURLConnection) u.openConnection();
@@ -607,17 +872,24 @@ public final class NativeStreamResolver {
     }
 
     @Nullable
-    private static ResolvedStream searchAndResolveGd(String source, String query, String targetTitle, String targetArtist, String prefBr) {
+    private static ResolvedStream searchAndResolveGd(String source, String query, String targetTitle, String targetArtist, long expectedDurSec, String prefBr) {
+        if (isGdTripped()) return null;
         try {
-            String url = GD_API_BASE + "?types=search&source=" + URLEncoder.encode(source, "UTF-8")
+            String url = getGdApiBase() + "?types=search&source=" + URLEncoder.encode(source, "UTF-8")
                     + "&name=" + URLEncoder.encode(query, "UTF-8") + "&count=8&pages=1";
-            String resp = httpText("GET", url, null, null, 7000);
+            HttpResult hr = httpRequestResult("GET", url, null, null, GD_TIMEOUT_MS);
+            if (hr.timedOut || hr.status == 521 || hr.status == 522 || hr.status == 524 || hr.status == 403) {
+                tripGdBreaker();
+                return null;
+            }
+            String resp = hr.body;
             if (resp == null || !resp.trim().startsWith("[")) return null;
             JSONArray arr = new JSONArray(resp);
             String bestId = "";
             int bestScore = -9999;
             String normTitle = normText(targetTitle);
             String normArtist = normText(targetArtist);
+            boolean origHasVariantTag = hasVariantTag(targetTitle);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject item = arr.optJSONObject(i);
                 if (item == null) continue;
@@ -635,13 +907,15 @@ public final class NativeStreamResolver {
                     artistSb.append(item.optString("artist", ""));
                 }
                 String aStr = artistSb.toString();
-                int sc = scoreCandidate(name, aStr, normTitle, normArtist);
+                long candDurSec = item.optLong("duration", item.optLong("dt", 0L));
+                if (candDurSec > 2000L) candDurSec = candDurSec / 1000L;
+                int sc = scoreCandidate(name, aStr, candDurSec, normTitle, normArtist, expectedDurSec, origHasVariantTag);
                 if (sc > bestScore) {
                     bestScore = sc;
                     bestId = id;
                 }
             }
-            if (!bestId.isEmpty() && bestScore >= 10) {
+            if (!bestId.isEmpty() && bestScore >= 15) {
                 return resolveGdUrl(source, bestId, prefBr);
             }
         } catch (Throwable ignored) {
@@ -684,14 +958,24 @@ public final class NativeStreamResolver {
         return null;
     }
 
-    private static int scoreCandidate(String name, String artist, String normTitle, String normArtist) {
+    private static boolean hasVariantTag(@Nullable String raw) {
+        if (raw == null || raw.isEmpty()) return false;
+        String low = raw.toLowerCase(Locale.ROOT);
+        return low.contains("翻唱") || low.contains("翻自") || low.contains("原唱:") || low.contains("原唱：")
+                || low.contains("cover") || low.contains("live") || low.contains("现场")
+                || low.contains("dj") || low.contains("remix") || low.contains("伴奏")
+                || low.contains("纯音乐") || low.contains("0.8x") || low.contains("1.2x")
+                || low.contains("加速") || low.contains("变速") || low.contains("网红版") || low.contains("热播版");
+    }
+
+    private static int scoreCandidate(String name, String artist, long candDurSec, String normTitle, String normArtist, long expectedDurSec, boolean origHasVariantTag) {
         String n = normText(name);
         String a = normText(artist);
         int sc = 0;
-        if (n.contains("翻唱") || n.contains("cover") || n.contains("dj") || n.contains("伴奏") || n.contains("纯音乐") || n.contains("变速")) {
-            sc -= 80;
+        if (!origHasVariantTag && (hasVariantTag(name) || hasVariantTag(artist))) {
+            sc -= 120;
         }
-        if (n.equals(normTitle)) sc += 50;
+        if (n.equals(normTitle)) sc += 60;
         else if (!normTitle.isEmpty() && n.contains(normTitle)) sc += 25;
         else sc -= 40;
 
@@ -707,6 +991,19 @@ public final class NativeStreamResolver {
                 }
             }
             sc += artistHit ? 45 : -90;
+        }
+        // 归一化曲目指纹时长校验（±6s 强匹配，30s 试听或严重偏离重罚）
+        if (candDurSec > 10L && expectedDurSec > 40L) {
+            long diff = Math.abs(candDurSec - expectedDurSec);
+            if (candDurSec < 45L && expectedDurSec > 90L) {
+                sc -= 110;
+            } else if (diff <= 6L) {
+                sc += 28;
+            } else if (diff <= 15L) {
+                sc += 12;
+            } else if (diff > 45L) {
+                sc -= 65;
+            }
         }
         return sc;
     }
@@ -734,10 +1031,17 @@ public final class NativeStreamResolver {
 
     @Nullable
     private static String httpText(String method, String urlStr, @Nullable String body, @Nullable Map<String, String> headers, int timeoutMs) {
+        HttpResult hr = httpRequestResult(method, urlStr, body, headers, timeoutMs);
+        return hr.body;
+    }
+
+    @NonNull
+    private static HttpResult httpRequestResult(String method, String urlStr, @Nullable String body, @Nullable Map<String, String> headers, int timeoutMs) {
         HttpURLConnection conn = null;
+        long startMs = System.currentTimeMillis();
+        int status = 0;
         try {
             String cur = urlStr;
-            int status = 0;
             for (int r = 0; r < 6; r++) {
                 URL u = new URL(cur);
                 conn = (HttpURLConnection) u.openConnection();
@@ -773,7 +1077,9 @@ public final class NativeStreamResolver {
                 }
                 break;
             }
-            if (conn == null || status < 200 || status >= 400) return null;
+            if (conn == null || status < 200 || status >= 400) {
+                return new HttpResult(status, null, false);
+            }
             try (InputStream is = conn.getInputStream(); ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
                 int n;
@@ -783,10 +1089,13 @@ public final class NativeStreamResolver {
                     if (total > 1024 * 1024) break;
                     bos.write(buf, 0, n);
                 }
-                return bos.toString("UTF-8");
+                return new HttpResult(status, bos.toString("UTF-8"), false);
             }
+        } catch (java.net.SocketTimeoutException ste) {
+            return new HttpResult(status, null, true);
         } catch (Throwable ignored) {
-            return null;
+            boolean timedOut = (System.currentTimeMillis() - startMs) >= Math.max(1000, timeoutMs - 200);
+            return new HttpResult(status, null, timedOut);
         } finally {
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) {}

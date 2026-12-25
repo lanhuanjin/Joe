@@ -1,5 +1,6 @@
 package com.coda.musicplayer;
 
+import android.app.ForegroundServiceStartNotAllowedException;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -17,6 +18,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.content.pm.ServiceInfo;
+import android.media.audiofx.LoudnessEnhancer;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -54,7 +56,13 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioSink;
@@ -70,6 +78,7 @@ import androidx.media3.session.MediaStyleNotificationHelper;
 
 import com.google.common.collect.ImmutableList;
 
+import java.io.File;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -112,6 +121,153 @@ public class CodaPlaybackService extends MediaSessionService {
     public static final String ACTION_SYNC_QUEUE = "com.coda.musicplayer.ACTION_SYNC_QUEUE";
     public static final String ACTION_SET_APP_FOREGROUND = "com.coda.musicplayer.ACTION_SET_APP_FOREGROUND";
     public static final String ACTION_SET_VISUALIZER_ACTIVE = "com.coda.musicplayer.ACTION_SET_VISUALIZER_ACTIVE";
+    public static final String ACTION_SET_LOUDNESS_NORM = "com.coda.musicplayer.ACTION_SET_LOUDNESS_NORM";
+
+    public static final String CACHE_PREFS_NAME = "joefree_audio_cache_prefs";
+    public static final String KEY_CACHE_LIMIT_MB = "cache_limit_mb";
+    public static final String KEY_LOUDNESS_NORM = "loudness_norm_enabled";
+    private static final Object CACHE_LOCK = new Object();
+    private static volatile SimpleCache sAudioCache = null;
+    private static volatile StandaloneDatabaseProvider sCacheDbProvider = null;
+    private static volatile int sAudioCacheLimitMb = 1024;
+
+    public static int getAudioCacheLimitMb(Context ctx) {
+        try {
+            int saved = ctx.getApplicationContext()
+                    .getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getInt(KEY_CACHE_LIMIT_MB, 1024);
+            return Math.max(256, Math.min(4096, saved));
+        } catch (Throwable ignored) {
+            return 1024;
+        }
+    }
+
+    public static void setAudioCacheLimitMb(Context ctx, int limitMb) {
+        int safeMb = Math.max(256, Math.min(4096, limitMb));
+        try {
+            ctx.getApplicationContext()
+                    .getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putInt(KEY_CACHE_LIMIT_MB, safeMb)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        synchronized (CACHE_LOCK) {
+            if (sAudioCache != null && sAudioCacheLimitMb != safeMb) {
+                try {
+                    sAudioCache.release();
+                } catch (Throwable ignored) {
+                }
+                sAudioCache = null;
+            }
+            sAudioCacheLimitMb = safeMb;
+        }
+    }
+
+    public static boolean getLoudnessNormPref(Context ctx) {
+        try {
+            return ctx.getApplicationContext()
+                    .getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_LOUDNESS_NORM, false);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void setLoudnessNormPref(Context ctx, boolean enabled) {
+        try {
+            ctx.getApplicationContext()
+                    .getSharedPreferences(CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_LOUDNESS_NORM, enabled)
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static File getAudioCacheDir(Context ctx) {
+        return new File(ctx.getApplicationContext().getCacheDir(), "joefree_audio_cache");
+    }
+
+    @Nullable
+    private static SimpleCache getOrCreateAudioCache(Context ctx) {
+        synchronized (CACHE_LOCK) {
+            if (sAudioCache != null) return sAudioCache;
+            try {
+                Context appCtx = ctx.getApplicationContext();
+                File dir = getAudioCacheDir(appCtx);
+                if (!dir.exists()) dir.mkdirs();
+                int limitMb = getAudioCacheLimitMb(appCtx);
+                sAudioCacheLimitMb = limitMb;
+                long maxBytes = ((long) limitMb) * 1024L * 1024L;
+                if (sCacheDbProvider == null) {
+                    sCacheDbProvider = new StandaloneDatabaseProvider(appCtx);
+                }
+                sAudioCache = new SimpleCache(dir, new LeastRecentlyUsedCacheEvictor(maxBytes), sCacheDbProvider);
+                return sAudioCache;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+    }
+
+    public static long getAudioCacheUsedBytes(Context ctx) {
+        synchronized (CACHE_LOCK) {
+            if (sAudioCache != null) {
+                try {
+                    return Math.max(0L, sAudioCache.getCacheSpace());
+                } catch (Throwable ignored) {
+                }
+            }
+            return dirSizeBytes(getAudioCacheDir(ctx));
+        }
+    }
+
+    public static boolean clearAudioCache(Context ctx) {
+        synchronized (CACHE_LOCK) {
+            if (sAudioCache != null) {
+                try {
+                    sAudioCache.release();
+                } catch (Throwable ignored) {
+                }
+                sAudioCache = null;
+            }
+            try {
+                deleteDirRecursive(getAudioCacheDir(ctx));
+                return true;
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+    }
+
+    private static long dirSizeBytes(@Nullable File f) {
+        if (f == null || !f.exists()) return 0L;
+        if (f.isFile()) return f.length();
+        File[] children = f.listFiles();
+        if (children == null) return 0L;
+        long total = 0L;
+        for (File c : children) {
+            total += dirSizeBytes(c);
+        }
+        return total;
+    }
+
+    private static void deleteDirRecursive(@Nullable File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) {
+                for (File c : children) {
+                    deleteDirRecursive(c);
+                }
+            }
+        }
+        try {
+            f.delete();
+        } catch (Throwable ignored) {
+        }
+    }
 
     private static final ExecutorService ART_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final ExecutorService RESOLVE_EXECUTOR = Executors.newSingleThreadExecutor();
@@ -156,9 +312,14 @@ public class CodaPlaybackService extends MediaSessionService {
     private OriginOsNativeIsland originOsNativeIsland;
     private SpectrumAudioProcessor mainSpectrumProcessor;
     private SpectrumAudioProcessor nextSpectrumProcessor;
+    private LoudnessEnhancer loudnessEnhancer;
+    private int loudnessSessionId = C.AUDIO_SESSION_ID_UNSET;
+    private boolean loudnessNormEnabled = false;
     private PowerManager.WakeLock playbackWakeLock;
     private WifiManager.WifiLock playbackWifiLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private int playbackErrorRetryCount = 0;
+    private Runnable pendingErrorRetryRunnable = null;
 
     // 纯原生后台播放队列：即使息屏/锁屏/看小说导致 WebView JS 完全冻结，Service 也能自主连续播放整张歌单！
     private final List<NativeStreamResolver.NativeTrackInfo> nativeQueue = new ArrayList<>();
@@ -452,6 +613,13 @@ public class CodaPlaybackService extends MediaSessionService {
         syncSpectrumProcessorState();
     }
 
+    private void cancelPendingErrorRetry() {
+        if (pendingErrorRetryRunnable != null) {
+            mainHandler.removeCallbacks(pendingErrorRetryRunnable);
+            pendingErrorRetryRunnable = null;
+        }
+    }
+
     private void acquireWakeLockSafely() {
         try {
             if (playbackWakeLock == null) {
@@ -462,14 +630,30 @@ public class CodaPlaybackService extends MediaSessionService {
                 }
             }
             if (playbackWakeLock != null) {
-                // 仅在播放期持有 PARTIAL_WAKE_LOCK；彻底移除 WIFI_MODE_FULL_LOW_LATENCY，防止后台听歌发热或干扰游戏 Wi-Fi 射频！
                 playbackWakeLock.acquire(120 * 60 * 1000L);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            if (playbackWifiLock == null) {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    int lockMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                            : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                    playbackWifiLock = wm.createWifiLock(lockMode, "JoeFree:PlaybackWifiLock");
+                    playbackWifiLock.setReferenceCounted(false);
+                }
+            }
+            if (playbackWifiLock != null && !playbackWifiLock.isHeld()) {
+                playbackWifiLock.acquire();
             }
         } catch (Exception ignored) {
         }
     }
 
     private void releaseWakeLockSafely() {
+        cancelPendingErrorRetry();
         try {
             if (playbackWakeLock != null && playbackWakeLock.isHeld()) {
                 playbackWakeLock.release();
@@ -500,7 +684,12 @@ public class CodaPlaybackService extends MediaSessionService {
                     startForeground(NOTIF_ID, notif);
                 }
                 foregroundPromoted = true;
-            } catch (Throwable ignored2) {
+            } catch (SecurityException secEx) {
+                foregroundPromoted = false;
+            } catch (Throwable t) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && t instanceof ForegroundServiceStartNotAllowedException) {
+                    foregroundPromoted = false;
+                }
             }
         }
     }
@@ -1487,7 +1676,55 @@ public class CodaPlaybackService extends MediaSessionService {
             }
         }
         f.setDefaultRequestProperties(props);
-        return new DefaultMediaSourceFactory(f).createMediaSource(item);
+        DataSource.Factory effectiveFactory = wrapWithAudioCacheFactory(f);
+        return new DefaultMediaSourceFactory(effectiveFactory).createMediaSource(item);
+    }
+
+    private DataSource.Factory wrapWithAudioCacheFactory(DataSource.Factory upstreamFactory) {
+        try {
+            SimpleCache cache = getOrCreateAudioCache(this);
+            if (cache != null) {
+                return new CacheDataSource.Factory()
+                        .setCache(cache)
+                        .setUpstreamDataSourceFactory(upstreamFactory)
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+            }
+        } catch (Throwable ignored) {
+        }
+        return upstreamFactory;
+    }
+
+    private void releaseLoudnessEnhancer() {
+        if (loudnessEnhancer != null) {
+            try {
+                loudnessEnhancer.setEnabled(false);
+                loudnessEnhancer.release();
+            } catch (Throwable ignored) {
+            }
+            loudnessEnhancer = null;
+        }
+        loudnessSessionId = C.AUDIO_SESSION_ID_UNSET;
+    }
+
+    private void applyLoudnessNormalizationState() {
+        if (!loudnessNormEnabled) {
+            releaseLoudnessEnhancer();
+            return;
+        }
+        if (exoPlayer == null) return;
+        try {
+            int sid = exoPlayer.getAudioSessionId();
+            if (sid == C.AUDIO_SESSION_ID_UNSET || sid == 0) return;
+            if (loudnessEnhancer == null || loudnessSessionId != sid) {
+                releaseLoudnessEnhancer();
+                loudnessEnhancer = new LoudnessEnhancer(sid);
+                loudnessSessionId = sid;
+            }
+            loudnessEnhancer.setTargetGain(220);
+            loudnessEnhancer.setEnabled(true);
+        } catch (Throwable ignored) {
+            releaseLoudnessEnhancer();
+        }
     }
 
     private ExoPlayer createExoDeck(boolean handleAudioFocus, final SpectrumAudioProcessor proc) {
@@ -1505,16 +1742,27 @@ public class CodaPlaybackService extends MediaSessionService {
                         .build();
             }
         };
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(20000, 60000, 2500, 4000)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
         return new ExoPlayer.Builder(this, renderersFactory)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(sharedHttpFactory))
+                .setLoadControl(loadControl)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(wrapWithAudioCacheFactory(sharedHttpFactory)))
                 .setAudioAttributes(sharedAudioAttributes, handleAudioFocus)
                 .setHandleAudioBecomingNoisy(handleAudioFocus)
-                .setWakeMode(C.WAKE_MODE_LOCAL)
+                .setWakeMode(C.WAKE_MODE_NETWORK)
                 .build();
     }
 
     private void attachMainPlayerListener(final ExoPlayer targetPlayer) {
         targetPlayer.addListener(new Player.Listener() {
+            @Override
+            public void onAudioSessionIdChanged(int audioSessionId) {
+                if (targetPlayer != exoPlayer) return;
+                applyLoudnessNormalizationState();
+            }
+
             @Override
             public void onIsPlayingChanged(boolean isPlaying) {
                 if (targetPlayer != exoPlayer) return;
@@ -1522,9 +1770,12 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (isPlaying) {
                     currentUrlErrored = false;
                     playbackStalled = false;
+                    playbackErrorRetryCount = 0;
+                    cancelPendingErrorRetry();
                     lastAdvanceWallMs = System.currentTimeMillis();
                     acquireWakeLockSafely();
                     ensureTickRunning();
+                    applyLoudnessNormalizationState();
                 } else {
                     long p = Math.max(0L, exoPlayer.getCurrentPosition());
                     if (p > 0L) lastKnownPosMs = p;
@@ -1567,6 +1818,8 @@ public class CodaPlaybackService extends MediaSessionService {
             public void onPlaybackStateChanged(int playbackState) {
                 if (targetPlayer != exoPlayer) return;
                 if (playbackState == Player.STATE_READY) {
+                    playbackErrorRetryCount = 0;
+                    cancelPendingErrorRetry();
                     long realDur = exoPlayer.getDuration();
                     if (realDur != C.TIME_UNSET && realDur > 1000L) {
                         expectedDurationMs = realDur;
@@ -1620,18 +1873,49 @@ public class CodaPlaybackService extends MediaSessionService {
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
                 if (targetPlayer != exoPlayer) return;
+                final String failedId = currentTrackId;
+                final int errCode = error.errorCode;
+                final String errMsg = error.getMessage() != null ? error.getMessage() : "Playback error";
+                final boolean isTransientIo = (errCode >= PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+                        && errCode <= PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
+                        || errMsg.toLowerCase().contains("timeout")
+                        || errMsg.toLowerCase().contains("network")
+                        || errMsg.toLowerCase().contains("connect")
+                        || errMsg.toLowerCase().contains("reset");
+
+                // 弱网/切网瞬断单次 900ms 静默重连（未耗尽前绝不立刻丢弃流或跳过当前曲目）
+                if (isTransientIo && playbackErrorRetryCount < 1
+                        && currentAudioUrl != null && currentAudioUrl.startsWith("http")) {
+                    playbackErrorRetryCount++;
+                    acquireWakeLockSafely();
+                    cancelPendingErrorRetry();
+                    final long resumePos = Math.max(0L, lastKnownPosMs);
+                    pendingErrorRetryRunnable = () -> {
+                        pendingErrorRetryRunnable = null;
+                        if (exoPlayer == null || targetPlayer != exoPlayer || !failedId.equals(currentTrackId)) return;
+                        try {
+                            exoPlayer.seekTo(resumePos);
+                            exoPlayer.prepare();
+                            exoPlayer.setPlayWhenReady(true);
+                            ensureTickRunning();
+                        } catch (Exception ignored) {
+                        }
+                    };
+                    mainHandler.postDelayed(pendingErrorRetryRunnable, 900L);
+                    return;
+                }
+
                 currentUrlErrored = true;
                 playbackStalled = false;
                 nativeSeq++;
                 updateSnapshotState();
                 syncOriginOsNativeIsland();
-                pushTickToFrontend(false, error.getMessage() != null ? error.getMessage() : "Playback error", true, false);
+                pushTickToFrontend(false, errMsg, true, false);
                 // 若在后台/锁屏播放时发生直链过期或断流，且当前队列有记录，尝试在 Java 原生线程自愈重连一次，失败则自动顺延下一曲不静音！
                 if (!currentUrlRetriedOnce && !nativeQueue.isEmpty()) {
                     currentUrlRetriedOnce = true;
                     realignNativeQueueIndexById(currentTrackId);
                     final int idx = nativeQueueIndex;
-                    final String failedId = currentTrackId;
                     final long resumePos = lastKnownPosMs;
                     final String neCk = nativeNeteaseCookie;
                     final String qqCk = nativeQqCookie;
@@ -1647,6 +1931,7 @@ public class CodaPlaybackService extends MediaSessionService {
                                     currentReferer = rs.referer;
                                     currentUserAgent = rs.userAgent;
                                     currentUrlErrored = false;
+                                    playbackErrorRetryCount = 0;
                                     rebuildAndPlayCurrentTrack(resumePos);
                                 } else {
                                     tickRunning = false;
@@ -1787,6 +2072,8 @@ public class CodaPlaybackService extends MediaSessionService {
     @Override
     public void onCreate() {
         super.onCreate();
+        NativeStreamResolver.loadPersistedManifest(this);
+        loudnessNormEnabled = getLoudnessNormPref(this);
         ensureNotificationChannel();
 
         systemMediaProvider = new DefaultMediaNotificationProvider.Builder(this)
@@ -2017,6 +2304,11 @@ public class CodaPlaybackService extends MediaSessionService {
                 boolean act = intent.getBooleanExtra("active", false);
                 sVisualizerRequested = act;
                 applyVisualizerRequestedInternal(act);
+            } else if (ACTION_SET_LOUDNESS_NORM.equals(action)) {
+                boolean enabled = intent.getBooleanExtra("enabled", false);
+                loudnessNormEnabled = enabled;
+                setLoudnessNormPref(this, enabled);
+                applyLoudnessNormalizationState();
             } else if (ACTION_SET_SMART_TRANSITION.equals(action)) {
                 smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("durationSec", 0)));
                 syncSpectrumProcessorState();
@@ -2125,6 +2417,7 @@ public class CodaPlaybackService extends MediaSessionService {
             networkCallback = null;
         }
         cancelCrossfade(true);
+        releaseLoudnessEnhancer();
         releaseWakeLockSafely();
         if (originOsNativeIsland != null) originOsNativeIsland.withdraw();
         mainHandler.removeCallbacks(tickRunnable);

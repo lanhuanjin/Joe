@@ -71,40 +71,83 @@
             <h1 class="text-[26px] font-bold tracking-tight leading-tight">立即收听</h1>
           </div>
 
-          <!-- Apple Music 编辑精选暗调液态玻璃双榜卡（弹性顶栏零遮挡，彻底告别文字封面重叠） -->
-          <div class="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onclick="loadQuickChart('global')"
-              class="am-editorial-card am-editorial-global active:scale-[0.97] transition-transform"
-            >
-              <div class="relative z-10 flex flex-col justify-between h-full gap-2.5">
-                <div class="flex items-start justify-between gap-2">
-                  <span class="text-[10px] font-semibold tracking-wider uppercase leading-tight pt-0.5 min-w-0" style="color: var(--text-muted);">GLOBAL TOP 50</span>
-                  <img id="globalChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/49/3d/ab/493dab54-f920-9043-6181-80993b8116c9/19UMGIM53909.rgb.jpg/600x600bb.jpg" alt="" class="am-editorial-thumb" />
-                </div>
-                <div>
-                  <h3 class="text-[16px] font-bold leading-snug">全球热歌榜</h3>
-                  <p class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);">欧美 · 日韩 · 全球原唱</p>
-                </div>
+          <!-- Apple Music 编辑精选四榜横滑画廊（2卡同屏+第3卡微露，纯净4点指示，零横滑闪烁） -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between px-0.5">
+              <span class="text-[12px] font-semibold tracking-wide" style="color: var(--text-muted);">实时排行榜</span>
+              <div id="homeChartsDots" class="home-charts-dots" aria-hidden="true">
+                <span class="home-chart-dot is-active"></span>
+                <span class="home-chart-dot"></span>
+                <span class="home-chart-dot"></span>
+                <span class="home-chart-dot"></span>
               </div>
-            </button>
-            <button
-              type="button"
-              onclick="loadQuickChart('chinese')"
-              class="am-editorial-card am-editorial-chinese active:scale-[0.97] transition-transform"
-            >
-              <div class="relative z-10 flex flex-col justify-between h-full gap-2.5">
-                <div class="flex items-start justify-between gap-2">
-                  <span class="text-[10px] font-semibold tracking-wider uppercase leading-tight pt-0.5 min-w-0" style="color: var(--text-muted);">MANDOPOP</span>
-                  <img id="chineseChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/56/60/a8/5660a842-a60f-f4b1-f3ce-b347b9e97e75/dj.vlstgdwl.jpg/600x600bb.jpg" alt="" class="am-editorial-thumb" />
+            </div>
+            <div id="homeChartsCarousel" class="home-charts-carousel no-scrollbar">
+              <button
+                type="button"
+                onclick="loadQuickChart('global')"
+                class="am-editorial-card am-editorial-global active:scale-[0.97] transition-transform"
+              >
+                <div class="relative z-10 flex flex-col justify-between h-full gap-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-[10px] font-semibold tracking-wide uppercase leading-tight pt-0.5 min-w-0 whitespace-nowrap" style="color: var(--text-muted);">GLOBAL 50</span>
+                    <img id="globalChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/49/3d/ab/493dab54-f920-9043-6181-80993b8116c9/19UMGIM53909.rgb.jpg/600x600bb.jpg" alt="" class="am-editorial-thumb" />
+                  </div>
+                  <div>
+                    <h3 class="text-[16px] font-bold leading-snug">全球热歌榜</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);">欧美 · 全球原唱</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 class="text-[16px] font-bold leading-snug">全华语热榜</h3>
-                  <p class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);">原唱无损 · 实时更新</p>
+              </button>
+              <button
+                type="button"
+                onclick="loadQuickChart('chinese')"
+                class="am-editorial-card am-editorial-chinese active:scale-[0.97] transition-transform"
+              >
+                <div class="relative z-10 flex flex-col justify-between h-full gap-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-[10px] font-semibold tracking-wide uppercase leading-tight pt-0.5 min-w-0 whitespace-nowrap" style="color: var(--text-muted);">MANDOPOP</span>
+                    <img id="chineseChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/56/60/a8/5660a842-a60f-f4b1-f3ce-b347b9e97e75/dj.vlstgdwl.jpg/600x600bb.jpg" alt="" class="am-editorial-thumb" />
+                  </div>
+                  <div>
+                    <h3 class="text-[16px] font-bold leading-snug">全华语热榜</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);">华语热歌 · 实时更新</p>
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+              <button
+                type="button"
+                onclick="loadQuickChart('jpop')"
+                class="am-editorial-card am-editorial-jpop active:scale-[0.97] transition-transform"
+              >
+                <div class="relative z-10 flex flex-col justify-between h-full gap-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-[10px] font-semibold tracking-wide uppercase leading-tight pt-0.5 min-w-0 whitespace-nowrap" style="color: var(--text-muted);">J-POP TOP 50</span>
+                    <img id="jpopChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/fe/58/79/fe58795c-1628-230a-9ffe-300c04b6627c/194491717186.jpg/500x500bb.jpg" referrerpolicy="no-referrer" alt="" class="am-editorial-thumb" />
+                  </div>
+                  <div>
+                    <h3 class="text-[16px] font-bold leading-snug">日语热歌榜</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);">日本流行 · 动漫热曲</p>
+                  </div>
+                </div>
+              </button>
+              <button
+                type="button"
+                onclick="loadQuickChart('kpop')"
+                class="am-editorial-card am-editorial-kpop active:scale-[0.97] transition-transform"
+              >
+                <div class="relative z-10 flex flex-col justify-between h-full gap-2.5">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-[10px] font-semibold tracking-wide uppercase leading-tight pt-0.5 min-w-0 whitespace-nowrap" style="color: var(--text-muted);">K-POP TOP 50</span>
+                    <img id="kpopChartThumbImg" src="https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/6f/ea/f0/6feaf05d-1c45-a7ac-479e-f294d0ca4b70/8806197910472.jpg/500x500bb.jpg" referrerpolicy="no-referrer" alt="" class="am-editorial-thumb" />
+                  </div>
+                  <div>
+                    <h3 class="text-[16px] font-bold leading-snug">韩语热歌榜</h3>
+                    <p class="text-[11px] mt-0.5 truncate" style="color: var(--text-sub);">韩流热歌 · 实时同步</p>
+                  </div>
+                </div>
+              </button>
+            </div>
           </div>
 
           <!-- 语种快捷胶囊 -->
@@ -129,14 +172,11 @@
                 type="button"
                 onclick="runSpotifySmartRecommend(false, true)"
                 aria-label="刷新推荐"
-                class="w-8 h-8 rounded-full coda-card flex items-center justify-center shrink-0 active:scale-90 transition-transform"
-                style="color: var(--text-sub);"
+                class="home-refresh-glass-btn shrink-0"
               >
-                <svg id="spotifyRefreshIcon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-                  <path d="M3 3v5h5"></path>
-                  <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
-                  <path d="M16 16h5v5"></path>
+                <svg id="spotifyRefreshIcon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20.4 13.1A8.5 8.5 0 1 1 18.2 6.2"></path>
+                  <polyline points="18.6 2.9 18.8 6.8 14.9 6.6"></polyline>
                 </svg>
               </button>
             </div>
@@ -320,19 +360,29 @@
                     <span id="libraryReorderMenuLabel">拖动调整顺序</span>
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><circle cx="4" cy="6" r="1"></circle><circle cx="4" cy="12" r="1"></circle><circle cx="4" cy="18" r="1"></circle></svg>
                   </button>
+                  <button
+                    type="button"
+                    id="libSegReorderBtn"
+                    onclick="toggleLibrarySegReorderMode()"
+                    class="mt-1.5 w-full px-2 py-2 rounded-[10px] flex items-center justify-between text-[12px] font-medium active:scale-[0.98]"
+                    style="background: var(--input-bg);"
+                  >
+                    <span id="libSegReorderLabel">调整分类顺序</span>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 8 3 12 7 16"></polyline><polyline points="17 8 21 12 17 16"></polyline><line x1="3" y1="12" x2="21" y2="12"></line></svg>
+                  </button>
                   <div class="mt-1.5 px-1 text-[10px] leading-snug" style="color: var(--text-muted);">小贴士：也可直接长按歌单封面拖拽换位</div>
                 </div>
               </div>
             </div>
-            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              <div id="libraryPlaylistSegments" class="flex items-center gap-1.5 shrink-0"></div>
+            <div class="flex items-center gap-1.5">
+              <div id="libraryPlaylistSegments" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1 min-w-0"></div>
               <button
-                id="libFilterFavArtistsBtn"
                 type="button"
-                onclick="setLibraryPlaylistFilter('artists')"
-                class="lib-filter-chip shrink-0"
+                id="libSegReorderDoneBtn"
+                onclick="toggleLibrarySegReorderMode()"
+                class="lib-seg-done-btn hidden shrink-0 active:scale-95 transition-transform"
               >
-                收藏的艺人 (<span id="libFavArtistCount">0</span>)
+                完成
               </button>
             </div>
             <div id="libraryPlaylistsGrid" class="lib-layout-grid2"></div>
@@ -471,7 +521,7 @@
                 </span>
                 <div class="min-w-0">
                   <div class="text-[15px] font-semibold leading-snug">全球音源引擎</div>
-                  <div class="mine-caption text-[11.5px] mt-0.5"><span id="topPluginBadge">6 音源在线</span> · 点击管理开关或安装自定义源</div>
+                  <div class="mine-caption text-[11.5px] mt-0.5 truncate"><span id="topPluginBadge">6 音源在线</span><span id="mineSourcesExtSummary"></span> · 点击管理开关或安装自定义源</div>
                 </div>
               </div>
               <svg id="mineSourcesArrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mine-chevron transition-transform duration-200 shrink-0">
@@ -501,6 +551,72 @@
                   </button>
                 </div>
                 <div id="pluginListContainer"></div>
+
+                <!-- 扩展音源与节点（远端热更新 / YouTube Music / MusicFree 订阅源） -->
+                <div class="mine-sources-ext-section">
+                  <div class="mine-sources-ext-heading">扩展音源与节点</div>
+
+                  <!-- 1. 音源清单热更新 -->
+                  <div class="mine-sources-ext-row flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="text-[13.5px] font-medium leading-snug">音源清单热更新</div>
+                      <div id="sourceManifestStatus" class="text-[11px] truncate mt-0.5" style="color: var(--text-muted);">内置默认节点</div>
+                    </div>
+                    <button
+                      type="button"
+                      onclick="refreshRemoteSourceManifest(true)"
+                      class="settings-mini-pill shrink-0 active:scale-95 transition-transform"
+                    >
+                      刷新节点
+                    </button>
+                  </div>
+
+                  <!-- 2. YouTube Music 源 -->
+                  <div class="mine-sources-ext-row flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="text-[13.5px] font-medium leading-snug">YouTube Music 源</div>
+                      <div class="text-[11px] mt-0.5" style="color: var(--text-muted);">欧美/小众曲库 · 需海外网络</div>
+                    </div>
+                    <button
+                      id="ytMusicToggleBtn"
+                      type="button"
+                      onclick="toggleYtMusicSource()"
+                      aria-label="切换 YouTube Music 源"
+                      class="ios-switch shrink-0"
+                    >
+                      <span class="ios-switch-thumb"></span>
+                    </button>
+                  </div>
+
+                  <!-- 3. MusicFree 订阅源批量导入 -->
+                  <div class="mine-sources-ext-row space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="text-[13.5px] font-medium leading-snug">MusicFree 订阅源批量导入</div>
+                      <button
+                        type="button"
+                        onclick="syncOfficialMusicFreePlugins(true)"
+                        class="mine-sync-official-btn shrink-0 active:scale-95 transition-transform"
+                      >
+                        同步官方源
+                      </button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                      <input
+                        id="mfSubUrlInput"
+                        type="url"
+                        placeholder="粘贴 MusicFree plugins.json 订阅链接"
+                        class="coda-input flex-1 min-w-0 h-8 px-3 rounded-xl text-[12px] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onclick="importMusicFreeSubscriptionUrl()"
+                        class="settings-mini-pill shrink-0 active:scale-95 transition-transform"
+                      >
+                        导入
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -514,27 +630,42 @@
             id="plDetailBackBtn"
             type="button"
             onclick="closePlaylistDetail()"
-            class="top-glass-btn px-3 py-1.5 rounded-full flex items-center gap-1 text-[12.5px] font-semibold active:scale-95 transition-transform"
+            aria-label="返回"
+            class="pl-nav-circle-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform"
           >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="transform: translateX(-1px);" aria-hidden="true">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
-            <span>返回</span>
           </button>
-          <span id="plDetailTopTitle" class="text-[13px] font-bold truncate max-w-[54%]">歌单详情</span>
-          <!-- 歌单内搜索放大镜（Apple Music 顶栏清透液态玻璃水滴圆钮） -->
-          <button
-            id="plDetailSearchToggleBtn"
-            type="button"
-            onclick="togglePlaylistDetailSearch()"
-            aria-label="在当前歌单中搜索"
-            class="top-glass-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="11" cy="11" r="7.5"></circle>
-              <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
-            </svg>
-          </button>
+          <span id="plDetailTopTitle" class="text-[13px] font-bold truncate max-w-[52%] text-center">歌单详情</span>
+          <div class="pl-detail-header-right relative flex items-center justify-end shrink-0">
+            <!-- 滚动后浮现的紧凑播放键（scrollTop=0 时完全隐身，保证艺人主页静息顶栏仅留「<」） -->
+            <button
+              id="plDetailStickyPlayBtn"
+              type="button"
+              onclick="playCurrentDetailList()"
+              aria-label="播放当前列表"
+              class="top-glass-btn pl-sticky-play-btn px-3 h-8 rounded-full inline-flex items-center gap-1 text-[12px] font-semibold active:scale-95 transition-transform"
+            >
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="transform: translateX(0.5px);">
+                <path d="M6.5 4.2c0-1.15 1.24-1.88 2.25-1.32l11.5 6.8c.98.58.98 2.06 0 2.64l-11.5 6.8C7.74 19.68 6.5 18.95 6.5 17.8V4.2z"></path>
+              </svg>
+              <span>播放</span>
+            </button>
+            <!-- 歌单内搜索放大镜（与左侧 36×36 返回圆钮完全对称的无框柔和玻璃圆钮） -->
+            <button
+              id="plDetailSearchToggleBtn"
+              type="button"
+              onclick="togglePlaylistDetailSearch()"
+              aria-label="在当前歌单中搜索"
+              class="pl-nav-circle-btn w-9 h-9 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7.5"></circle>
+                <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"></line>
+              </svg>
+            </button>
+          </div>
         </div>
 
         <!-- 歌单内即时搜索条（点击右上角放大镜平滑展开） -->
@@ -594,8 +725,8 @@
                   aria-label="播放艺人热门歌曲"
                   class="artist-hero-play-circle rounded-full flex items-center justify-center active:scale-95 transition-transform"
                 >
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="transform: translateX(1.5px);">
-                    <path d="M6.5 4.2c0-1.15 1.24-1.88 2.25-1.32l11.5 6.8c.98.58.98 2.06 0 2.64l-11.5 6.8C7.74 19.68 6.5 18.95 6.5 17.8V4.2z"></path>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7.6 4.8c0-1.08 1.18-1.76 2.12-1.22l10.6 6.2c.92.54.92 1.90 0 2.44l-10.6 6.2c-.94.54-2.12-.14-2.12-1.22V4.8z"></path>
                   </svg>
                 </button>
                 <button
@@ -616,9 +747,10 @@
           <!-- Apple Music 居中沉浸式精选头图（「我喜欢的音乐」/「最近播放」专属） -->
           <div id="editorialListHero" class="editorial-list-hero hidden">
             <div class="editorial-hero-visual">
+              <div id="editorialHeroHalo" class="editorial-hero-halo" aria-hidden="true"></div>
               <img id="editorialHeroCoverImg" class="editorial-hero-img hidden" referrerpolicy="no-referrer" alt="" />
               <div id="editorialHeroHeartArt" class="editorial-hero-heart-art" aria-hidden="true">
-                <svg class="editorial-hero-heart-svg" width="136" height="136" viewBox="0 0 24 24" fill="currentColor">
+                <svg class="editorial-hero-heart-svg" width="116" height="116" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
                 </svg>
               </div>
@@ -728,8 +860,11 @@
 
             <div id="artistTopSongsSection" class="space-y-2.5">
               <div class="artist-section-header">
-                <h3 class="artist-section-title">热门歌曲</h3>
-                <button id="artistTopSongsToggleBtn" type="button" onclick="toggleArtistTopSongsExpand()" class="artist-section-more">查看全部 ›</button>
+                <div class="flex items-baseline gap-2 min-w-0">
+                  <h3 class="artist-section-title shrink-0">热门歌曲</h3>
+                  <span id="artistTopSongsHint" class="artist-pager-hint truncate">左右滑动翻页 ›</span>
+                </div>
+                <button id="artistTopSongsToggleBtn" type="button" onclick="toggleArtistTopSongsExpand()" class="artist-section-more shrink-0">查看全部 ›</button>
               </div>
               <div id="artistTopSongsList" class="pl-detail-track-list"></div>
             </div>
@@ -747,6 +882,13 @@
               </div>
               <div id="artistSinglesGrid" class="artist-albums-grid"></div>
             </div>
+
+            <section id="artistSimilarSection" class="artist-section hidden space-y-3">
+              <div class="artist-section-header">
+                <h3 class="artist-section-title">相似艺人</h3>
+              </div>
+              <div id="artistSimilarRail" class="artist-similar-rail no-scrollbar"></div>
+            </section>
           </div>
         </div>
       </section>
@@ -760,10 +902,14 @@
         title="定位到当前播放歌曲"
         class="locate-playing-fab"
       >
-        <svg id="locatePlayingSvg" width="19" height="19" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <svg id="locatePlayingSvg" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <g class="locate-dir-chevron">
-            <polyline points="6.8 13.8 12 8.4 17.2 13.8" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" />
-            <rect class="locate-beacon-dot" x="9.2" y="16.4" width="5.6" height="2.4" rx="1.2" fill="#fa233b" />
+            <path d="M7.5 11.2L12 6.8L16.5 11.2" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" />
+          </g>
+          <g class="locate-eq-bars">
+            <rect class="locate-eq-bar locate-bar-1" x="8.1" y="14.5" width="2.0" height="4.8" rx="1.0" fill="currentColor" />
+            <rect class="locate-eq-bar locate-bar-2" x="11.0" y="13.2" width="2.0" height="6.1" rx="1.0" fill="currentColor" />
+            <rect class="locate-eq-bar locate-bar-3" x="13.9" y="15.0" width="2.0" height="4.3" rx="1.0" fill="currentColor" />
           </g>
         </svg>
       </button>
@@ -1019,6 +1165,16 @@
         </button>
       </div>
 
+      <!-- 纯 GPU 96px 轻量径向光波贴图（36KB 显存零重光栅，从专辑中心向四周铺开全屏） -->
+      <canvas id="heroRadialBloom" class="hero-radial-bloom" width="96" height="96" aria-hidden="true"></canvas>
+
+      <!-- 单层柔和运动残影（紧随飞行黑胶/封面 34ms 弧线尾随） -->
+      <div id="heroVinylGhost" class="vinyl-disc-shell hero-vinyl-ghost" aria-hidden="true">
+        <div id="heroVinylGhostInner" class="w-[73%] h-[73%] rounded-full overflow-hidden">
+          <img id="heroVinylGhostImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" alt="" class="w-full h-full object-cover rounded-full" />
+        </div>
+      </div>
+
       <!-- 共享元素飞行黑胶层 (True FLIP 弧线过渡专用) -->
       <div id="heroVinylFloater" class="vinyl-disc-shell">
         <div id="heroVinylInner" class="w-[73%] h-[73%] rounded-full overflow-hidden">
@@ -1057,7 +1213,7 @@
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
 
-        <!-- 顶栏：Apple Music 同款无黑底半透融光收起键 | 居中柔和音源微胶囊 -->
+        <!-- 顶栏：Apple Music 同款纯净收起键 | 居中极简下拉指示条（消除冗余顶部音源胶囊，统一收归进度条下方单入口） -->
         <div id="fullTopHeader" class="px-5 pt-1 pb-2 flex items-center justify-between shrink-0 relative z-[2]">
           <button
             type="button"
@@ -1070,20 +1226,7 @@
             </svg>
           </button>
 
-          <div class="full-source-channel-wrap flex flex-col items-center">
-            <button
-              type="button"
-              onclick="cycleTrackPluginSource()"
-              title="切换音源通道"
-              class="full-chrome-pill px-3 py-1 rounded-full flex items-center gap-1.5 text-[11.5px] font-medium active:scale-95 transition-transform"
-            >
-              <span id="fullSourceBadge">酷狗概念无损源</span>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="opacity-70">
-                <polyline points="23 4 23 10 17 10"></polyline>
-                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-              </svg>
-            </button>
-          </div>
+          <div class="fp-grab-handle" aria-hidden="true"></div>
 
           <div class="w-9 h-9 shrink-0 pointer-events-none"></div>
         </div>
@@ -1335,20 +1478,31 @@
 
           <!-- 底部对称纯图标三键辅控栏（苹果风丝滑音量面板 + 下载 + 更多操作 Action Sheet 含定时关闭） -->
           <div class="pt-0.5 flex items-center justify-between relative">
-            <div id="volumePopover" class="utility-popover left-0 w-[238px] p-3.5 rounded-[22px] space-y-3" onclick="event.stopPropagation()">
+            <div id="volumePopover" class="utility-popover left-0 w-[248px] p-3.5 rounded-[22px] space-y-3" onclick="event.stopPropagation()">
               <div class="flex items-center justify-between">
                 <span class="text-[12px] font-semibold">应用内音量</span>
                 <span id="volumePctBadge" class="text-[11.5px] font-semibold tabular-nums" style="color: var(--text-sub);">100%</span>
               </div>
-              <input
-                id="volumeRangeSlider"
-                type="range"
-                min="0"
-                max="100"
-                value="100"
-                oninput="handleVolumeSliderInput(this.value)"
-                class="am-volume-slider w-full"
-              />
+              <div class="am-vol-capsule-row">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 opacity-55" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                </svg>
+                <input
+                  id="volumeRangeSlider"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="100"
+                  oninput="handleVolumeSliderInput(this.value)"
+                  class="am-volume-slider flex-1"
+                  aria-label="应用内音量滑块"
+                />
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 opacity-75" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+              </div>
               <div class="vol-seg-track">
                 <div id="volTierGlider" class="vol-seg-glider"></div>
                 <button type="button" onclick="setAppVolumeTier(100)" id="volTierBtn-100" class="vol-seg-btn">标准 100%</button>
@@ -1742,12 +1896,12 @@
               id="settingsPersonalizeBtn"
               type="button"
               onclick="openPersonalizeDrawer()"
-              class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70"
+              class="am-grouped-row w-full text-left py-3 px-3.5 gap-2 active:opacity-70"
             >
-              <span class="text-[13.5px] font-medium">个性化</span>
-              <div class="flex items-center gap-1.5">
-                <span id="settingsPersonalizeSummary" class="text-[11.5px]" style="color: var(--text-muted);">黑胶 · 进度环</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              <span class="text-[13.5px] font-medium whitespace-nowrap shrink-0">个性化</span>
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span id="settingsPersonalizeSummary" class="text-[11px] truncate" style="color: var(--text-muted);">黑胶 · 进度环</span>
+                <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </div>
             </button>
 
@@ -1755,12 +1909,12 @@
               <button
                 type="button"
                 onclick="toggleSettingsAccordion('theme')"
-                class="w-full flex items-center justify-between text-left"
+                class="w-full flex items-center justify-between gap-2 text-left"
               >
-                <span class="text-[13.5px] font-medium">主题与壁纸</span>
-                <div class="flex items-center gap-1.5">
-                  <span id="settingsThemeSummary" class="text-[11px]" style="color: var(--text-muted);">深色</span>
-                  <svg id="accArrow-theme" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="transition-transform duration-200" style="color: var(--text-muted);">
+                <span class="text-[13.5px] font-medium whitespace-nowrap shrink-0">主题与壁纸</span>
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span id="settingsThemeSummary" class="text-[11px] truncate" style="color: var(--text-muted);">深色</span>
+                  <svg id="accArrow-theme" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="transition-transform duration-200 shrink-0" style="color: var(--text-muted);">
                     <polyline points="6 9 12 15 18 9"></polyline>
                   </svg>
                 </div>
@@ -1862,46 +2016,72 @@
           </div>
         </div>
 
-        <!-- 分组 2：系统能力（整合为极简单行入口，点击底部弹出宽敞抽屉，彻底告别窄栏折行杂乱） -->
+        <!-- 分组 2：通用（单行清爽入口，点击滑出宽敞底部设置面板） -->
         <div class="space-y-1.5 shrink-0">
-          <div class="text-[11px] font-medium tracking-wide px-1.5" style="color: var(--text-muted);">系统</div>
+          <div class="text-[11px] font-medium tracking-wide px-1.5" style="color: var(--text-muted);">通用</div>
           <div class="am-grouped-card">
+            <button
+              id="settingsPlaybackStorageBtn"
+              type="button"
+              onclick="openPlaybackStorageDrawer()"
+              class="am-grouped-row w-full text-left py-3 px-3.5 gap-2 active:opacity-70"
+            >
+              <span class="text-[13.5px] font-medium whitespace-nowrap shrink-0">播放与存储</span>
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span id="settingsStorageSummary" class="text-[11px] truncate" style="color: var(--text-muted);">1GB</span>
+                <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </div>
+            </button>
+
+            <button
+              id="settingsBackupBtn"
+              type="button"
+              onclick="openLibraryBackupDrawer()"
+              class="am-grouped-row w-full text-left py-3 px-3.5 gap-2 active:opacity-70"
+            >
+              <span class="text-[13.5px] font-medium whitespace-nowrap shrink-0">资料库备份</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="text-[11px] whitespace-nowrap" style="color: var(--text-muted);">JSON</span>
+                <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </div>
+            </button>
+
             <button
               id="settingsSystemCapBtn"
               type="button"
               onclick="openSystemCapDrawer()"
-              class="am-grouped-row w-full text-left py-3 px-3.5 active:opacity-70"
+              class="am-grouped-row w-full text-left py-2.5 px-3.5 gap-2 active:opacity-70"
             >
-              <span class="text-[13.5px] font-medium">系统能力</span>
-              <div class="flex items-center gap-1.5">
-                <span class="text-[11.5px]" style="color: var(--text-muted);">原子岛 · 后台 · 通知</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              <div class="min-w-0">
+                <div class="text-[13.5px] font-medium leading-tight whitespace-nowrap">系统能力</div>
+                <div class="text-[10.5px] leading-snug mt-0.5 whitespace-nowrap truncate" style="color: var(--text-muted);">原子岛 · 后台 · 通知</div>
               </div>
+              <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
           </div>
         </div>
 
-        <!-- 分组 3：软件与支持（统一 Apple Inset Grouped 分组卡片，零散卡片全部合并） -->
+        <!-- 分组 3：关于与支持 -->
         <div class="space-y-1.5 shrink-0">
-          <div class="text-[10.5px] font-semibold uppercase tracking-wider px-1" style="color: var(--text-muted);">关于与支持</div>
+          <div class="text-[11px] font-medium tracking-wide px-1.5" style="color: var(--text-muted);">关于与支持</div>
           <div class="am-grouped-card">
-            <button type="button" onclick="openSubReaderPage('devnotes')" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
-              <span class="text-[13px] font-medium">开发者的话</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <button type="button" onclick="openSubReaderPage('devnotes')" class="am-grouped-row w-full text-left py-2.5 px-3 gap-2 active:opacity-70">
+              <span class="text-[13px] font-medium whitespace-nowrap">开发者的话</span>
+              <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
-            <button type="button" onclick="openSubReaderPage('privacy')" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
-              <span class="text-[13px] font-medium">隐私条款</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <button type="button" onclick="openSubReaderPage('privacy')" class="am-grouped-row w-full text-left py-2.5 px-3 gap-2 active:opacity-70">
+              <span class="text-[13px] font-medium whitespace-nowrap">隐私条款</span>
+              <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
-            <button type="button" onclick="openGithubFeedback()" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
-              <span class="text-[13px] font-medium">问题反馈 · GitHub</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <button type="button" onclick="openGithubFeedback()" class="am-grouped-row w-full text-left py-2.5 px-3 gap-2 active:opacity-70">
+              <span class="text-[13px] font-medium whitespace-nowrap">问题反馈 · GitHub</span>
+              <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
             </button>
-            <button type="button" onclick="openAboutUpdateDrawer()" class="am-grouped-row w-full text-left py-2.5 px-3 active:opacity-70">
-              <span class="text-[13px] font-medium">关于软件 · 更新</span>
-              <div class="flex items-center gap-1">
-                <span id="aboutVersionBadge" class="text-[11px] font-medium" style="color: var(--text-muted);">V1.0.13</span>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            <button type="button" onclick="openAboutUpdateDrawer()" class="am-grouped-row w-full text-left py-2.5 px-3 gap-2 active:opacity-70">
+              <span class="text-[13px] font-medium whitespace-nowrap shrink-0">关于软件 · 更新</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <span id="aboutVersionBadge" class="text-[11px] font-medium whitespace-nowrap" style="color: var(--text-muted);">V1.0.13</span>
+                <svg class="shrink-0" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </div>
             </button>
           </div>
@@ -2050,6 +2230,96 @@
             <span id="notifStyleSummary" class="text-[12px] font-medium shrink-0" style="color: var(--text-sub);">自动适配</span>
           </button>
         </div>
+      </div>
+
+      <!-- 底部抽屉：「播放与存储」宽敞设置面板（温和响度均衡 + 边播边存缓存上限） -->
+      <div id="playbackStorageDrawer" class="bottom-sheet-drawer px-5 pt-3.5 pb-6 space-y-4 max-h-[80%] overflow-y-auto no-scrollbar">
+        <div class="flex justify-center">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-[16px] font-semibold tracking-tight">播放与存储</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭播放与存储" class="settings-sheet-close w-7 h-7 rounded-full coda-card flex items-center justify-center active:scale-90">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <div class="am-grouped-card">
+          <div class="px-4 py-3.5 flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="text-[14px] font-medium leading-snug">温和响度均衡</div>
+              <div class="text-[11.5px] mt-0.5" style="color: var(--text-muted);">Sound Check 柔顺听感，平衡不同曲目音量</div>
+            </div>
+            <button
+              id="loudnessNormToggleBtn"
+              type="button"
+              onclick="toggleLoudnessNormalization()"
+              aria-label="切换温和响度均衡"
+              class="ios-switch shrink-0"
+            >
+              <span class="ios-switch-thumb"></span>
+            </button>
+          </div>
+
+          <div class="px-4 py-3.5 space-y-3" style="border-top: 0.5px solid var(--divider);">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0">
+                <div class="text-[14px] font-medium leading-snug">边播边存缓存</div>
+                <div id="audioCacheUsageText" class="text-[11.5px] mt-0.5" style="color: var(--text-muted);">本地 1GB 上限</div>
+              </div>
+              <button
+                type="button"
+                onclick="clearAudioCacheAction()"
+                class="settings-mini-pill shrink-0 active:scale-95 transition-transform"
+              >
+                清理缓存
+              </button>
+            </div>
+            <div class="settings-limit-seg grid grid-cols-3 gap-1">
+              <button type="button" data-cache-limit="512" onclick="setAudioCacheLimitMb(512)" class="settings-limit-pill">512M</button>
+              <button type="button" data-cache-limit="1024" onclick="setAudioCacheLimitMb(1024)" class="settings-limit-pill is-active">1GB</button>
+              <button type="button" data-cache-limit="2048" onclick="setAudioCacheLimitMb(2048)" class="settings-limit-pill">2GB</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 底部抽屉：「资料库备份」宽敞设置面板（JSON 快照导出与恢复） -->
+      <div id="libraryBackupDrawer" class="bottom-sheet-drawer px-5 pt-3.5 pb-6 space-y-4 max-h-[80%] overflow-y-auto no-scrollbar">
+        <div class="flex justify-center">
+          <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-[16px] font-semibold tracking-tight">资料库备份</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭资料库备份" class="settings-sheet-close w-7 h-7 rounded-full coda-card flex items-center justify-center active:scale-90">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <div class="am-grouped-card">
+          <div class="px-4 py-4 space-y-3.5">
+            <p class="text-[12.5px] leading-relaxed" style="color: var(--text-sub);">
+              导出或恢复歌单、红心收藏、听歌足迹与播放设置 JSON 快照，方便换机迁移与随时回滚。
+            </p>
+            <div class="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onclick="exportUserLibraryBackup()"
+                class="settings-backup-pill settings-backup-pill-lg active:scale-95 transition-transform"
+              >
+                导出备份
+              </button>
+              <button
+                type="button"
+                onclick="triggerImportUserLibraryBackup()"
+                class="settings-backup-pill settings-backup-pill-lg active:scale-95 transition-transform"
+              >
+                导入恢复
+              </button>
+            </div>
+          </div>
+        </div>
+        <input id="libraryBackupFileInput" type="file" accept=".json,application/json" onchange="handleImportUserLibraryBackup(event)" class="hidden" />
       </div>
 
       <!-- 底部抽屉 6：Apple Music 风格「更多操作 & 定时关闭」按钮锚定液态玻璃浮窗 -->
@@ -2215,106 +2485,153 @@
         </button>
       </div>
 
-      <!-- 底部抽屉 7：音质选择与音源通道实时切换面板（按钮锚定液态玻璃浮窗，无缝保留进度切换） -->
-      <div id="qualitySourceDrawer" class="bottom-sheet-drawer lg-floating-menu px-5 pt-4 space-y-4 max-h-[82%] overflow-y-auto no-scrollbar">
-        <div class="flex justify-center pb-0.5">
+      <!-- 底部抽屉 7：Apple iOS 26/27 紧凑悬浮液态玻璃「音质与音源」2页横滑面板 -->
+      <div id="qualitySourceDrawer" class="bottom-sheet-drawer lg-floating-menu qs-compact-sheet px-4 pt-3 pb-5 max-h-[54%] overflow-hidden">
+        <div class="flex justify-center mb-3">
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
-        <div class="flex items-center justify-between">
-          <div>
-            <h3 class="text-[15px] font-bold">音质与音源通道</h3>
-            <p id="qualityCurrentDetail" class="text-[11px] mt-0.5" style="color: var(--text-muted);">当前：高品 320K · 切换自动保留播放进度</p>
-          </div>
-          <button type="button" onclick="closeAllDrawers()" aria-label="关闭音质面板" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-          </button>
-        </div>
+        <div class="qs-views-stage">
+          <!-- 第 1 页：紧凑音质可拖拽透镜滑块 + 2×3 音源快捷胶囊 -->
+          <div id="qsMainView" class="qs-slide-view qs-main-view space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-baseline gap-2 min-w-0">
+                <h3 class="text-[15.5px] font-bold tracking-tight shrink-0">音质与音源</h3>
+                <span id="qualityCurrentDetail" class="text-[11.5px] truncate" style="color: var(--text-muted);">高品 320K · 自动</span>
+              </div>
+              <button type="button" onclick="closeAllDrawers()" aria-label="关闭音质面板" class="qs-close-circle w-7 h-7 rounded-full flex items-center justify-center shrink-0 active:scale-90 transition-transform">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
 
-        <div class="space-y-2">
-          <span class="text-[12px] font-semibold" style="color: var(--text-muted);">目标首选音质</span>
-          <div class="am-grouped-card">
-            <button type="button" onclick="selectAudioQuality('999')" data-br="999" class="quality-opt-row am-grouped-row w-full text-left active:opacity-70">
-              <div>
-                <div class="text-[14px] font-semibold">Hi-Res 24bit 母带无损</div>
-                <div class="text-[11px]" style="color: var(--text-muted);">最高 999K / 24bit · 极致还原细节</div>
+            <!-- 分段玻璃音质条（支持连续拖拽透镜滑动与单点切换） -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between px-0.5">
+                <span class="text-[11.5px] font-semibold" style="color: var(--text-muted);">音质</span>
+                <span id="qualityDescHint" class="text-[11px]" style="color: var(--text-muted);">均衡流畅 · 移动网络首选</span>
               </div>
-              <span class="quality-check text-[13px] font-bold" style="color: var(--accent-blue);"></span>
-            </button>
-            <button type="button" onclick="selectAudioQuality('740')" data-br="740" class="quality-opt-row am-grouped-row w-full text-left active:opacity-70">
-              <div>
-                <div class="text-[14px] font-semibold">SQ 无损音质 FLAC</div>
-                <div class="text-[11px]" style="color: var(--text-muted);">16bit 无损压缩 · 推荐 Wi-Fi 下聆听</div>
+              <div class="quality-seg-bar" role="radiogroup" aria-label="首选音质">
+                <div id="qualitySegGlider" class="quality-seg-glider" aria-hidden="true"></div>
+                <button type="button" onclick="selectAudioQuality('999')" data-br="999" class="quality-opt-row quality-seg-btn"><span>母带</span><span class="quality-check sr-only"></span></button>
+                <button type="button" onclick="selectAudioQuality('740')" data-br="740" class="quality-opt-row quality-seg-btn"><span>无损</span><span class="quality-check sr-only"></span></button>
+                <button type="button" onclick="selectAudioQuality('320')" data-br="320" class="quality-opt-row quality-seg-btn"><span>320K</span><span class="quality-check sr-only"></span></button>
+                <button type="button" onclick="selectAudioQuality('192')" data-br="192" class="quality-opt-row quality-seg-btn"><span>192K</span><span class="quality-check sr-only"></span></button>
+                <button type="button" onclick="selectAudioQuality('128')" data-br="128" class="quality-opt-row quality-seg-btn"><span>128K</span><span class="quality-check sr-only"></span></button>
               </div>
-              <span class="quality-check text-[13px] font-bold" style="color: var(--accent-blue);"></span>
-            </button>
-            <button type="button" onclick="selectAudioQuality('320')" data-br="320" class="quality-opt-row am-grouped-row w-full text-left active:opacity-70">
-              <div>
-                <div class="text-[14px] font-semibold">HQ 极高音质 320K</div>
-                <div class="text-[11px]" style="color: var(--text-muted);">均衡流畅 · 手机移动网络首选（默认）</div>
-              </div>
-              <span class="quality-check text-[13px] font-bold" style="color: var(--accent-blue);"></span>
-            </button>
-            <button type="button" onclick="selectAudioQuality('192')" data-br="192" class="quality-opt-row am-grouped-row w-full text-left active:opacity-70">
-              <div>
-                <div class="text-[14px] font-semibold">较高音质 192K</div>
-                <div class="text-[11px]" style="color: var(--text-muted);">省流快速起播</div>
-              </div>
-              <span class="quality-check text-[13px] font-bold" style="color: var(--accent-blue);"></span>
-            </button>
-            <button type="button" onclick="selectAudioQuality('128')" data-br="128" class="quality-opt-row am-grouped-row w-full text-left active:opacity-70">
-              <div>
-                <div class="text-[14px] font-semibold">标准音质 128K</div>
-                <div class="text-[11px]" style="color: var(--text-muted);">极速加载 · 弱网环境推荐</div>
-              </div>
-              <span class="quality-check text-[13px] font-bold" style="color: var(--accent-blue);"></span>
-            </button>
-          </div>
-        </div>
+            </div>
 
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[12px] font-semibold" style="color: var(--text-muted);">手动切换当前曲目解析源道</span>
-            <span id="qualitySourceLockHint" class="text-[11px]" style="color: var(--text-muted);">切换后自动记住此曲</span>
+            <!-- 紧凑 2 列单行液态玻璃音源胶囊矩阵 + 「更多 ›」全网搜索锁定入口 -->
+            <div class="space-y-1.5">
+              <div class="flex items-center justify-between px-0.5">
+                <span class="text-[11.5px] font-semibold" style="color: var(--text-muted);">音源</span>
+                <button id="qualityMoreSourcesBtn" type="button" onclick="openMoreSourcesPicker()" class="qs-more-btn">
+                  <span id="qualitySourceLockHint">更多</span>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </button>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-src-prov="auto" onclick="switchCurrentTrackProvider('auto')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">智能推荐</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="auto"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+                <button type="button" data-src-prov="netease" onclick="switchCurrentTrackProvider('netease')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">网易云</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="netease"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+                <button type="button" data-src-prov="tencent" onclick="switchCurrentTrackProvider('tencent')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">QQ 音乐</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="tencent"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+                <button type="button" data-src-prov="kuwo" onclick="switchCurrentTrackProvider('kuwo')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">酷我</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="kuwo"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+                <button type="button" data-src-prov="joox" onclick="switchCurrentTrackProvider('joox')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">JOOX</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="joox"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+                <button type="button" data-src-prov="bilibili" onclick="switchCurrentTrackProvider('bilibili')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">B站</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="bilibili"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" data-src-prov="netease" onclick="switchCurrentTrackProvider('netease')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">网易云官方</button>
-            <button type="button" data-src-prov="joox" onclick="switchCurrentTrackProvider('joox')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">JOOX 腾讯母带</button>
-            <button type="button" data-src-prov="tencent" onclick="switchCurrentTrackProvider('tencent')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">QQ音乐直连</button>
-            <button type="button" data-src-prov="bilibili" onclick="switchCurrentTrackProvider('bilibili')" class="source-channel-btn py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">B站音频流</button>
+
+          <!-- 第 2 页：丝滑右滑入「选择并锁定音源」全网实时检索面板（对称无框 32×32 圆形顶栏 + 一体化内凹搜索胶囊） -->
+          <div id="qsMoreView" class="qs-slide-view qs-more-view">
+            <div class="flex items-center justify-between gap-2 pb-2.5 shrink-0">
+              <button type="button" onclick="closeMoreSourcesPicker()" aria-label="返回" class="qs-back-btn w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" style="transform: translateX(-0.8px);" aria-hidden="true">
+                  <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+              </button>
+              <h3 class="text-[14.5px] font-bold tracking-tight truncate">选择并锁定音源</h3>
+              <button type="button" onclick="closeAllDrawers()" aria-label="关闭音源选择" class="qs-close-circle w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+            <div class="pb-2.5 shrink-0">
+              <div class="qs-more-search-pill">
+                <input
+                  id="moreSourceSearchInput"
+                  type="text"
+                  placeholder="输入歌名 / 歌手 / Live 检索全网源…"
+                  class="qs-more-search-input flex-1 min-w-0"
+                />
+                <button type="button" onclick="runMoreSourcesSearch()" class="qs-more-search-go shrink-0">搜索</button>
+              </div>
+            </div>
+            <div id="moreSourceResultsList" class="qs-more-results no-scrollbar"></div>
           </div>
-          <button type="button" data-src-prov="auto" onclick="switchCurrentTrackProvider('auto')" class="source-channel-btn w-full py-2.5 px-3 rounded-xl coda-card text-[12px] font-medium active:scale-95 transition-transform">智能自动寻优（解除锁定并多源比选最佳原唱）</button>
         </div>
       </div>
 
-      <!-- 底部抽屉 5：通过链接 / ID 一键导入外部真实歌单（网易云 / 分享链接，100% 原样同步永久保存） -->
-      <div id="importPlaylistDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3.5">
-        <div class="flex justify-center pb-0.5">
+      <!-- 底部抽屉 5：通过链接 / ID 一键导入外部真实歌单（统一极简细线玻璃规范） -->
+      <div id="importPlaylistDrawer" class="bottom-sheet-drawer hairline-sheet px-5 pt-3.5 pb-6 space-y-3.5">
+        <div class="flex justify-center">
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
-        <div class="flex items-center justify-between">
-          <h3 class="text-[15px] font-bold">导入外部真实歌单</h3>
-          <button type="button" onclick="closeAllDrawers()" aria-label="关闭歌单导入" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-[15.5px] font-bold tracking-tight">导入外部真实歌单</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭歌单导入" class="sheet-close-circle w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
         <p class="text-[12px] leading-relaxed" style="color: var(--text-sub);">
-          支持粘贴 <strong>网易云 / QQ 音乐歌单链接或 ID</strong>，以及 <strong>酷狗 / 酷狗概念版歌单分享链接（t1.kugou.com / gcid / chain）或酷狗码</strong>，完整还原歌单并永久保存：
+          支持粘贴 <strong>网易云 / QQ 音乐歌单链接或 ID</strong>，以及 <strong>酷狗 / 酷狗概念版歌单分享链接（t1.kugou.com / gcid / chain）或酷狗码</strong>，完整还原歌单并永久保存。
         </p>
-        <p class="text-[11px] leading-relaxed px-2.5 py-1.5 rounded-xl" style="background: rgba(56, 189, 248, 0.1); color: var(--text-sub);">
-          提示：酷狗「个人酷狗号(UID)」不支持无授权直拉私密歌单——同步酷狗概念版个人歌单请到「我的 → 酷狗概念版」<strong>官方扫码登录</strong>，或分享歌单后粘贴<strong>分享链接 / 酷狗码</strong>。
+        <p class="sheet-quiet-hint text-[11px] leading-relaxed px-3 py-2 rounded-xl">
+          提示：酷狗「个人酷狗号(UID)」不支持无授权直拉私密歌单——同步个人歌单请到「我的 → 酷狗概念版」<strong>官方扫码登录</strong>，或粘贴<strong>分享链接 / 酷狗码</strong>。
         </p>
         <input
           id="importPlaylistInput"
           type="text"
           placeholder="粘贴网易云 / QQ / 酷狗概念版分享链接，或酷狗码"
-          class="w-full h-10 px-3.5 rounded-xl text-[12.5px] coda-input focus:outline-none"
+          class="sheet-recessed-input w-full h-10 px-3.5 rounded-xl text-[12.5px]"
         />
         <button
           id="importPlaylistSubmitBtn"
           type="button"
           onclick="confirmImportExternalPlaylist()"
-          class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
-          style="background: linear-gradient(135deg, #fa233b, #e11d48);"
+          class="sheet-primary-btn w-full h-10 rounded-xl text-[13.5px] font-semibold"
         >
           立即解析并永久导入
         </button>
@@ -2468,15 +2785,15 @@
         <div id="subReaderContent" class="sub-reader-scroll flex-1 overflow-y-auto no-scrollbar space-y-4"></div>
       </section>
 
-      <!-- 底部抽屉 9：新建 / 编辑自定义歌单（自定义歌单名、简介、相册封面或预设渐变封面） -->
-      <div id="createPlaylistDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3.5 max-h-[86%] overflow-y-auto no-scrollbar">
-        <div class="flex justify-center pb-0.5">
+      <!-- 底部抽屉 9：新建 / 编辑自定义歌单（统一极简无框内凹输入与哑光主钮） -->
+      <div id="createPlaylistDrawer" class="bottom-sheet-drawer hairline-sheet px-5 pt-3.5 pb-6 space-y-4 max-h-[86%] overflow-y-auto no-scrollbar">
+        <div class="flex justify-center">
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
-        <div class="flex items-center justify-between">
-          <h3 id="createPlaylistDrawerTitle" class="text-[15px] font-bold">新建自创歌单</h3>
-          <button type="button" onclick="closeAllDrawers()" aria-label="关闭新建歌单" class="w-7 h-7 rounded-full coda-card flex items-center justify-center">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        <div class="flex items-center justify-between gap-2">
+          <h3 id="createPlaylistDrawerTitle" class="text-[15.5px] font-bold tracking-tight">新建自创歌单</h3>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭新建歌单" class="sheet-close-circle w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
 
@@ -2484,31 +2801,30 @@
           <button
             type="button"
             onclick="document.getElementById('playlistCoverFileInput').click()"
-            class="relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 shadow-lg active:scale-95 transition-transform"
-            style="border: 1px solid var(--card-border);"
+            class="sheet-cover-picker relative w-24 h-24 rounded-2xl overflow-hidden shrink-0 active:scale-95 transition-transform"
           >
             <img id="createPlaylistCoverPreview" src="" alt="歌单封面预览" class="w-full h-full object-cover" />
-            <div class="absolute inset-x-0 bottom-0 py-1 text-center text-[10px] font-semibold text-white" style="background: rgba(0,0,0,0.58);">更换封面</div>
+            <div class="absolute inset-x-0 bottom-0 py-1 text-center text-[10px] font-semibold text-white" style="background: rgba(0, 0, 0, 0.52);">更换封面</div>
           </button>
-          <div class="flex-1 min-w-0 space-y-2">
+          <div class="flex-1 min-w-0 space-y-2.5">
             <input
               id="createPlaylistNameInput"
               type="text"
               maxlength="40"
               placeholder="输入歌单名称（如 深夜循环）"
-              class="w-full h-10 px-3.5 rounded-xl text-[13px] coda-input focus:outline-none"
+              class="sheet-recessed-input w-full h-10 px-3.5 rounded-xl text-[13px]"
             />
             <input
               id="createPlaylistDescInput"
               type="text"
               maxlength="80"
               placeholder="歌单简介（可选）"
-              class="w-full h-9 px-3.5 rounded-xl text-[12px] coda-input focus:outline-none"
+              class="sheet-recessed-input w-full h-9 px-3.5 rounded-xl text-[12px]"
             />
           </div>
         </div>
 
-        <div class="space-y-1.5">
+        <div class="space-y-2">
           <span class="text-[11.5px] font-medium" style="color: var(--text-muted);">快速选择艺术封面（或点左侧从手机相册选图）</span>
           <div id="createPlaylistSwatchRow" class="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5"></div>
         </div>
@@ -2517,79 +2833,79 @@
           id="createPlaylistSubmitBtn"
           type="button"
           onclick="confirmSaveCustomPlaylist()"
-          class="w-full h-10 rounded-xl text-[13px] font-semibold text-white active:scale-[0.98] transition-transform"
-          style="background: linear-gradient(135deg, #fa233b, #e11d48);"
+          class="sheet-primary-btn w-full h-10 rounded-xl text-[13.5px] font-semibold"
         >
           创建歌单
         </button>
       </div>
 
-      <!-- 底部抽屉 10：播放页「收藏到歌单」（可收藏到自创歌单或已导入歌单） -->
-      <div id="addToPlaylistDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3 max-h-[78%] flex flex-col">
-        <div class="flex justify-center pb-0.5 shrink-0">
+      <!-- 底部抽屉 10：播放页「收藏到歌单」（统一极简贴边 0.5px 细线列表规范） -->
+      <div id="addToPlaylistDrawer" class="bottom-sheet-drawer hairline-sheet px-5 pt-3.5 pb-6 space-y-2.5 max-h-[78%] flex flex-col">
+        <div class="flex justify-center shrink-0">
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
-        <div class="flex items-center justify-between shrink-0">
+        <div class="flex items-center justify-between gap-2 shrink-0">
           <div class="min-w-0 pr-2">
-            <h3 class="text-[15px] font-bold">收藏到歌单</h3>
+            <h3 class="text-[15.5px] font-bold tracking-tight">收藏到歌单</h3>
             <p id="addToPlaylistTrackHint" class="text-[11px] truncate mt-0.5" style="color: var(--text-muted);">当前歌曲</p>
           </div>
-          <button type="button" onclick="closeAllDrawers()" aria-label="关闭收藏到歌单" class="w-7 h-7 rounded-full coda-card flex items-center justify-center shrink-0">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭收藏到歌单" class="sheet-close-circle w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
 
         <button
           type="button"
           onclick="openCreatePlaylistDrawer(null, true)"
-          class="w-full py-2.5 px-3.5 rounded-2xl coda-card flex items-center gap-3 text-left shrink-0 active:scale-[0.98] transition-transform"
+          class="add-pl-create-row w-full flex items-center gap-3 text-left shrink-0"
         >
-          <span class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0" style="background: rgba(250, 35, 59, 0.14); color: #fa233b;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          <span class="add-pl-create-icon w-[42px] h-[42px] rounded-[10px] flex items-center justify-center shrink-0">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           </span>
-          <div class="min-w-0">
-            <div class="text-[13.5px] font-semibold">新建歌单并立即收藏</div>
-            <div class="text-[11px]" style="color: var(--text-muted);">自定义歌单名称与封面</div>
+          <div class="min-w-0 flex-1">
+            <div class="text-[14px] font-semibold leading-snug">新建歌单并立即收藏</div>
+            <div class="text-[11.5px] mt-0.5" style="color: var(--text-muted);">自定义歌单名称与封面</div>
           </div>
+          <svg class="shrink-0 opacity-40" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"></polyline></svg>
         </button>
 
-        <div id="addToPlaylistList" class="flex-1 overflow-y-auto no-scrollbar space-y-2 pb-2"></div>
+        <div id="addToPlaylistList" class="flex-1 overflow-y-auto no-scrollbar pb-2"></div>
       </div>
 
-      <!-- 底部抽屉 11：音乐库长按歌单管理（置顶 / 上下移位排序 / 编辑 / 删除） -->
-      <div id="playlistManageDrawer" class="bottom-sheet-drawer px-5 pt-4 space-y-3">
-        <div class="flex justify-center pb-0.5">
+      <!-- 底部抽屉 11：音乐库长按歌单管理（统一 Inset-Grouped 0.5px 细线分组） -->
+      <div id="playlistManageDrawer" class="bottom-sheet-drawer hairline-sheet px-5 pt-3.5 pb-6 space-y-3.5">
+        <div class="flex justify-center">
           <div class="w-9 h-1 rounded-full" style="background: var(--divider);"></div>
         </div>
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <div class="min-w-0 pr-2">
-            <h3 id="pmDrawerTitle" class="text-[15px] font-bold truncate">管理歌单</h3>
+            <h3 id="pmDrawerTitle" class="text-[15.5px] font-bold tracking-tight truncate">管理歌单</h3>
             <p id="pmDrawerMeta" class="text-[11px] mt-0.5" style="color: var(--text-muted);">置顶或调整展示顺序</p>
           </div>
-          <button type="button" onclick="closeAllDrawers()" aria-label="关闭歌单管理" class="w-7 h-7 rounded-full coda-card flex items-center justify-center shrink-0">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭歌单管理" class="sheet-close-circle w-8 h-8 rounded-full flex items-center justify-center shrink-0">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
           </button>
         </div>
-        <div class="am-grouped-card">
-          <button type="button" onclick="toggleManagedPlaylistPin()" class="am-grouped-row w-full text-left active:opacity-70">
+        <div class="am-grouped-card sheet-hairline-group">
+          <button type="button" onclick="toggleManagedPlaylistPin()" class="am-grouped-row w-full text-left py-3 px-4 active:opacity-70">
             <span id="pmPinLabel" class="text-[14px] font-medium">置顶该歌单</span>
-            <span class="text-[12px]" style="color: #fa233b;">置顶</span>
+            <span class="text-[12px] font-medium" style="color: var(--accent-blue, #0A84FF);">置顶</span>
           </button>
-          <button type="button" onclick="moveManagedPlaylist(-1)" class="am-grouped-row w-full text-left active:opacity-70">
+          <button type="button" onclick="moveManagedPlaylist(-1)" class="am-grouped-row w-full text-left py-3 px-4 active:opacity-70">
             <span class="text-[14px] font-medium">向前移动（上移一位）</span>
             <span class="text-[13px]" style="color: var(--text-muted);">↑</span>
           </button>
-          <button type="button" onclick="moveManagedPlaylist(1)" class="am-grouped-row w-full text-left active:opacity-70">
+          <button type="button" onclick="moveManagedPlaylist(1)" class="am-grouped-row w-full text-left py-3 px-4 active:opacity-70">
             <span class="text-[14px] font-medium">向后移动（下移一位）</span>
             <span class="text-[13px]" style="color: var(--text-muted);">↓</span>
           </button>
-          <button id="pmEditBtn" type="button" onclick="editManagedPlaylist()" class="am-grouped-row w-full text-left active:opacity-70">
+          <button id="pmEditBtn" type="button" onclick="editManagedPlaylist()" class="am-grouped-row w-full text-left py-3 px-4 active:opacity-70">
             <span class="text-[14px] font-medium">编辑歌单名称与封面</span>
-            <span class="text-[12px]" style="color: var(--text-muted);">编辑 ›</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--text-muted);"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
-          <button id="pmDeleteBtn" type="button" onclick="deleteManagedPlaylist()" class="am-grouped-row w-full text-left active:opacity-70">
-            <span class="text-[14px] font-medium" style="color: #fb7185;">删除此歌单</span>
-            <span class="text-[12px]" style="color: #fb7185;">删除</span>
+          <button id="pmDeleteBtn" type="button" onclick="deleteManagedPlaylist()" class="am-grouped-row w-full text-left py-3 px-4 active:opacity-70">
+            <span class="text-[14px] font-medium" style="color: #fa233b;">删除此歌单</span>
+            <span class="text-[12px] font-medium" style="color: #fa233b;">删除</span>
           </button>
         </div>
       </div>
@@ -2660,8 +2976,18 @@
         </div>
       </div>
 
-      <!-- 悬浮液态玻璃封面管理菜单（#editorialMoreBtn 触发） -->
-      <div id="playlistCoverMenu" class="playlist-cover-menu lg-floating-menu" onclick="event.stopPropagation()" role="menu" aria-label="封面管理菜单">
+      <!-- 悬浮液态玻璃封面与排序管理菜单（#editorialMoreBtn 触发） -->
+      <div id="playlistCoverMenu" class="playlist-cover-menu lg-floating-menu" onclick="event.stopPropagation()" role="menu" aria-label="歌单排序与封面管理菜单">
+        <div class="lg-menu-sort-section">
+          <div class="lg-menu-section-label">列表排序</div>
+          <div class="lg-menu-sort-grid">
+            <button type="button" data-sort-key="default" onclick="setEditorialSortOrder('default')" class="lg-sort-pill is-active">默认/最新</button>
+            <button type="button" data-sort-key="title" onclick="setEditorialSortOrder('title')" class="lg-sort-pill">按歌名</button>
+            <button type="button" data-sort-key="artist" onclick="setEditorialSortOrder('artist')" class="lg-sort-pill">按歌手</button>
+            <button type="button" data-sort-key="plays" onclick="setEditorialSortOrder('plays')" class="lg-sort-pill">最常播放</button>
+          </div>
+        </div>
+        <div class="lg-menu-divider" aria-hidden="true"></div>
         <button type="button" onclick="triggerCustomPlaylistCoverPick()" class="lg-menu-item">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 opacity-85">
             <rect x="3" y="3" width="18" height="18" rx="3"></rect>

@@ -30,6 +30,8 @@ public class MainActivity extends BridgeActivity {
     private static volatile int cachedBottomDp = 0;
     private static volatile int cachedLeftDp = 0;
     private static volatile int cachedRightDp = 0;
+    private static volatile int cachedGestureLeftDp = 24;
+    private static volatile int cachedGestureRightDp = 24;
     private static volatile int cachedImeDp = 0;
     private static volatile boolean cachedImeVisible = false;
     private static volatile boolean lastLightSystemBars = false;
@@ -129,11 +131,13 @@ public class MainActivity extends BridgeActivity {
 
         Window window = getWindow();
         WindowCompat.setDecorFitsSystemWindows(window, false);
-        window.setStatusBarColor(Color.TRANSPARENT);
-        window.setNavigationBarColor(Color.TRANSPARENT);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            window.setStatusBarContrastEnforced(false);
-            window.setNavigationBarContrastEnforced(false);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            window.setStatusBarColor(Color.TRANSPARENT);
+            window.setNavigationBarColor(Color.TRANSPARENT);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setStatusBarContrastEnforced(false);
+                window.setNavigationBarContrastEnforced(false);
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowManager.LayoutParams lp = window.getAttributes();
@@ -185,9 +189,12 @@ public class MainActivity extends BridgeActivity {
             settings.setDomStorageEnabled(true);
             settings.setTextZoom(100);
             settings.setMediaPlaybackRequiresUserGesture(false);
-            settings.setAllowFileAccess(true);
-            settings.setAllowContentAccess(true);
-            settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            try {
+                settings.setAllowFileAccess(true);
+                settings.setAllowContentAccess(true);
+                settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+            } catch (Throwable ignored) {
+            }
 
             this.bridge.addWebViewListener(new WebViewListener() {
                 @Override
@@ -327,6 +334,7 @@ public class MainActivity extends BridgeActivity {
         Insets navBars = insets.getInsets(
                 WindowInsetsCompat.Type.navigationBars() | WindowInsetsCompat.Type.displayCutout()
         );
+        Insets sysGestures = insets.getInsets(WindowInsetsCompat.Type.systemGestures());
         Insets imeInsets = insets.getInsets(WindowInsetsCompat.Type.ime());
         boolean imeVisibleNow = insets.isVisible(WindowInsetsCompat.Type.ime());
         int topDp = Math.round(topAndCutout.top / density);
@@ -336,12 +344,16 @@ public class MainActivity extends BridgeActivity {
         int bottomDp = Math.round(navBars.bottom / density);
         int leftDp = Math.round(Math.max(topAndCutout.left, navBars.left) / density);
         int rightDp = Math.round(Math.max(topAndCutout.right, navBars.right) / density);
+        int rawGestLeftDp = Math.max(0, Math.round(sysGestures.left / density));
+        int rawGestRightDp = Math.max(0, Math.round(sysGestures.right / density));
         int imeDp = Math.max(0, Math.round(imeInsets.bottom / density));
 
         if (topDp > 0) cachedTopDp = topDp;
         cachedBottomDp = Math.max(0, bottomDp);
         cachedLeftDp = Math.max(0, leftDp);
         cachedRightDp = Math.max(0, rightDp);
+        cachedGestureLeftDp = rawGestLeftDp > 0 ? Math.max(20, rawGestLeftDp) : 24;
+        cachedGestureRightDp = rawGestRightDp > 0 ? Math.max(20, rawGestRightDp) : 24;
         cachedImeVisible = imeVisibleNow && imeDp > 40;
         cachedImeDp = cachedImeVisible ? imeDp : 0;
     }
@@ -352,6 +364,8 @@ public class MainActivity extends BridgeActivity {
         int bottom = cachedBottomDp;
         int left = cachedLeftDp;
         int right = cachedRightDp;
+        int gestLeft = Math.max(20, cachedGestureLeftDp);
+        int gestRight = Math.max(20, cachedGestureRightDp);
         int ime = cachedImeVisible ? cachedImeDp : 0;
         boolean imeOpen = cachedImeVisible && ime > 40;
         final String script = "(function(){try{"
@@ -361,6 +375,8 @@ public class MainActivity extends BridgeActivity {
                 + "r.style.setProperty('--safe-bottom','" + bottom + "px');"
                 + "r.style.setProperty('--safe-left','" + left + "px');"
                 + "r.style.setProperty('--safe-right','" + right + "px');"
+                + "r.style.setProperty('--gesture-inset-left','" + gestLeft + "px');"
+                + "r.style.setProperty('--gesture-inset-right','" + gestRight + "px');"
                 + "r.style.setProperty('--ime-bottom','" + ime + "px');"
                 + "r.classList.toggle('ime-open'," + (imeOpen ? "true" : "false") + ");"
                 + "if(window.scrollY!==0||window.scrollX!==0){window.scrollTo(0,0);}"

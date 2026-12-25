@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-25T12:00:00Z",
+  "gdApiBases": [
+    "https://music-api.gdstudio.xyz/api.php"
+  ],
+  "vkeysBases": [
+    "https://api.vkeys.cn/v2/music"
+  ],
+  "metingBases": [
+    "https://api.injahow.cn/meting/"
+  ],
+  "providerOrder": [
+    "joox",
+    "netease",
+    "tencent",
+    "kuwo",
+    "bilibili",
+    "audius"
+  ]
+}
