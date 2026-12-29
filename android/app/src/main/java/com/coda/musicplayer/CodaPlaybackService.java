@@ -308,6 +308,7 @@ public class CodaPlaybackService extends MediaSessionService {
 
     private ExoPlayer exoPlayer;
     private ExoPlayer nextDeckPlayer;
+    private Player.Listener nextDeckListener;
     private DefaultHttpDataSource.Factory sharedHttpFactory;
     private AudioAttributes sharedAudioAttributes;
     private MediaSession mediaSession;
@@ -970,24 +971,41 @@ public class CodaPlaybackService extends MediaSessionService {
                     .setUri(Uri.parse(nextUrl))
                     .setMediaMetadata(mb.build())
                     .build();
-            nextDeckPlayer.addListener(new Player.Listener() {
+            final ExoPlayer deckRef = nextDeckPlayer;
+            nextDeckListener = new Player.Listener() {
                 @Override
                 public void onPlaybackStateChanged(int playbackState) {
+                    if (deckRef != nextDeckPlayer) return;
                     if (playbackState == Player.STATE_READY) {
                         preloadedReady = true;
+                    } else if (playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED) {
+                        preloadedReady = false;
                     }
                 }
 
                 @Override
                 public void onPlayerError(@NonNull PlaybackException error) {
-                    // 预加载副 Deck 失效时立刻释放，防止切歌瞬态换上坏流导致停播
+                    // 预加载副 Deck 失效时仅清理自身；若正在交叉淡化中，立刻恢复主 Deck 音量并安全取消，绝不静音死锁！
                     mainHandler.post(() -> {
-                        if (nextDeckPlayer != null) {
+                        if (deckRef != nextDeckPlayer) return;
+                        if (crossfading) {
+                            cancelCrossfade(true);
+                            if (exoPlayer != null) {
+                                try {
+                                    exoPlayer.setVolume(targetUserVolume);
+                                } catch (Exception ignored) {
+                                }
+                            }
+                            if (isPlayerEffectivelyPlaying(exoPlayer)) {
+                                scheduleNativePreloadNext(600L);
+                            }
+                        } else {
                             releaseNextDeck();
                         }
                     });
                 }
-            });
+            };
+            nextDeckPlayer.addListener(nextDeckListener);
             nextDeckPlayer.setMediaSource(buildHeaderedMediaSource(nextItem, preloadedReferer, preloadedUserAgent));
             nextDeckPlayer.prepare();
             nextDeckPlayer.setPlayWhenReady(false);
@@ -1292,9 +1310,9 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (tryEnqueueGaplessIfReady()) {
                     return;
                 }
-                // AutoMix 3.1：提前在预扫描完成时就把副 Deck 停靠到目标起播点（避免淡出瞬间再 seekTo 触发 HTTP 重缓冲断档！）
+                // AutoMix 4.1：仅在检测到真正 >= 650ms 死寂空白（已预留 180ms 安全边）时才预停靠，完整保留轻柔前奏
                 if (nextDeckPlayer != null && !crossfading && preloadedDurationMs > 25000L) {
-                    long parkMs = (res.introSilenceMs >= 300L && res.introSilenceMs <= 3500L) ? res.introSilenceMs : 0L;
+                    long parkMs = (res.introSilenceMs >= 450L && res.introSilenceMs <= 2200L) ? res.introSilenceMs : 0L;
                     if (parkMs > 0L && Math.abs(parkMs - preloadedParkedPosMs) > 120L) {
                         try {
                             preloadedReady = false;
@@ -1608,47 +1626,40 @@ public class CodaPlaybackService extends MediaSessionService {
             }
             float matchNow = crossfadeMatchGain + (1f - crossfadeMatchGain) * smooth;
             float volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
-            float volIn = targetUserVolume * (float) Math.sin(Math.pow(smooth, 1.15) * Math.PI * 0.5) * matchNow;
+            // AutoMix 4.1：恢复标准等功率正弦淡入（移除 ^1.15 二次压暗），保证新歌前奏从头到尾清澈饱满
+            float volIn = targetUserVolume * (float) Math.sin(smooth * Math.PI * 0.5) * matchNow;
 
-            // 分频 EQ 交叉避让（Bass Swap）：
-            // - beat_match（节奏对拍）：旧歌低频在 0.25..0.85 平滑切至 310Hz，新歌低频从 320Hz 柔降并在 0.45..0.72 接管底鼓
-            // - vocal_handoff（人声柔切）：克制轻滤波（25→180Hz / 180→25Hz），新歌开场人声/乐器清澈不闷不打架
+            // 分频 EQ 交叉避让：
+            // - beat_match（节奏对拍）：轻度避让退场旧歌低频，新歌仅轻切 180Hz/11kHz 并在前半程早早打开，保留完整律动
+            // - vocal_handoff / silence_trim：对新歌前奏零滤波（全频透明直通），只温和避让退场旧歌
             if (mainSpectrumProcessor != null && nextSpectrumProcessor != null) {
                 if ("beat_match".equals(autoMixStrategy)) {
                     float outP = Math.max(0f, Math.min(1f, (progress - 0.22f) / 0.62f));
-                    float inP = Math.max(0f, Math.min(1f, (progress - 0.30f) / 0.42f));
+                    float inP = Math.max(0f, Math.min(1f, progress / 0.42f));
                     float outCut = outP <= 0.02f ? 0f : (30f + outP * 280f);
-                    float inCut = inP >= 0.98f ? 0f : (320f - inP * 290f);
+                    float inCut = inP >= 0.96f ? 0f : (180f - inP * 155f);
                     mainSpectrumProcessor.setHpfCutoffHz(outCut);
                     nextSpectrumProcessor.setHpfCutoffHz(inCut);
-                    // DJ 尾奏低通柔化：后半程高频轻轻熔入背景；新歌前 24% 低通柔和打开（7.2kHz -> 18kHz）防鼓镲撞车
                     float lpfP = Math.max(0f, Math.min(1f, (progress - 0.36f) / 0.64f));
                     mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * lpfP * 15400f));
-                    if (progress < 0.24f) {
-                        float inOpen = progress / 0.24f;
-                        nextSpectrumProcessor.setLpfCutoffHz(7200f + inOpen * inOpen * 10800f);
+                    if (progress < 0.18f) {
+                        float inOpen = progress / 0.18f;
+                        nextSpectrumProcessor.setLpfCutoffHz(11000f + inOpen * inOpen * 7000f);
                     } else {
                         nextSpectrumProcessor.setLpfCutoffHz(0f);
                     }
-                    // AutoMix 3.0：中频人声动态避让（旧歌 1.65kHz 温柔陷波 -4.2dB，防止两首主唱/主旋律吵在一起）
                     float duckCurve = (float) Math.sin(Math.max(0f, Math.min(1f, (progress - 0.16f) / 0.72f)) * Math.PI);
                     mainSpectrumProcessor.setMidDuckDb(-4.2f * duckCurve);
                     nextSpectrumProcessor.setMidDuckDb(0f);
                 } else if ("vocal_handoff".equals(autoMixStrategy)) {
                     float outP = Math.max(0f, Math.min(1f, (progress - 0.25f) / 0.65f));
-                    float inP = Math.max(0f, Math.min(1f, (progress - 0.10f) / 0.48f));
                     mainSpectrumProcessor.setHpfCutoffHz(outP <= 0.04f ? 0f : (30f + outP * 150f));
-                    nextSpectrumProcessor.setHpfCutoffHz(inP >= 0.96f ? 0f : (180f - inP * 150f));
+                    nextSpectrumProcessor.setHpfCutoffHz(0f);
                     float lpfP = Math.max(0f, Math.min(1f, (progress - 0.45f) / 0.55f));
                     mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * 13200f));
-                    if (progress < 0.20f) {
-                        float inOpen = progress / 0.20f;
-                        nextSpectrumProcessor.setLpfCutoffHz(8800f + inOpen * inOpen * 9200f);
-                    } else {
-                        nextSpectrumProcessor.setLpfCutoffHz(0f);
-                    }
+                    nextSpectrumProcessor.setLpfCutoffHz(0f);
                     float duckCurve = (float) Math.sin(Math.max(0f, Math.min(1f, (progress - 0.10f) / 0.78f)) * Math.PI);
-                    mainSpectrumProcessor.setMidDuckDb(-4.6f * duckCurve);
+                    mainSpectrumProcessor.setMidDuckDb(-4.2f * duckCurve);
                     nextSpectrumProcessor.setMidDuckDb(0f);
                 } else {
                     mainSpectrumProcessor.setHpfCutoffHz(0f);
@@ -1740,6 +1751,13 @@ public class CodaPlaybackService extends MediaSessionService {
         preloadedUserAgent = "";
         nextSpectrumProcessor = null;
         if (nextDeckPlayer != null) {
+            if (nextDeckListener != null) {
+                try {
+                    nextDeckPlayer.removeListener(nextDeckListener);
+                } catch (Exception ignored) {
+                }
+                nextDeckListener = null;
+            }
             try {
                 nextDeckPlayer.stop();
                 nextDeckPlayer.release();
@@ -1780,7 +1798,7 @@ public class CodaPlaybackService extends MediaSessionService {
         // AutoMix 2.0 双策略参数核算：
         // 1) beat_match（Apple Music 式慢慢变速对拍）：优先使用后台 MediaCodec 预扫得到的真实 inBpm + 半/倍速对齐，安全钳位 ±6% 不变调
         // 2) vocal_handoff（网易云式上一句收住再开口）：保持 1.0x 原速 + 轻 EQ 避让，保护新歌开场完整性
-        final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 300L && preloadedIntroOffsetMs <= 3500L)
+        final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 450L && preloadedIntroOffsetMs <= 2200L)
                 ? preloadedIntroOffsetMs : 0L;
         boolean tempoDivergedHard = false;
         boolean tempoDivergedMild = false;
@@ -1845,7 +1863,8 @@ public class CodaPlaybackService extends MediaSessionService {
                     ? Math.min(customFadeMs, 2800L)
                     : (tempoDivergedHard ? Math.min(customFadeMs, 3400L) : customFadeMs))
                 : (smartTransitionSec > 0 ? smartTransitionSec * 1000L : autoWanted);
-        crossfadeDurationMs = Math.min(rem - 120L, Math.max(smartTransitionSec == -1 ? 900L : 1500L, wanted));
+        long fadeMinFloor = "silence_trim".equals(autoMixStrategy) ? 200L : (smartTransitionSec == -1 ? 900L : 1500L);
+        crossfadeDurationMs = Math.min(rem - 100L, Math.max(fadeMinFloor, wanted));
         // AutoMix 3.1：不再在淡出瞬间强制 seekTo 几秒外的新歌（会打断预缓冲造成静音断档），直接沿用预停靠位置起播
         long startSeekMs = (preloadedParkedPosMs >= 0L) ? preloadedParkedPosMs : introTrimMs;
         long phaseDelayMs = 0L;
@@ -1881,30 +1900,22 @@ public class CodaPlaybackService extends MediaSessionService {
             if (nextSpectrumProcessor != null) {
                 nextSpectrumProcessor.setMidDuckDb(0f);
                 if ("beat_match".equals(autoMixStrategy)) {
-                    nextSpectrumProcessor.setHpfCutoffHz(320f);
-                    nextSpectrumProcessor.setLpfCutoffHz(7200f);
-                } else if ("vocal_handoff".equals(autoMixStrategy)) {
                     nextSpectrumProcessor.setHpfCutoffHz(180f);
-                    nextSpectrumProcessor.setLpfCutoffHz(8800f);
+                    nextSpectrumProcessor.setLpfCutoffHz(11000f);
                 } else {
                     nextSpectrumProcessor.setHpfCutoffHz(0f);
                     nextSpectrumProcessor.setLpfCutoffHz(0f);
                 }
             }
             if (phaseDelayMs > 0L) {
-                final boolean didPreWarm = phaseDelayMs > 160L;
-                if (didPreWarm) {
-                    nextDeckPlayer.setPlayWhenReady(true);
-                }
+                // AutoMix 4.1：严禁在 vol=0 下提前静音空播前奏，等到踩拍时刻再完整从头起播
                 final Runnable launch = () -> {
                     pendingBeatLaunchRunnable = null;
                     if (!crossfading || nextDeckPlayer == null || exoPlayer == null) return;
                     crossfadeAwaitStartWallMs = System.currentTimeMillis();
                     crossfadeStartMs = crossfadeAwaitStartWallMs;
                     try {
-                        if (!didPreWarm) {
-                            nextDeckPlayer.setPlayWhenReady(true);
-                        }
+                        nextDeckPlayer.setPlayWhenReady(true);
                         mainHandler.post(crossfadeStepRunnable);
                     } catch (Exception e) {
                         cancelCrossfade(true);
@@ -1926,6 +1937,20 @@ public class CodaPlaybackService extends MediaSessionService {
             cancelCrossfade(true);
             return;
         }
+        // AutoMix 4.1：晋升前核验副 Deck 健康，绝不把已报错或已播完的播放器晋升为主播放器导致静音断播！
+        if (nextDeckPlayer.getPlayerError() != null || nextDeckPlayer.getPlaybackState() == Player.STATE_ENDED) {
+            cancelCrossfade(true);
+            if (exoPlayer != null) {
+                try {
+                    exoPlayer.setVolume(targetUserVolume);
+                } catch (Exception ignored) {
+                }
+            }
+            if (!nativeQueue.isEmpty()) {
+                advanceNativeQueue(1, true);
+            }
+            return;
+        }
         crossfading = false;
         crossfadeAwaitNextReady = false;
         quietOutroSinceMs = 0L;
@@ -1935,7 +1960,15 @@ public class CodaPlaybackService extends MediaSessionService {
 
         ExoPlayer oldDeck = exoPlayer;
         ExoPlayer promotedDeck = nextDeckPlayer;
+        Player.Listener oldNextListener = nextDeckListener;
+        nextDeckListener = null;
         nextDeckPlayer = null;
+        if (oldNextListener != null) {
+            try {
+                promotedDeck.removeListener(oldNextListener);
+            } catch (Exception ignored) {
+            }
+        }
         cancelActivePreScan();
         cancelActiveOutroScan();
         if (mainSpectrumProcessor != null) {
@@ -1948,15 +1981,10 @@ public class CodaPlaybackService extends MediaSessionService {
         }
         syncSpectrumProcessorState();
 
-        try {
-            oldDeck.setVolume(0f);
-            oldDeck.pause();
-            oldDeck.stop();
-            oldDeck.release();
-        } catch (Exception ignored) {
-        }
-
-        // 将已无缝起播的副 Deck 提升为主 Deck 并挂接监听器（归零 HPF/LPF 并平滑恢复原速 1.0x）
+        // AutoMix 4.1 无断焦点交接顺序（修复 Android 15–17 / OriginOS 前奏响一下就没声）：
+        // 1) 先将 MediaSession 切换至新播放器并恢复满音量继续播放（避免旧 Deck release 向系统广播暂停）；
+        // 2) 再解除旧 Deck 的音频焦点并释放旧 Deck；
+        // 3) 最后立即由新播放器接管全新的 AUDIOFOCUS_GAIN（兼容按 UID 追踪焦点的 ROM）！
         exoPlayer = promotedDeck;
         attachMainPlayerListener(exoPlayer);
         if (mainSpectrumProcessor != null) {
@@ -1981,6 +2009,20 @@ public class CodaPlaybackService extends MediaSessionService {
         inStartSpeed = 1.0f;
         exoPlayer.setVolume(targetUserVolume);
         exoPlayer.setPlayWhenReady(true);
+        rebuildSessionForActivePlayer();
+
+        try {
+            oldDeck.setVolume(0f);
+            oldDeck.setAudioAttributes(sharedAudioAttributes, false);
+            oldDeck.pause();
+            oldDeck.stop();
+            oldDeck.release();
+        } catch (Exception ignored) {
+        }
+        try {
+            exoPlayer.setAudioAttributes(sharedAudioAttributes, true);
+        } catch (Exception ignored) {
+        }
         acquireWakeLockSafely();
 
         String swappedId = preloadedTrackId;
@@ -1996,7 +2038,7 @@ public class CodaPlaybackService extends MediaSessionService {
         currentArtworkUrl = preloadedArtworkUrl;
         currentTrackLiked = (nativeQueueIndex >= 0 && nativeQueueIndex < nativeQueue.size()) && nativeQueue.get(nativeQueueIndex).liked;
         expectedDurationMs = preloadedDurationMs > 1000L ? preloadedDurationMs : 210000L;
-        lastKnownPosMs = 0L;
+        lastKnownPosMs = Math.max(0L, exoPlayer.getCurrentPosition());
         preloadedReady = false;
         preloadedTrackId = "";
         preloadedAudioUrl = "";
@@ -2008,10 +2050,9 @@ public class CodaPlaybackService extends MediaSessionService {
         currentUrlRetriedOnce = false;
         playbackStalled = false;
         stallRehydrateSent = false;
-        lastAdvancingPosMs = 0L;
+        lastAdvancingPosMs = lastKnownPosMs;
         lastAdvanceWallMs = System.currentTimeMillis();
         nativeSeq++;
-        rebuildSessionForActivePlayer();
         if (originOsNativeIsland != null) originOsNativeIsland.cancelLegacyNotification();
         promoteToForegroundSafely();
         updateSnapshotState();
@@ -2019,7 +2060,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 currentTrackId,
                 true,
                 false,
-                Math.max(0L, exoPlayer.getCurrentPosition()),
+                lastKnownPosMs,
                 getEffectiveDurationMs(),
                 false,
                 "",
@@ -2121,10 +2162,10 @@ public class CodaPlaybackService extends MediaSessionService {
                                     String strat = (isBeatTrack && overlapDur >= 3200L) ? "beat_match" : "vocal_handoff";
                                     startCrossfadeToPreloaded(overlapDur, strat);
                                 } else if (currentOutroTailSilenceMs > 0L && pos >= currentOutroTailSilenceMs) {
-                                    // 分流 C：真正死寂尾（< -42dBFS）已开始，零抢跑收掉空白冷场
+                                    // 分流 C：真正死寂尾（< -42dBFS）已开始，280ms 防爆音快启，让新歌前奏 100% 完整响亮
                                     quietOutroSinceMs = 0L;
                                     silenceTailSinceMs = 0L;
-                                    long overlapDur = Math.max(900L, Math.min(1800L, rem - 100L));
+                                    long overlapDur = Math.max(200L, Math.min(280L, rem - 100L));
                                     startCrossfadeToPreloaded(overlapDur, "silence_trim");
                                 } else {
                                     quietOutroSinceMs = 0L;
@@ -2138,7 +2179,7 @@ public class CodaPlaybackService extends MediaSessionService {
                                     quietOutroSinceMs = 0L;
                                     if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
                                     if ((System.currentTimeMillis() - silenceTailSinceMs) >= 500L) {
-                                        startCrossfadeToPreloaded(Math.max(900L, Math.min(1600L, rem - 100L)), "silence_trim");
+                                        startCrossfadeToPreloaded(Math.max(200L, Math.min(280L, rem - 100L)), "silence_trim");
                                     }
                                 } else if (sustainedDecay) {
                                     silenceTailSinceMs = 0L;

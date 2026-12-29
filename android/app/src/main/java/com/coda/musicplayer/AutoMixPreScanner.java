@@ -30,10 +30,10 @@ public final class AutoMixPreScanner {
     private static final int MAX_SCAN_DURATION_US = 22_000_000;
     private static final int EARLY_STOP_DURATION_US = 10_000_000;
     private static final long MAX_TRACK_DURATION_MS = 15L * 60L * 1000L;
-    private static final long MAX_INTRO_TRIM_MS = 3500L;
+    private static final long MAX_INTRO_TRIM_MS = 2200L;
     private static final int ONSET_HIST_SIZE = 28;
-    private static final float INTRO_ACTIVE_RMS = 0.0079f; // ~ -42 dBFS（保留轻柔钢琴/木吉他前奏，不误裁）
-    private static final long INTRO_ACTIVE_HOLD_MS = 40L;
+    private static final float INTRO_ACTIVE_RMS = 0.00316f; // ~ -50 dBFS（仅识别真正的死寂空白，完整保留轻柔钢琴/吉他/渐入前奏）
+    private static final long INTRO_ACTIVE_HOLD_MS = 24L;
     private static final long DEQUEUE_TIMEOUT_US = 12_000L;
     private static final int MAX_WALL_MS = 6500;
 
@@ -373,7 +373,8 @@ public final class AutoMixPreScanner {
                                             if (introActiveAccumFrames == 0L) introCandidateStartMs = curMs;
                                             introActiveAccumFrames += frameCount;
                                             if (((introActiveAccumFrames * 1000L) / sampleRateHz) >= INTRO_ACTIVE_HOLD_MS) {
-                                                introSilenceMs = Math.min(MAX_INTRO_TRIM_MS, introCandidateStartMs);
+                                                long rawSil = Math.min(MAX_INTRO_TRIM_MS, introCandidateStartMs);
+                                                introSilenceMs = rawSil >= 650L ? Math.max(0L, rawSil - 180L) : 0L;
                                                 introFound = true;
                                             }
                                         } else {
