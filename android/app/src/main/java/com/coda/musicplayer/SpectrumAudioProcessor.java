@@ -39,8 +39,8 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     private volatile boolean activeStreaming = false;
     private long integratedSamples = 0L;
 
-    // AutoMix 2.0 · 轻量级实时 Biquad 低频高通避让滤波器（Bass Swap EQ）
-    // cutoff <= 25Hz 时 100% 字节级直通（0 计算、0 音染）；仅在交叉过渡期间扫频避免低音/鼓点打架
+    // AutoMix 2.1 · 轻量级实时 Biquad 低频高通避让 (Bass Swap HPF) + 尾奏柔化低通扫频 (DJ Filter Fade-Out LPF)
+    // cutoff <= 25Hz (HPF) / <= 0 或 >= 18000Hz (LPF) 时 100% 字节级直通（0 计算、0 音染）
     private static final int MAX_HPF_CH = 8;
     private volatile float hpfCutoffHz = 0f;
     private float appliedHpfCutoffHz = 0f;
@@ -49,6 +49,18 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     private final float[] hpfX2 = new float[MAX_HPF_CH];
     private final float[] hpfY1 = new float[MAX_HPF_CH];
     private final float[] hpfY2 = new float[MAX_HPF_CH];
+
+    private volatile float lpfCutoffHz = 0f;
+    private float appliedLpfCutoffHz = 0f;
+    private float lpfB0 = 1f, lpfB1 = 0f, lpfB2 = 0f, lpfA1 = 0f, lpfA2 = 0f;
+    private final float[] lpfX1 = new float[MAX_HPF_CH];
+    private final float[] lpfX2 = new float[MAX_HPF_CH];
+    private final float[] lpfY1 = new float[MAX_HPF_CH];
+    private final float[] lpfY2 = new float[MAX_HPF_CH];
+    private volatile long lastBeatWallMs = 0L;
+    private volatile long beatCounter = 0L;
+    private final float[] beatPhaseEnergy = new float[4];
+    private volatile int downbeatPhase = 0;
 
     // AutoMix 2.0 · 零分配轻量级实时 BPM / 节拍律动估计器（仅 AutoMix 开启时运行，平时 0% CPU）
     private static final int ONSET_HIST_SIZE = 28;
@@ -135,6 +147,29 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         this.hpfCutoffHz = clamped;
     }
 
+    /** AutoMix 2.1：设置尾奏柔化低通截止频率（Hz）。<= 0 或 >= 18000Hz 自动直通零音染。 */
+    public void setLpfCutoffHz(float hz) {
+        float clamped = (hz <= 0f || hz >= 18000f) ? 0f : Math.max(400f, hz);
+        this.lpfCutoffHz = clamped;
+    }
+
+    /** 最近一次侦测到强鼓点起拍的墙上时钟（ms），供相位对齐踩拍切入 */
+    public long getLastBeatWallMs() {
+        return lastBeatWallMs;
+    }
+
+    /** 累计侦测到的强鼓点数量 */
+    public long getBeatCounter() {
+        return beatCounter;
+    }
+
+    /** 距下一个 4 拍小节强拍还剩几拍（0..3），样本不足时返回 0（退回单拍对齐） */
+    public int getBeatsToNextDownbeat() {
+        if (beatCounter < 8L) return 0;
+        int curPhase = (int) (beatCounter % 4L);
+        return (downbeatPhase - curPhase + 4) % 4;
+    }
+
     public float getEstimatedBpm() {
         return estimatedBpm;
     }
@@ -169,6 +204,23 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         appliedHpfCutoffHz = cutoffHz;
     }
 
+    private void updateLpfCoeffs(float cutoffHz) {
+        float sr = Math.max(8000, sampleRateHz);
+        double fc = Math.max(400.0, Math.min(sr * 0.44, cutoffHz));
+        double w0 = 2.0 * Math.PI * fc / sr;
+        double cosW = Math.cos(w0);
+        double sinW = Math.sin(w0);
+        double q = 0.70710678;
+        double alpha = sinW / (2.0 * q);
+        double a0 = 1.0 + alpha;
+        lpfB0 = (float) (((1.0 - cosW) * 0.5) / a0);
+        lpfB1 = (float) ((1.0 - cosW) / a0);
+        lpfB2 = (float) (((1.0 - cosW) * 0.5) / a0);
+        lpfA1 = (float) ((-2.0 * cosW) / a0);
+        lpfA2 = (float) ((1.0 - alpha) / a0);
+        appliedLpfCutoffHz = cutoffHz;
+    }
+
     private void clearHpfState() {
         appliedHpfCutoffHz = 0f;
         for (int c = 0; c < MAX_HPF_CH; c++) {
@@ -176,6 +228,16 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             hpfX2[c] = 0f;
             hpfY1[c] = 0f;
             hpfY2[c] = 0f;
+        }
+    }
+
+    private void clearLpfState() {
+        appliedLpfCutoffHz = 0f;
+        for (int c = 0; c < MAX_HPF_CH; c++) {
+            lpfX1[c] = 0f;
+            lpfX2[c] = 0f;
+            lpfY1[c] = 0f;
+            lpfY2[c] = 0f;
         }
     }
 
@@ -221,7 +283,15 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         integratedSamples = 0L;
         activeStreaming = false;
         hpfCutoffHz = 0f;
+        lpfCutoffHz = 0f;
         clearHpfState();
+        clearLpfState();
+        lastBeatWallMs = 0L;
+        beatCounter = 0L;
+        downbeatPhase = 0;
+        for (int p = 0; p < 4; p++) {
+            beatPhaseEnergy[p] = 0f;
+        }
         bassLpfState = 0f;
         prevBassEnv = 0f;
         bassEnvAvg = 0.02f;
@@ -261,12 +331,17 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         final boolean doFft = fftEnabled && listener != null;
         final boolean doRms = doFft || rmsEnabled;
         final float targetHpf = hpfCutoffHz;
+        final float targetLpf = lpfCutoffHz;
         final boolean doHpf = targetHpf > 25f && channelCount <= MAX_HPF_CH;
+        final boolean doLpf = targetLpf > 0f && targetLpf < 18000f && channelCount <= MAX_HPF_CH;
 
         // 后台听歌/游戏时：直通零计算（0% FFT/PCM/EQ 分析开销，手机彻底降温不抢游戏帧率！）
-        if (!doFft && !doRms && !doHpf) {
+        if (!doFft && !doRms && !doHpf && !doLpf) {
             if (appliedHpfCutoffHz > 0f) {
                 clearHpfState();
+            }
+            if (appliedLpfCutoffHz > 0f) {
+                clearLpfState();
             }
             ByteBuffer out = replaceOutputBuffer(remaining);
             out.put(inputBuffer);
@@ -364,6 +439,21 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                         }
                     }
                     lastOnsetFrame = processedFramesTotal;
+                    lastBeatWallMs = System.currentTimeMillis();
+                    beatCounter++;
+                    int phaseIdx = (int) (beatCounter % 4L);
+                    beatPhaseEnergy[phaseIdx] = beatPhaseEnergy[phaseIdx] * 0.78f + bassRms * 0.22f;
+                    if (beatCounter >= 8L) {
+                        int bestPhase = 0;
+                        float bestEnergy = beatPhaseEnergy[0];
+                        for (int p = 1; p < 4; p++) {
+                            if (beatPhaseEnergy[p] > bestEnergy) {
+                                bestEnergy = beatPhaseEnergy[p];
+                                bestPhase = p;
+                            }
+                        }
+                        downbeatPhase = bestPhase;
+                    }
                 }
             }
 
@@ -387,22 +477,41 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         }
 
         ByteBuffer out = replaceOutputBuffer(remaining);
-        if (doHpf) {
-            if (Math.abs(targetHpf - appliedHpfCutoffHz) >= 4f || appliedHpfCutoffHz == 0f) {
+        if (doHpf || doLpf) {
+            if (doHpf && (Math.abs(targetHpf - appliedHpfCutoffHz) >= 4f || appliedHpfCutoffHz == 0f)) {
                 updateHpfCoeffs(targetHpf);
+            } else if (!doHpf && appliedHpfCutoffHz > 0f) {
+                clearHpfState();
+            }
+            if (doLpf && (Math.abs(targetLpf - appliedLpfCutoffHz) >= 120f || appliedLpfCutoffHz == 0f)) {
+                updateLpfCoeffs(targetLpf);
+            } else if (!doLpf && appliedLpfCutoffHz > 0f) {
+                clearLpfState();
             }
             out.order(ByteOrder.LITTLE_ENDIAN);
             final float b0 = hpfB0, b1 = hpfB1, b2 = hpfB2, a1 = hpfA1, a2 = hpfA2;
+            final float lb0 = lpfB0, lb1 = lpfB1, lb2 = lpfB2, la1 = lpfA1, la2 = lpfA2;
             for (int f = 0; f < frameCount; f++) {
                 int baseOff = startPos + f * frameBytes;
                 for (int c = 0; c < channelCount; c++) {
-                    float x0 = slice.getShort(baseOff + c * 2);
-                    float y0 = b0 * x0 + b1 * hpfX1[c] + b2 * hpfX2[c] - a1 * hpfY1[c] - a2 * hpfY2[c];
-                    hpfX2[c] = hpfX1[c];
-                    hpfX1[c] = x0;
-                    hpfY2[c] = hpfY1[c];
-                    hpfY1[c] = y0;
-                    int iv = (int) y0;
+                    float sig = slice.getShort(baseOff + c * 2);
+                    if (doHpf) {
+                        float y0 = b0 * sig + b1 * hpfX1[c] + b2 * hpfX2[c] - a1 * hpfY1[c] - a2 * hpfY2[c];
+                        hpfX2[c] = hpfX1[c];
+                        hpfX1[c] = sig;
+                        hpfY2[c] = hpfY1[c];
+                        hpfY1[c] = y0;
+                        sig = y0;
+                    }
+                    if (doLpf) {
+                        float ly0 = lb0 * sig + lb1 * lpfX1[c] + lb2 * lpfX2[c] - la1 * lpfY1[c] - la2 * lpfY2[c];
+                        lpfX2[c] = lpfX1[c];
+                        lpfX1[c] = sig;
+                        lpfY2[c] = lpfY1[c];
+                        lpfY1[c] = ly0;
+                        sig = ly0;
+                    }
+                    int iv = (int) sig;
                     if (iv > 32767) iv = 32767;
                     else if (iv < -32768) iv = -32768;
                     out.putShort((short) iv);
@@ -413,6 +522,9 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         } else {
             if (appliedHpfCutoffHz > 0f) {
                 clearHpfState();
+            }
+            if (appliedLpfCutoffHz > 0f) {
+                clearLpfState();
             }
             out.put(inputBuffer);
             out.flip();

@@ -40,15 +40,35 @@ public final class AutoMixPreScanner {
         public final float bpm;
         public final float confidence;
         public final long introSilenceMs;
+        public final long firstBeatMs;
 
         public ScanResult(float bpm, float confidence, long introSilenceMs) {
+            this(bpm, confidence, introSilenceMs, 0L);
+        }
+
+        public ScanResult(float bpm, float confidence, long introSilenceMs, long firstBeatMs) {
             this.bpm = bpm;
             this.confidence = confidence;
             this.introSilenceMs = introSilenceMs;
+            this.firstBeatMs = firstBeatMs;
         }
 
         public static ScanResult empty() {
-            return new ScanResult(0f, 0f, 0L);
+            return new ScanResult(0f, 0f, 0L, 0L);
+        }
+    }
+
+    public static final class OutroResult {
+        public final long vocalEndMs;
+        public final long tailSilenceStartMs;
+
+        public OutroResult(long vocalEndMs, long tailSilenceStartMs) {
+            this.vocalEndMs = vocalEndMs;
+            this.tailSilenceStartMs = tailSilenceStartMs;
+        }
+
+        public static OutroResult empty() {
+            return new OutroResult(0L, 0L);
         }
     }
 
@@ -132,6 +152,7 @@ public final class AutoMixPreScanner {
             long introActiveAccumFrames = 0L;
             long introCandidateStartMs = 0L;
             long introSilenceMs = 0L;
+            long firstBeatMs = 0L;
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
@@ -252,6 +273,12 @@ public final class AutoMixPreScanner {
                                             }
                                         }
                                     }
+                                    if (firstBeatMs == 0L) {
+                                        long onsetMs = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
+                                        if (onsetMs >= introSilenceMs && onsetMs <= 8000L) {
+                                            firstBeatMs = onsetMs;
+                                        }
+                                    }
                                     lastOnsetFrame = processedFramesTotal;
                                 }
                             }
@@ -265,7 +292,7 @@ public final class AutoMixPreScanner {
                 }
             }
 
-            return new ScanResult(estimatedBpm, bpmConfidence, introFound ? introSilenceMs : 0L);
+            return new ScanResult(estimatedBpm, bpmConfidence, introFound ? introSilenceMs : 0L, firstBeatMs);
         } catch (Throwable ignored) {
             return ScanResult.empty();
         } finally {
@@ -316,5 +343,241 @@ public final class AutoMixPreScanner {
             return new float[]{smoothed, conf};
         }
         return new float[]{0f, 0f};
+    }
+
+    /**
+     * AutoMix 2.2：轻量化预扫描当前歌曲最后 ~26 秒 PCM，估算真实「收声点」与「死寂尾起点」，
+     * 仅在临近曲尾且 AutoMix 开启时执行一次（零扬声器输出、可随时取消、不占主线程）。
+     */
+    public static OutroResult scanOutroTail(
+            String url,
+            String referer,
+            String userAgent,
+            long durationMs,
+            AtomicBoolean cancelled
+    ) {
+        if (url == null || !url.startsWith("http")) return OutroResult.empty();
+        if (durationMs < 35_000L || durationMs > MAX_TRACK_DURATION_MS) return OutroResult.empty();
+        String lower = url.toLowerCase(Locale.ROOT);
+        if (lower.contains(".m3u8") || lower.contains(".mpd")) return OutroResult.empty();
+        if (cancelled != null && cancelled.get()) return OutroResult.empty();
+
+        final long wallStartMs = System.currentTimeMillis();
+        final long tailWindowStartMs = Math.max(0L, durationMs - 26_000L);
+        final long clampMinMs = Math.max(0L, durationMs - 22_000L);
+        final long clampMaxMs = Math.max(clampMinMs, durationMs - 1_000L);
+        final int maxBuckets = 160; // 250ms/桶，覆盖最多 40s
+        final float[] bucketRms = new float[maxBuckets];
+        final float[] bucketMid = new float[maxBuckets];
+        final long[] bucketTsMs = new long[maxBuckets];
+        int bucketCount = 0;
+
+        MediaExtractor extractor = null;
+        MediaCodec codec = null;
+        try {
+            extractor = new MediaExtractor();
+            Map<String, String> headers = new HashMap<>();
+            if (userAgent != null && !userAgent.isEmpty()) {
+                headers.put("User-Agent", userAgent);
+            }
+            if (referer != null && !referer.isEmpty()) {
+                headers.put("Referer", referer);
+            }
+            if (headers.isEmpty()) {
+                extractor.setDataSource(url);
+            } else {
+                extractor.setDataSource(url, headers);
+            }
+
+            int audioTrackIdx = -1;
+            MediaFormat inputFormat = null;
+            int trackCount = extractor.getTrackCount();
+            for (int i = 0; i < trackCount; i++) {
+                MediaFormat fmt = extractor.getTrackFormat(i);
+                String mime = fmt.getString(MediaFormat.KEY_MIME);
+                if (mime != null && mime.startsWith("audio/")) {
+                    audioTrackIdx = i;
+                    inputFormat = fmt;
+                    break;
+                }
+            }
+            if (audioTrackIdx < 0 || inputFormat == null) return OutroResult.empty();
+            String mime = inputFormat.getString(MediaFormat.KEY_MIME);
+            if (mime == null || mime.isEmpty()) return OutroResult.empty();
+
+            extractor.selectTrack(audioTrackIdx);
+            extractor.seekTo(tailWindowStartMs * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC);
+            codec = MediaCodec.createDecoderByType(mime);
+            codec.configure(inputFormat, null, null, 0);
+            codec.start();
+
+            int sampleRateHz = inputFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)
+                    ? Math.max(8000, inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)) : 44100;
+            int channelCount = inputFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)
+                    ? Math.max(1, inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)) : 2;
+            int pcmEncoding = AudioFormat.ENCODING_PCM_16BIT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && inputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                pcmEncoding = inputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING);
+            }
+
+            float lpLow = 0f;
+            float lpMid = 0f;
+            double accSq = 0.0;
+            double accMidSq = 0.0;
+            int accSamples = 0;
+            long accFrames = 0L;
+            long curBucketStartMs = -1L;
+
+            MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
+            boolean inputDone = false;
+            boolean outputDone = false;
+
+            while (!outputDone) {
+                if ((cancelled != null && cancelled.get())
+                        || Thread.currentThread().isInterrupted()
+                        || (System.currentTimeMillis() - wallStartMs) > MAX_WALL_MS) {
+                    return OutroResult.empty();
+                }
+                if (!inputDone) {
+                    int inIdx = codec.dequeueInputBuffer(DEQUEUE_TIMEOUT_US);
+                    if (inIdx >= 0) {
+                        ByteBuffer inBuf = codec.getInputBuffer(inIdx);
+                        if (inBuf != null) {
+                            int sampleSize = extractor.readSampleData(inBuf, 0);
+                            long sampleTimeUs = extractor.getSampleTime();
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, Math.max(0L, sampleTimeUs), MediaCodec.BUFFER_FLAG_END_OF_STREAM);
+                                inputDone = true;
+                            } else {
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, Math.max(0L, sampleTimeUs), 0);
+                                extractor.advance();
+                            }
+                        }
+                    }
+                }
+                int outIdx = codec.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US);
+                if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    MediaFormat outFmt = codec.getOutputFormat();
+                    if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                        sampleRateHz = Math.max(8000, outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE));
+                    }
+                    if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        channelCount = Math.max(1, outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT));
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                        pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING);
+                    }
+                } else if (outIdx >= 0) {
+                    if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true;
+                    }
+                    ByteBuffer outBuf = codec.getOutputBuffer(outIdx);
+                    if (outBuf != null && info.size > 0 && pcmEncoding == AudioFormat.ENCODING_PCM_16BIT) {
+                        long ptsMs = Math.max(0L, info.presentationTimeUs / 1000L);
+                        outBuf.position(info.offset);
+                        outBuf.limit(info.offset + info.size);
+                        ByteBuffer le = outBuf.slice().order(ByteOrder.LITTLE_ENDIAN);
+                        int frameBytes = channelCount * 2;
+                        int frameCount = info.size / Math.max(2, frameBytes);
+                        if (frameCount > 0 && ptsMs >= tailWindowStartMs - 1500L) {
+                            if (curBucketStartMs < 0L) curBucketStartMs = ptsMs;
+                            final float alphaLow = (float) Math.min(0.65, ((2.0 * Math.PI * 260.0) / sampleRateHz) * 4.0);
+                            final float alphaMid = (float) Math.min(0.85, ((2.0 * Math.PI * 3000.0) / sampleRateHz) * 4.0);
+                            for (int f = 0; f < frameCount; f += 4) {
+                                int byteOff = f * frameBytes;
+                                if (byteOff + 2 > info.size) break;
+                                float mono = le.getShort(byteOff) / 32768f;
+                                lpLow += alphaLow * (mono - lpLow);
+                                lpMid += alphaMid * (mono - lpMid);
+                                float mid = lpMid - lpLow;
+                                accSq += mono * mono;
+                                accMidSq += mid * mid;
+                                accSamples++;
+                            }
+                            accFrames += frameCount;
+                            long bucketDurMs = (accFrames * 1000L) / Math.max(8000, sampleRateHz);
+                            if (bucketDurMs >= 250L && accSamples > 0 && bucketCount < maxBuckets) {
+                                bucketRms[bucketCount] = (float) Math.sqrt(accSq / accSamples);
+                                bucketMid[bucketCount] = (float) Math.sqrt(accMidSq / accSamples);
+                                bucketTsMs[bucketCount] = curBucketStartMs;
+                                bucketCount++;
+                                accSq = 0.0;
+                                accMidSq = 0.0;
+                                accSamples = 0;
+                                accFrames = 0L;
+                                curBucketStartMs = ptsMs + bucketDurMs;
+                            }
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIdx, false);
+                }
+            }
+
+            if (bucketCount < 6) return OutroResult.empty();
+
+            float peakRms = 0f;
+            float peakMid = 0f;
+            for (int i = 0; i < bucketCount; i++) {
+                if (bucketRms[i] > peakRms) peakRms = bucketRms[i];
+                if (bucketMid[i] > peakMid) peakMid = bucketMid[i];
+            }
+            if (peakRms < 0.02f) return OutroResult.empty();
+
+            // 1) 从末尾往前找连续死寂尾（< -42 dBFS ≈ 0.0079）
+            final float silenceThresh = 0.0079f;
+            int firstSilentIdx = bucketCount;
+            for (int i = bucketCount - 1; i >= 0; i--) {
+                if (bucketRms[i] <= silenceThresh) {
+                    firstSilentIdx = i;
+                } else {
+                    break;
+                }
+            }
+            long tailSilenceStartMs = 0L;
+            if (firstSilentIdx < bucketCount && (bucketCount - firstSilentIdx) >= 3) {
+                long cand = bucketTsMs[firstSilentIdx];
+                if (cand >= clampMinMs && cand <= clampMaxMs) {
+                    tailSilenceStartMs = cand;
+                }
+            }
+
+            // 2) 从末尾往前找最后一个明显人声/主旋律活跃桶，作为平滑收声切入点
+            final float activeRmsThresh = Math.max(0.032f, peakRms * 0.34f);
+            final float activeMidThresh = Math.max(0.018f, peakMid * 0.36f);
+            int lastActiveIdx = -1;
+            for (int i = bucketCount - 1; i >= 0; i--) {
+                if (bucketRms[i] >= activeRmsThresh || bucketMid[i] >= activeMidThresh) {
+                    lastActiveIdx = i;
+                    break;
+                }
+            }
+            long vocalEndMs = 0L;
+            if (lastActiveIdx >= 0 && lastActiveIdx < bucketCount - 2) {
+                long cand = bucketTsMs[lastActiveIdx] + 250L;
+                if (cand >= clampMinMs && cand <= clampMaxMs) {
+                    vocalEndMs = cand;
+                }
+            }
+            return new OutroResult(vocalEndMs, tailSilenceStartMs);
+        } catch (Throwable ignored) {
+            return OutroResult.empty();
+        } finally {
+            if (codec != null) {
+                try {
+                    codec.stop();
+                } catch (Throwable ignored) {
+                }
+                try {
+                    codec.release();
+                } catch (Throwable ignored) {
+                }
+            }
+            if (extractor != null) {
+                try {
+                    extractor.release();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
     }
 }

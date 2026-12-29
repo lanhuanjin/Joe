@@ -426,12 +426,29 @@ const nativeBridge = {
       }
       const neAcc = Array.isArray(accounts) ? accounts.find((a) => a && a.id === 'netease' && a.connected && a.localToken) : null;
       const qqAcc = Array.isArray(accounts) ? accounts.find((a) => a && a.id === 'qqmusic' && a.connected && a.localToken) : null;
+      const kgAcc = Array.isArray(accounts)
+        ? (accounts.find((a) => a && a.id === 'kugou_concept' && a.connected && a.localToken)
+          || accounts.find((a) => a && a.id === 'kugou' && a.connected && a.localToken))
+        : null;
+      const kgAuthObj = (kgAcc && typeof parseKugouLocalAuth === 'function') ? parseKugouLocalAuth(kgAcc.localToken) : null;
+      const kgAuthJson = (kgAuthObj && kgAuthObj.token && kgAuthObj.userid)
+        ? JSON.stringify({
+            userid: String(kgAuthObj.userid),
+            token: String(kgAuthObj.token),
+            appid: String(kgAuthObj.appid || (kgAuthObj.isLite !== false ? 3116 : 1005)),
+            clientver: String(kgAuthObj.clientver || (kgAuthObj.isLite !== false ? 11440 : 12029)),
+            mid: String(kgAuthObj.mid || ''),
+            dfid: String(kgAuthObj.dfid || '-'),
+            isLite: kgAuthObj.isLite !== false
+          })
+        : '';
       const payload = JSON.stringify({
         tracks: slice,
         currentIndex: Math.max(0, curIdx - start),
         playMode: playMode || 'loop',
         neteaseCookie: neAcc ? String(neAcc.localToken) : '',
         qqCookie: qqAcc ? String(qqAcc.localToken) : '',
+        kugouAuth: kgAuthJson,
         preferredQuality: String(preferredQuality || '320')
       });
       await plugin.nativeSyncQueue({ payload: payload });
@@ -8099,6 +8116,9 @@ function parseLrcText(lrcStr) {
     }
     merged.push(cur);
   }
+  while (merged.length > 0 && isHeaderCreditLine(merged[0].text)) {
+    merged.shift();
+  }
   return merged;
 }
 
@@ -8124,7 +8144,7 @@ function parseYrcText(yrcStr) {
     tokenRe.lastIndex = 0;
     while ((tm = tokenRe.exec(body)) !== null) {
       const wStart = parseInt(tm[1], 10) / 1000;
-      const wDur = Math.max(0.06, parseInt(tm[2], 10) / 1000);
+      const wDur = Math.max(0.05, parseInt(tm[2], 10) / 1000);
       const wText = decodeLyricHtmlEntities(tm[3] || '');
       if (wText) {
         words.push({ time: wStart, duration: wDur, text: wText });
@@ -8133,6 +8153,107 @@ function parseYrcText(yrcStr) {
     }
     const cleanText = fullText.trim();
     if (!cleanText || words.length === 0) continue;
+    result.push({
+      time: lineStart,
+      duration: lineDur,
+      text: cleanText,
+      words: words
+    });
+  }
+  result.sort((a, b) => a.time - b.time);
+  while (result.length > 0 && isHeaderCreditLine(result[0].text)) {
+    result.shift();
+  }
+  return result;
+}
+
+/* 解密酷狗官方 KRC（Base64 -> 跳过 "krc1" 头 -> 16 字节密钥异或 -> zlib deflate 解压） */
+const KUGOU_KRC_XOR_KEY = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+async function decodeKrcBase64(b64Str) {
+  if (!b64Str || typeof b64Str !== 'string' || typeof window === 'undefined' || typeof window.DecompressionStream !== 'function') {
+    return '';
+  }
+  try {
+    const clean = b64Str.replace(/\s+/g, '');
+    const bin = atob(clean);
+    const len = bin.length;
+    if (len < 8) return '';
+    if (bin.charCodeAt(0) !== 107 || bin.charCodeAt(1) !== 114 || bin.charCodeAt(2) !== 99 || bin.charCodeAt(3) !== 49) {
+      return '';
+    }
+    const body = new Uint8Array(len - 4);
+    for (let i = 4; i < len; i++) {
+      body[i - 4] = bin.charCodeAt(i) ^ KUGOU_KRC_XOR_KEY[(i - 4) % 16];
+    }
+    const ds = new window.DecompressionStream('deflate');
+    const writer = ds.writable.getWriter();
+    writer.write(body);
+    writer.close();
+    const outBuf = await new Response(ds.readable).arrayBuffer();
+    if (typeof TextDecoder === 'function') {
+      return new TextDecoder('utf-8').decode(outBuf);
+    }
+    const bytes = new Uint8Array(outBuf);
+    let str = '';
+    for (let j = 0; j < bytes.length; j++) str += String.fromCharCode(bytes[j]);
+    return decodeURIComponent(escape(str));
+  } catch (_) {
+    return '';
+  }
+}
+
+/* 解析酷狗官方 KRC 逐字精确时间轴：[lineStartMs,lineDurMs]<wordOffMs,wordDurMs,0>字（相对行起点偏移！） */
+function parseKrcText(krcStr, trackTitle, trackArtist) {
+  if (!krcStr || typeof krcStr !== 'string') return [];
+  const cleaned = krcStr.replace(/^\uFEFF/, '');
+  let offsetSec = 0;
+  const offMatch = cleaned.match(/\[offset\s*:\s*([+-]?\d+)\]/i);
+  if (offMatch) {
+    offsetSec = Number(offMatch[1] || 0) / 1000;
+  }
+  const normT = normalizeMusicText(trackTitle || '');
+  const normA = normalizeMusicText(String(trackArtist || '').split(/[\/,&、]/)[0] || '');
+  const rawLines = cleaned.split(/\r?\n/);
+  const result = [];
+  const lineRe = /^\[(\d+),(\d+)\](.*)$/;
+  const tokenRe = /<(\d+),(\d+),\d+>([^<\r\n]*)/g;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i].trim();
+    if (!line || line.charAt(0) !== '[') continue;
+    const lm = line.match(lineRe);
+    if (!lm) continue;
+    const lineStartMs = parseInt(lm[1], 10);
+    const lineDurMs = parseInt(lm[2], 10);
+    const lineStart = Math.max(0, lineStartMs / 1000 - offsetSec);
+    const lineDur = Math.max(0.25, lineDurMs / 1000);
+    const body = lm[3] || '';
+    const words = [];
+    let fullText = '';
+    let tm;
+    tokenRe.lastIndex = 0;
+    while ((tm = tokenRe.exec(body)) !== null) {
+      const wOffMs = parseInt(tm[1], 10);
+      const wDurMs = parseInt(tm[2], 10);
+      const wStart = Math.max(0, (lineStartMs + wOffMs) / 1000 - offsetSec);
+      const wDur = Math.max(0.05, wDurMs / 1000);
+      const wText = decodeLyricHtmlEntities(tm[3] || '');
+      if (wText) {
+        words.push({ time: wStart, duration: wDur, text: wText });
+        fullText += wText;
+      }
+    }
+    const cleanText = fullText.trim();
+    if (!cleanText || words.length === 0) continue;
+    if (isNeteaseCreditJsonLine(cleanText)) continue;
+    // 统一过滤位于首句正式演唱之前的片头制作信息与 "歌手 - 歌名" 标头（不论时间戳是否在 8.5s 内）
+    if (result.length === 0) {
+      if (LYRIC_META_LINE_RE.test(cleanText)) continue;
+      if (cleanText.indexOf(' - ') > 0 && normT && normA) {
+        const cn = normalizeMusicText(cleanText);
+        if (cn.indexOf(normT) >= 0 && cn.indexOf(normA) >= 0) continue;
+      }
+    }
     result.push({
       time: lineStart,
       duration: lineDur,
@@ -8155,7 +8276,7 @@ const DEFAULT_SOURCE_MANIFEST = {
   gdApiBases: ['https://music-api.gdstudio.xyz/api.php'],
   vkeysBases: ['https://api.vkeys.cn/v2/music'],
   metingBases: ['https://api.injahow.cn/meting/'],
-  providerOrder: ['joox', 'netease', 'tencent', 'kuwo', 'kugou', 'bilibili', 'audius']
+  providerOrder: ['joox', 'migu', 'kuwo', 'netease', 'kugou', 'tencent', 'bilibili', 'audius']
 };
 const REMOTE_SOURCE_MANIFEST_URL = 'https://raw.githubusercontent.com/lanhuanjin/Joe/main/sources-manifest.json';
 const SOURCE_MANIFEST_CACHE_KEY = 'joefree_source_manifest_v1';
@@ -8312,10 +8433,14 @@ async function smartFetchJson(url, timeoutMs, headers) {
     const isLocalDev = (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost')
       && window.location.protocol === 'http:';
     let fetchTarget = url;
-    if (isLocalDev && /^https?:\/\/(music-api\.gdstudio\.xyz|music\.163\.com|interface\.music\.163\.com|api\.deezer\.com|rss\.applemarketingtools\.com|api\.bilibili\.com|c\.y\.qq\.com|u\.y\.qq\.com|api\.vkeys\.cn|itunes\.apple\.com|m\.kugou\.com|mobilecdn\.kugou\.com|complexsearch\.kugou\.com|songsearch\.kugou\.com|trackercdn\.kugou\.com|search\.kuwo\.cn|antiserver\.kuwo\.cn|pd\.musicapp\.migu\.cn|app\.c\.nf\.migu\.cn)\//i.test(url)) {
+    const reqInit = {};
+    if (isLocalDev && /^https?:\/\/(music-api\.gdstudio\.xyz|music\.163\.com|interface\.music\.163\.com|api\.deezer\.com|rss\.applemarketingtools\.com|api\.bilibili\.com|c\.y\.qq\.com|u\.y\.qq\.com|api\.vkeys\.cn|itunes\.apple\.com|m\.kugou\.com|mobilecdn\.kugou\.com|complexsearch\.kugou\.com|songsearch\.kugou\.com|trackercdn\.kugou\.com|lyrics\.kugou\.com|krcs\.kugou\.com|search\.kuwo\.cn|antiserver\.kuwo\.cn|pd\.musicapp\.migu\.cn|app\.c\.nf\.migu\.cn)\//i.test(url)) {
       fetchTarget = '/__dev_proxy?url=' + encodeURIComponent(url);
+      if (headers && headers.Cookie && /^https?:\/\/api\.bilibili\.com\//i.test(url)) {
+        reqInit.headers = { 'X-Dev-Cookie': String(headers.Cookie) };
+      }
     }
-    const r = await fetchWithTimeout(fetchTarget, timeoutMs || 6500);
+    const r = await fetchWithTimeout(fetchTarget, timeoutMs || 6500, reqInit);
     if (r.status === 429) return { ok: false, status: 429, data: null };
     if (!r.ok) return { ok: false, status: r.status, data: null };
     const data = await r.json();
@@ -9441,7 +9566,15 @@ function attachSyncedSubLyrics(baseLyrics, subLrcStr, fieldName) {
   return matched >= 2;
 }
 
-const LYRIC_META_LINE_RE = /^\s*(作词|作曲|编曲|词|曲|制作人|混音|母带|录音|出品|发行|监制|统筹|策划|吉他|钢琴|贝斯|鼓|弦乐|和声|演唱|原唱|翻唱|op|sp|lyricist|composer|arranged|producer|mixed|mastered)\s*[:：]/i;
+const LYRIC_META_LINE_RE = /^\s*(作词|作曲|编曲|词曲|词|曲|制作人|混音|母带|录音|出品|发行|监制|统筹|策划|吉他|钢琴|贝斯|鼓|弦乐|和声|和声编写|合声|录音工程|录音室|混音录音室|母带工程|后期|演唱|原唱|翻唱|op|sp|lyricist|composer|arranged|producer|mixed|mastered|lyrics\s*by|composed\s*by|arranged\s*by|written\s*by|produced\s*by|mixed\s*by|mastered\s*by|recorded\s*by|vocals?\s*by|original)\s*[:：]/i;
+const LYRIC_META_COMPACT_RE = /^(作词|作曲|编曲|词曲|词|曲|制作人|混音|母带|录音|出品|发行|监制|统筹|策划|吉他|钢琴|贝斯|鼓|弦乐|和声|和声编写|合声|录音工程|录音室|混音录音室|母带工程|后期|演唱|原唱|翻唱|op|sp|lyricist|composer|arranged|producer|mixed|mastered|lyricsby|composedby|arrangedby|writtenby|producedby|mixedby|masteredby|recordedby|vocals?by|original)[:：]/i;
+
+function isHeaderCreditLine(text) {
+  const s = String(text || '').trim();
+  if (!s) return true;
+  if (LYRIC_META_LINE_RE.test(s)) return true;
+  return LYRIC_META_COMPACT_RE.test(s.replace(/\s+/g, ''));
+}
 
 function isLyricMetaCreditLine(text) {
   const s = String(text || '').trim();
@@ -9881,7 +10014,129 @@ async function fetchRealLyricsIfNeeded(track) {
     return false;
   };
 
-  // 0. 最高优先：网易云官方直连歌词接口（同步返回原词 + 官方 YRC 逐字时间轴 + 人工中文翻译 tlyric + 日韩罗马音 romalrc）
+  const mergeExistingSubLyrics = (newLines, oldLines) => {
+    if (!Array.isArray(oldLines) || oldLines.length === 0) return;
+    if (!track.hasOfficialTlyric && !track.hasOfficialRoma) return;
+    for (let ki = 0; ki < newLines.length; ki++) {
+      const kl = newLines[ki];
+      let bestP = null;
+      let bestD = 1.2;
+      for (let pi = 0; pi < oldLines.length; pi++) {
+        const d = Math.abs(Number(oldLines[pi].time || 0) - kl.time);
+        if (d < bestD) { bestD = d; bestP = oldLines[pi]; }
+      }
+      if (bestP) {
+        if (bestP.tlyric && !kl.tlyric) kl.tlyric = bestP.tlyric;
+        if (bestP.roma && !kl.roma) kl.roma = bestP.roma;
+      }
+    }
+  };
+
+  const getEffectiveWantDur = () => {
+    const activeT = state.queue[state.currentIndex];
+    if (activeT && activeT.id === track.id && state.duration > 20 && isFinite(state.duration)) {
+      return Number(state.duration);
+    }
+    return Number(track.duration || track.originDuration || 0);
+  };
+
+  // 按当前播放源自己的 ID/Hash 优先拉取酷狗官方 KRC 毫秒逐字轴（严格按真实时长 + 官方推荐标记 + 过滤群星翻唱）
+  const tryFetchKugouKrcForTrack = async (strictDur) => {
+    if (!track.title || !track.artist) return false;
+    try {
+      const prevLyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
+      const primaryArtist = String(track.artist || '').split(/[\/,&、]/)[0].trim();
+      const kw = (primaryArtist + ' - ' + String(track.title || '').trim()).trim();
+      const wantDur = getEffectiveWantDur();
+      const durMs = Math.round(Math.max(0, wantDur) * 1000);
+      const isOwnKugou = track.provider === 'kugou';
+      const kgHash = track.kugouId || (isOwnKugou ? (track.lyricId || track.providerTrackId) : '') || '';
+      const searchUrl = 'https://lyrics.kugou.com/search?ver=1&man=yes&client=pc&keyword=' +
+        encodeURIComponent(kw) +
+        (durMs > 20000 ? ('&duration=' + durMs) : '') +
+        '&hash=' + encodeURIComponent(String(kgHash || ''));
+      const sr = await smartFetchJson(searchUrl, 5500, { Referer: 'https://www.kugou.com/' });
+      const cands = (sr.ok && sr.data && Array.isArray(sr.data.candidates)) ? sr.data.candidates : [];
+      const normTitle = normalizeMusicText(track.title);
+      const normArt = normalizeMusicText(primaryArtist);
+      const isSpecialVer = /(live|dj|remix|cover|伴奏|翻唱|纯音乐)/i.test(String(track.title || ''));
+      const artIsComp = /(群星|various)/i.test(primaryArtist);
+      const maxDurDiff = strictDur ? 2.5 : 4.0;
+      let bestCand = null;
+      let bestScore = -9999;
+      for (let i = 0; i < cands.length; i++) {
+        const c = cands[i];
+        if (!c || !c.id || !c.accesskey) continue;
+        const cSong = String(c.song || '');
+        const cSinger = String(c.singer || '');
+        const cNormT = normalizeMusicText(cSong);
+        const cNormA = normalizeMusicText(cSinger);
+        if (!cNormT || (cNormT !== normTitle && cNormT.indexOf(normTitle) !== 0 && normTitle.indexOf(cNormT) !== 0)) continue;
+        if (/(live|dj|remix|cover|伴奏|翻唱|纯音乐)/i.test(cSong) && !isSpecialVer) continue;
+        if (!artIsComp && /(群星|various\s*artists)/i.test(cSinger)) continue;
+        if (normArt && cNormA && cNormA.indexOf(normArt) === -1 && normArt.indexOf(cNormA) === -1) continue;
+        const cDur = Number(c.duration || 0) / 1000;
+        const durDiff = (wantDur > 25 && cDur > 25) ? Math.abs(cDur - wantDur) : 0;
+        if (wantDur > 25 && cDur > 25 && durDiff > maxDurDiff) continue;
+        const pf = String(c.product_from || '');
+        const officialBonus = pf.indexOf('官方') >= 0 ? 35 : (pf.toLowerCase() === 'ugc' ? -12 : 0);
+        const krcBonus = Number(c.krctype || 0) === 1 ? 12 : 0;
+        const exactTitleBonus = cNormT === normTitle ? 25 : 0;
+        const score = Number(c.score || 0) + exactTitleBonus + officialBonus + krcBonus - durDiff * 14;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCand = c;
+        }
+      }
+      if (!bestCand) return false;
+      const canInflate = typeof window !== 'undefined' && typeof window.DecompressionStream === 'function';
+      const fmt = canInflate ? 'krc' : 'lrc';
+      const dlUrl = 'https://lyrics.kugou.com/download?ver=1&client=pc&id=' +
+        encodeURIComponent(String(bestCand.id)) +
+        '&accesskey=' + encodeURIComponent(String(bestCand.accesskey)) +
+        '&fmt=' + fmt + '&charset=utf8';
+      const dr = await smartFetchJson(dlUrl, 5500, { Referer: 'https://www.kugou.com/' });
+      if (!dr.ok || !dr.data || !dr.data.content) return false;
+      const matchedDur = Number(bestCand.duration || 0) / 1000;
+      if (fmt === 'krc') {
+        const krcText = await decodeKrcBase64(dr.data.content);
+        const krcParsed = krcText ? parseKrcText(krcText, track.title, primaryArtist) : [];
+        if (krcParsed.length >= 3) {
+          mergeExistingSubLyrics(krcParsed, prevLyrics);
+          track.lyrics = krcParsed;
+          track.hasWordTiming = true;
+          track.lyricMatchedDur = matchedDur > 20 ? matchedDur : wantDur;
+          track.lyricSourceLabel = '酷狗 KRC';
+          if (state.queue[state.currentIndex] && state.queue[state.currentIndex].id === track.id) {
+            renderLyricsStage();
+            if (state.lyricTransEnabled) ensureTrackLyricTranslation(track);
+          }
+          return true;
+        }
+      } else if (prevLyrics.length < 3) {
+        let lrcRaw = '';
+        try {
+          const bin = atob(String(dr.data.content || '').replace(/\s+/g, ''));
+          const bytes = new Uint8Array(bin.length);
+          for (let bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
+          lrcRaw = (typeof TextDecoder === 'function') ? new TextDecoder('utf-8').decode(bytes) : decodeURIComponent(escape(bin));
+        } catch (_) {}
+        if (lrcRaw && applyParsedLyrics(lrcRaw, '', '', '')) {
+          track.lyricMatchedDur = matchedDur > 20 ? matchedDur : wantDur;
+          track.lyricSourceLabel = '酷狗 LRC';
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  };
+
+  // 0A. 酷狗原生播放轨优先使用自身精确 Hash 拉取官方 KRC（绝不被跨源网易云同名不同版劫持！）
+  if (track.provider === 'kugou' && track.kugouId) {
+    if (await tryFetchKugouKrcForTrack(false) && track.hasWordTiming) return;
+  }
+
+  // 0B. 网易云原生/已绑定 ID 直连官方歌词（同步返回原词 + 官方 YRC 逐字轴 + 翻译 + 罗马音）
   try {
     let neId = track.neteaseId || (track.provider === 'netease' ? (track.lyricId || track.providerTrackId) : '');
     if (neId && /^\d+$/.test(String(neId))) {
@@ -9897,15 +10152,38 @@ async function fetchRealLyricsIfNeeded(track) {
         const romaStr = (r.data.romalrc && r.data.romalrc.lyric) ? r.data.romalrc.lyric : '';
         const yrcStr = hasYrc ? r.data.yrc.lyric : '';
         if (applyParsedLyrics(hasLrc ? r.data.lrc.lyric : '', tStr, romaStr, yrcStr)) {
+          track.lyricMatchedDur = getEffectiveWantDur();
+          track.lyricSourceLabel = track.hasWordTiming ? '网易云 YRC' : '网易云 LRC';
           if (track.hasWordTiming) return;
         }
       }
     }
   } catch (_) {}
 
-  // 0.5 跨源真逐字时间轴借用：非网易云音源（咪咕/酷狗/QQ/B站/iTunes）自动匹配同名网易云歌曲的官方 YRC 逐字轴
+  // 0C. QQ 音乐原生播放轨先拉取自身官方歌词与翻译，避免跨源错版
+  if (track.provider === 'tencent' && (track.tencentMid || track.tencentId)) {
+    try {
+      if (track.tencentMid) {
+        const qqLrcUrl = 'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=' + encodeURIComponent(track.tencentMid) + '&format=json&nobase64=1&g_tk=5381';
+        const r = await smartFetchJson(qqLrcUrl, 5500, { Referer: 'https://y.qq.com/' });
+        if (r.ok && r.data && r.data.lyric && applyParsedLyrics(r.data.lyric, r.data.trans || '', '')) {
+          track.lyricMatchedDur = getEffectiveWantDur();
+          track.lyricSourceLabel = 'QQ LRC';
+        }
+      } else if (track.tencentId) {
+        const r = await smartFetchJson(VKEYS_BASE + '/tencent/lyric?id=' + encodeURIComponent(track.tencentId), 5500);
+        if (r.ok && r.data && r.data.data && r.data.data.lrc && applyParsedLyrics(r.data.data.lrc, r.data.data.trans || '', r.data.data.roma || '')) {
+          track.lyricMatchedDur = getEffectiveWantDur();
+          track.lyricSourceLabel = 'QQ LRC';
+        }
+      }
+    } catch (_) {}
+  }
+
+  // 0.5 跨源真逐字时间轴匹配：严格按真实时长 <= 2.5s 锁死同名同版母带（杜绝 3–8s 剪辑差错位！）
   if (!track.hasWordTiming && track.title && track.artist) {
     try {
+      const prevLyrics = Array.isArray(track.lyrics) ? track.lyrics : [];
       const primaryArtist = String(track.artist || '').split(/[\/,&、]/)[0].trim();
       const qStr = (String(track.title || '').trim() + ' ' + primaryArtist).trim();
       const sr = await smartFetchJson(
@@ -9916,8 +10194,10 @@ async function fetchRealLyricsIfNeeded(track) {
       const songs = (sr.ok && sr.data && sr.data.result && Array.isArray(sr.data.result.songs)) ? sr.data.result.songs : [];
       const normTitle = normalizeMusicText(track.title);
       const normArt = normalizeMusicText(primaryArtist);
-      const wantDur = Number(track.duration || 0);
+      const wantDur = getEffectiveWantDur();
       let matchedId = '';
+      let matchedDur = 0;
+      let bestNeDiff = 999;
       for (let i = 0; i < songs.length; i++) {
         const s = songs[i];
         if (!s || !s.id) continue;
@@ -9927,9 +10207,13 @@ async function fetchRealLyricsIfNeeded(track) {
         const sArtists = Array.isArray(s.artists) ? s.artists.map((a) => normalizeMusicText(a && a.name ? a.name : '')).join(' ') : '';
         if (normArt && sArtists && sArtists.indexOf(normArt) === -1 && normArt.indexOf(sArtists.split(' ')[0] || '__') === -1) continue;
         const sDur = Number(s.duration || 0) / 1000;
-        if (wantDur > 25 && sDur > 25 && Math.abs(sDur - wantDur) > 8) continue;
-        matchedId = String(s.id);
-        break;
+        const durDiff = (wantDur > 25 && sDur > 25) ? Math.abs(sDur - wantDur) : 0;
+        if (wantDur > 25 && sDur > 25 && durDiff > 2.5) continue;
+        if (durDiff < bestNeDiff) {
+          bestNeDiff = durDiff;
+          matchedId = String(s.id);
+          matchedDur = sDur;
+        }
       }
       if (matchedId) {
         const yr = await smartFetchJson(
@@ -9942,16 +10226,23 @@ async function fetchRealLyricsIfNeeded(track) {
         const tStr = (yr.ok && yr.data && yr.data.tlyric && yr.data.tlyric.lyric) ? yr.data.tlyric.lyric : '';
         const romaStr = (yr.ok && yr.data && yr.data.romalrc && yr.data.romalrc.lyric) ? yr.data.romalrc.lyric : '';
         if (yrcStr && applyParsedLyrics(lrcStr, tStr, romaStr, yrcStr)) {
+          mergeExistingSubLyrics(track.lyrics, prevLyrics);
           if (!track.neteaseId) track.neteaseId = matchedId;
+          track.lyricMatchedDur = matchedDur > 20 ? matchedDur : wantDur;
+          track.lyricSourceLabel = '网易云 YRC';
           return;
         }
-        if (!Array.isArray(track.lyrics) || track.lyrics.length < 3) {
-          if (lrcStr && applyParsedLyrics(lrcStr, tStr, romaStr, '')) {
-            return;
-          }
+        if (prevLyrics.length < 3 && lrcStr && applyParsedLyrics(lrcStr, tStr, romaStr, '')) {
+          track.lyricMatchedDur = matchedDur > 20 ? matchedDur : wantDur;
+          track.lyricSourceLabel = '网易云 LRC';
         }
       }
     } catch (_) {}
+  }
+
+  // 0.6 跨源酷狗官方 KRC 严格时长（<= 2.5s）补强（覆盖周杰伦/王力宏/欧美/日韩绝大多数官方录音室版本）
+  if (!track.hasWordTiming && track.title && track.artist) {
+    if (await tryFetchKugouKrcForTrack(true) && track.hasWordTiming) return;
   }
   if (Array.isArray(track.lyrics) && track.lyrics.length >= 3) return;
 
@@ -11328,7 +11619,7 @@ function scheduleDeferredListsRender() {
   deferredListsRenderTimer = setTimeout(() => {
     deferredListsRenderTimer = null;
     renderAllLists();
-  }, state.fullPlayerOpen ? 260 : 16);
+  }, state.fullPlayerOpen ? 420 : 16);
 }
 
 function syncTrackMetaToUI(slideDir, lightUpdate) {
@@ -11614,8 +11905,8 @@ function tokenizeLineIntoWordSpans(textEl, rawText, lineObj, nextT, initialBgx) 
       lastY: 0,
       lastS: 1,
       lastGlow: 0,
-      lift: { x: 0, v: 0, target: 0, k: 158, c: 20.5, m: 1 },
-      swell: { x: 0, v: 0, target: 0, k: 146, c: 19.6, m: 1 }
+      lift: { x: 0, v: 0, target: 0, k: 220, c: 24.8, m: 1 },
+      swell: { x: 0, v: 0, target: 0, k: 210, c: 24.0, m: 1 }
     }))
   };
 }
@@ -11641,7 +11932,7 @@ const lyricPhysics = {
   retiringEntries: [],    // 刚唱完的上一行保留 ~950ms 让尾词完成弹簧水面回落与余韵消散
   preTokenizedMap: {},    // 提前在空档帧预分词接下来 2 行，切行瞬间零 innerHTML 卡顿！
   preTokenizeTimer: null,
-  scrollSp: { x: 0, v: 0, target: 0, k: 88, c: 18.2, m: 1 },
+  scrollSp: { x: 0, v: 0, target: 0, k: 124, c: 22.0, m: 1 },
   scrollDriven: false,
   waveNodes: [],          // 参与整行联动波浪的可见行物理状态
   lastActiveIdx: -1,
@@ -11756,13 +12047,11 @@ function buildLineWordTimings(lineObj, nextT) {
     isPunctArr.push(isPunct);
     let w = 1.0;
     if (isPunct) {
-      // 句中逗号/破折号停顿权重略高于空格，贴近歌手气口呼吸
-      w = /[,，。.!！?？…~—\-]/.test(trimmed) ? 0.56 : 0.24;
+      w = /[,，。.!！?？…~—\-]/.test(trimmed) ? 0.42 : 0.22;
     } else if (/^[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]$/.test(trimmed)) {
-      // 乐句尾字通常带延音拖腔，赋予适度更长的自然扫光权重
       const nextTok = tokens[i + 1] ? tokens[i + 1].trim() : '';
       const isClauseTail = i === tokens.length - 1 || /^[,，。.!！?？…~—\-]$/.test(nextTok);
-      w = isClauseTail ? 1.48 : 1.0;
+      w = isClauseTail ? 1.18 : 1.0;
     } else {
       w = Math.max(0.68, Math.min(4.2, trimmed.length * 0.52));
     }
@@ -11835,48 +12124,79 @@ function sampleLiveVocalEnergy(now, dtSec, lineProgress) {
   return lyricPhysics.vocalEnergy;
 }
 
-/* 60/120fps 严格单调平滑歌词时钟（彻底抹平 HTML5 <audio> currentTime 台阶抖动，播放期间绝不回跳，仅 seek >0.25s 时硬同步） */
+/* 60/120fps 精准音频采样锁定歌词时钟（HTML5 直读 audioEl.currentTime 消除 250ms 台阶抖动，ExoPlayer 平滑伺服无忽快忽慢） */
 function advanceSmoothLyricClock(dtSec, forceSnap) {
-  const rawT = Number(state.currentTime || 0);
+  let rawT = Number(state.currentTime || 0);
+  if (!state.nativeExoActive && synthEngine.active && isFinite(synthEngine.virtualTime)) {
+    rawT = synthEngine.virtualTime;
+  } else if (!state.nativeExoActive && typeof audioEl !== 'undefined' && audioEl && !audioEl.paused && audioEl.readyState >= 2 && isFinite(audioEl.currentTime)) {
+    rawT = audioEl.currentTime;
+    state.currentTime = rawT;
+    lyricPhysics.clockTime = rawT;
+    lyricPhysics.lastRawTime = rawT;
+    return Math.max(0, rawT);
+  }
   if (forceSnap || !state.isPlaying || state.isScrubbing || state.nativeExoBuffering) {
     lyricPhysics.clockTime = rawT;
     lyricPhysics.lastRawTime = rawT;
-    return rawT;
+    return Math.max(0, rawT);
   }
   const jump = Math.abs(rawT - lyricPhysics.lastRawTime);
-  if (jump > 0.25 || Math.abs(rawT - lyricPhysics.clockTime) > 0.25) {
+  if (jump > 0.35 || Math.abs(rawT - lyricPhysics.clockTime) > 0.35) {
     lyricPhysics.clockTime = rawT;
     lyricPhysics.lastRawTime = rawT;
-    return rawT;
+    return Math.max(0, rawT);
   }
   lyricPhysics.lastRawTime = rawT;
   const prevClock = lyricPhysics.clockTime;
   const step = Math.min(0.045, Math.max(0, dtSec || 0.016));
   let nextClock = prevClock + step;
   const drift = rawT - nextClock;
-  if (Math.abs(drift) < 0.14) {
-    nextClock += drift * 0.06;
-  } else {
-    nextClock += drift * 0.18;
+  if (drift < -0.08) {
+    // 歌词时钟略微跑在音频前面时温柔微刹回拉，避免抢拍后硬跳停顿
+    nextClock = prevClock + step * 0.55 + drift * 0.14;
+  } else if (Math.abs(drift) > 0.012) {
+    nextClock += drift * 0.22;
   }
-  // 播放期间严格单调递增，杜绝逐字光束往回抖动！
   lyricPhysics.clockTime = Math.max(prevClock, nextClock);
   return Math.max(0, lyricPhysics.clockTime);
 }
 
 function getLineDepthTargets(dist, browsing) {
-  if (dist === 0) return { scale: 1.04, blur: 0, opacity: 1.0 };
-  if (browsing) return { scale: 0.96, blur: 0, opacity: 0.78 };
-  if (dist === 1) return { scale: 0.90, blur: 0.95, opacity: 0.54 };
-  if (dist === 2) return { scale: 0.86, blur: 1.95, opacity: 0.34 };
-  return { scale: 0.83, blur: 2.95, opacity: 0.20 };
+  if (dist === 0) return { scale: 1.0, blur: 0, opacity: 1.0 };
+  if (browsing) return { scale: 0.97, blur: 0, opacity: 0.80 };
+  if (dist === 1) return { scale: 0.965, blur: 0, opacity: 0.44 };
+  if (dist === 2) return { scale: 0.94, blur: 0, opacity: 0.26 };
+  return { scale: 0.92, blur: 0, opacity: 0.14 };
+}
+
+/* 顶部紧贴头栏自然开场（padTop=24px 杜绝首屏大块空白），底部留足空间确保中段与末尾歌词都能平滑居中在视觉焦点（~34%–36%） */
+function syncLyricsCenterPadding(stage, forceImmersive) {
+  if (!stage) return 260;
+  const overlay = document.getElementById('fullPlayerOverlay');
+  const ctrl = document.getElementById('fullPlayerControls');
+  const isImm = (typeof forceImmersive === 'boolean')
+    ? forceImmersive
+    : !!(overlay && overlay.classList.contains('lyrics-immersive'));
+  const overlayH = (overlay && overlay.clientHeight > 200) ? overlay.clientHeight : (window.innerHeight || 840);
+  const ctrlH = (ctrl && ctrl.offsetHeight > 40) ? ctrl.offsetHeight : 206;
+  const stageTopOffset = 116; // 顶部手柄 + 歌曲头栏
+  const effectiveH = Math.max(300, overlayH - stageTopOffset - (isImm ? 0 : ctrlH));
+  const centerRatio = isImm ? 0.34 : 0.36;
+  const centerAnchor = Math.round(effectiveH * centerRatio);
+  const padTop = 24;
+  const padBottom = Math.max(Math.round(effectiveH * 0.68), effectiveH - centerAnchor + 48);
+  stage.style.setProperty('--lyrics-pad-top', padTop + 'px');
+  stage.style.setProperty('--lyrics-pad-bottom', padBottom + 'px');
+  return centerAnchor;
 }
 
 function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
   if (!stage || !nodes || !nodes.length) return;
   const activeNode = nodes[newIdx];
   if (!activeNode) return;
-  const targetTop = Math.max(0, activeNode.offsetTop - stage.clientHeight * 0.28 + activeNode.clientHeight * 0.5);
+  const centerAnchor = syncLyricsCenterPadding(stage);
+  const targetTop = Math.max(0, activeNode.offsetTop - centerAnchor + activeNode.clientHeight * 0.5);
   const currentTop = stage.scrollTop;
   const nowMs = performance.now();
   const canAutoScroll = state.lyricsViewOpen && !lyricsUserTouchActive && Date.now() > lyricsUserScrollIntentUntil;
@@ -11947,17 +12267,16 @@ function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
         x: curScrollPos,
         v: curScrollVel,
         target: targetTop,
-        k: i === newIdx ? 105 : 92,
-        c: i === newIdx ? 19.6 : 18.2,
+        k: i === newIdx ? 132 : 116,
+        c: i === newIdx ? 22.4 : 20.8,
         m: 1
       },
       scaleSp: {
         x: curScale,
         v: curScaleVel,
         target: tgt.scale,
-        // 近临界阻尼顺滑呼吸放大，不弹跳不发飘
-        k: i === newIdx ? 128 : 104,
-        c: i === newIdx ? 20.4 : 18.8,
+        k: i === newIdx ? 172 : 138,
+        c: i === newIdx ? 23.2 : 21.0,
         m: 1
       },
       opacity: curOp,
@@ -11980,6 +12299,7 @@ function triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, instant) {
 }
 
 /* 120fps 纯 GPU 像素级羽化扫光 + 活跃窗口剔除（仅对正在变化的 1–3 个字词写入 --lw-bgx / transform，零 text-shadow 重光栅化！） */
+const PERCEPTUAL_LYRIC_LEAD_SEC = 0.095; // 补偿浏览器/WebView 音频缓冲 + 渲染提交 + 视觉反应延迟，让亮边紧扣人声起音
 function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetiring, instantSnap) {
   if (!entry || !entry.data) return true;
   const data = entry.data;
@@ -11990,8 +12310,9 @@ function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetirin
   let allSettled = true;
   const reducedMotion = state.fpsMode === '30';
   const isExact = !!data.isExactWordSync;
+  const syncT = calibratedT + PERCEPTUAL_LYRIC_LEAD_SEC;
   const lineU = !isExact
-    ? Math.max(0, Math.min(1, (calibratedT - data.lineStart) / Math.max(0.25, data.vocalDur)))
+    ? Math.max(0, Math.min(1, (syncT - data.lineStart) / Math.max(0.25, data.vocalDur)))
     : 0;
 
   for (let i = 0; i < count; i++) {
@@ -12011,7 +12332,10 @@ function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetirin
     } else {
       let u = 0;
       if (isExact) {
-        u = Math.max(0, Math.min(1, (calibratedT - w.start) / Math.max(0.06, w.dur)));
+        const rawU = Math.max(0, Math.min(1, (syncT - w.start) / Math.max(0.05, w.dur)));
+        // 人声起音前倾包络：长音字开口瞬间即刻点亮，再柔和滑过延音，彻底告别“开口半秒还是暗的/忽慢”
+        const atkExp = w.dur >= 0.45 ? 0.62 : 0.78;
+        u = rawU > 0 ? Math.pow(rawU, atkExp) : 0;
       } else {
         const spanW = Math.max(0.001, w.normEnd - w.normStart);
         u = Math.max(0, Math.min(1, (lineU - w.normStart) / spanW));
@@ -12101,7 +12425,7 @@ function updateActiveLyricHighlight(instant) {
   }
 
   const smoothNowT = advanceSmoothLyricClock(0, !!instant);
-  const t = Math.max(0, smoothNowT + getTrackLyricOffset(track));
+  const t = Math.max(0, smoothNowT + getTrackLyricOffset(track) + PERCEPTUAL_LYRIC_LEAD_SEC);
   let newIdx = 0;
   for (let i = 0; i < track.lyrics.length; i++) {
     if (t >= track.lyrics[i].time) newIdx = i;
@@ -12123,8 +12447,9 @@ function updateActiveLyricHighlight(instant) {
     singleLine.style.setProperty('--lyric-pct', isSolidMode ? '100%' : '0%');
     if (!instant) {
       singleLine.classList.remove('lyric-line-shift');
-      void singleLine.offsetWidth;
-      singleLine.classList.add('lyric-line-shift');
+      requestAnimationFrame(function () {
+        singleLine.classList.add('lyric-line-shift');
+      });
     }
     // 同步当前行歌词到 vivo OriginOS 6 系统原生原子岛
     if (state.isPlaying && !isLyricMetaCreditLine(track.lyrics[newIdx].text)) {
@@ -12175,7 +12500,10 @@ function updateActiveLyricHighlight(instant) {
     retiringIdxSet[lyricPhysics.retiringEntries[r].idx] = true;
   }
 
-  nodes.forEach((node, idx) => {
+  const minTouch = Math.max(0, Math.min(prevIdx >= 0 ? prevIdx : newIdx, newIdx) - 10);
+  const maxTouch = Math.min(nodes.length - 1, Math.max(prevIdx >= 0 ? prevIdx : newIdx, newIdx) + 12);
+  for (let idx = minTouch; idx <= maxTouch; idx++) {
+    const node = nodes[idx];
     const dist = Math.abs(idx - newIdx);
     const isAct = idx === newIdx;
     node.classList.toggle('active', isAct);
@@ -12183,7 +12511,6 @@ function updateActiveLyricHighlight(instant) {
     node.classList.toggle('near', dist === 1);
     node.classList.toggle('dist-2', dist === 2);
     node.classList.toggle('far', dist >= 3);
-    node.style.setProperty('--lyric-stagger', (instant ? 0 : Math.min(dist * 24, 120)) + 'ms');
     const sp = node.querySelector('.lyric-line-text');
     if (isAct && sp && !isSolidMode) {
       if (!lyricPhysics.activeEntry || lyricPhysics.activeEntry.idx !== idx || !node.classList.contains('has-word-spans')) {
@@ -12223,7 +12550,7 @@ function updateActiveLyricHighlight(instant) {
       }
       if (sp) sp.style.removeProperty('--lyric-pct');
     }
-  });
+  }
 
   triggerLyricWaveScroll(stage, nodes, prevIdx, newIdx, !!instant);
   lyricPhysics.lastActiveIdx = newIdx;
@@ -12349,8 +12676,7 @@ function updateLyricSweepProgress(nowArg, dtSecArg, forceSnap) {
   } else {
     const vocalDur = estimateVocalDurationSec(lineObj.text, gapSpan);
     const rawP = Math.max(0, Math.min(1, (calibratedT - startT) / vocalDur));
-    const smoothP = rawP * 0.62 + (0.5 - 0.5 * Math.cos(Math.PI * rawP)) * 0.38;
-    pct = smoothP * 100;
+    pct = rawP * 100;
   }
 
   const pctStr = pct.toFixed(1) + '%';
@@ -12733,11 +13059,25 @@ function triggerApplePlayButtonSpring(fromFullMainBtn) {
   ids.forEach((id) => {
     const btn = document.getElementById(id);
     if (!btn) return;
-    btn.classList.remove('pulsing');
-    void btn.offsetWidth;
-    btn.classList.add('pulsing');
-    clearTimeout(btn._pulseCleanTimer);
-    btn._pulseCleanTimer = setTimeout(() => { btn.classList.remove('pulsing'); }, 460);
+    const svg = btn.querySelector('svg');
+    // 改用纯 GPU 合成线程 WAAPI 弹跳，彻底去掉 void btn.offsetWidth 强制同步回流（根除点击播放/暂停时全控区闪烁！）
+    if (svg && typeof svg.animate === 'function') {
+      try { if (btn._springAnim) btn._springAnim.cancel(); } catch (_) {}
+      btn._springAnim = svg.animate([
+        { transform: 'scale(0.80)' },
+        { transform: 'scale(1.11)', offset: 0.48 },
+        { transform: 'scale(0.97)', offset: 0.76 },
+        { transform: 'scale(1)' }
+      ], {
+        duration: 360,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)'
+      });
+    } else {
+      btn.classList.remove('pulsing');
+      requestAnimationFrame(function () { btn.classList.add('pulsing'); });
+      clearTimeout(btn._pulseCleanTimer);
+      btn._pulseCleanTimer = setTimeout(() => { btn.classList.remove('pulsing'); }, 440);
+    }
     try { btn.blur(); } catch (_) {}
   });
 }
@@ -13021,6 +13361,14 @@ audioEl.addEventListener('loadedmetadata', () => {
     }
     state.duration = audioEl.duration;
     document.getElementById('seekTotalTime').textContent = formatTime(state.duration);
+    // 自愈重对齐：若切源/回退后真实解码音频时长与已拉歌词版本差 > 2.5s，立即按真实时长重拉匹配歌词
+    if (!track._lyricDurResyncedOnce && track.lyricMatchedDur > 20 && loadedDur > 25 && Math.abs(track.lyricMatchedDur - loadedDur) > 2.5) {
+      track._lyricDurResyncedOnce = true;
+      track.lyricsFetched = false;
+      track.hasWordTiming = false;
+      track.lyricMatchedDur = 0;
+      fetchRealLyricsIfNeeded(track);
+    }
     renderAllLists();
     updateMediaSessionPositionState(true);
     // 拿到真实音频总时长后立刻推送给原生 Media3 SimpleBasePlayer，确保锁屏和通知中心显示完整进度条
@@ -15602,12 +15950,22 @@ function clearLyricsImmersiveTimer() {
 function setLyricsImmersiveHidden(hidden) {
   const overlay = document.getElementById('fullPlayerOverlay');
   const ctrl = document.getElementById('fullPlayerControls');
+  const stage = document.getElementById('lyricsScrollStage');
   state.lyricsImmersiveHidden = !!(hidden && state.lyricsViewOpen && state.fullPlayerOpen);
   if (overlay) {
     if (ctrl && ctrl.offsetHeight > 40) {
       overlay.style.setProperty('--full-controls-h', Math.round(ctrl.offsetHeight) + 'px');
     }
     overlay.classList.toggle('lyrics-immersive', state.lyricsImmersiveHidden);
+  }
+  // 底栏收起/唤起后同步重算光学居中留白，并让当前句丝滑滑回新的视觉正中央
+  if (stage && state.lyricsViewOpen && state.fullPlayerOpen) {
+    const nodes = stage.querySelectorAll('.lyric-line');
+    if (nodes && nodes.length > 0) {
+      const idx = Math.max(0, Math.min(nodes.length - 1, state.activeLyricIndex || 0));
+      syncLyricsCenterPadding(stage, state.lyricsImmersiveHidden);
+      triggerLyricWaveScroll(stage, nodes, idx, idx, false);
+    }
   }
 }
 
@@ -17893,9 +18251,9 @@ function setSmartTransition(sec) {
   nativeBridge.setSmartTransition(cleanSec);
   updateSmartTransitionUI();
   if (cleanSec === -1) {
-    showMiniNotice('已开启 AutoMix 智能过渡（随机/循环通用 · 实时尾奏响度自适应衔接）');
+    showMiniNotice('已开启 AutoMix 智能过渡');
   } else if (cleanSec > 0) {
-    showMiniNotice('已开启智能过渡（' + cleanSec + ' 秒等功率淡入淡出）');
+    showMiniNotice('已开启 ' + cleanSec + ' 秒智能过渡');
   } else {
     showMiniNotice('已关闭智能过渡');
   }
@@ -20893,10 +21251,11 @@ async function searchBilibiliDirect(query, limit, reasonTag) {
   let sr = await smartFetchJson(searchUrl, 7500, headers);
   let list = (sr.ok && sr.data && sr.data.data && Array.isArray(sr.data.data.result)) ? sr.data.data.result : [];
 
-  // 若首次被 B 站 412 风控拦截，强制刷新一次 buvid3 指纹 Cookie 重试！
-  if (!list.length && nativeBridge.isNativeAndroid()) {
+  // 若首次被 B 站 412 风控拦截，强制刷新一次 buvid3 指纹 Cookie 重试（PC 预览与真机同步生效！）
+  if (!list.length && (sr.status === 412 || nativeBridge.isNativeAndroid())) {
     try {
       biliCookieCache = '';
+      biliCookieFetchTs = 0;
       headers = await getBilibiliHeaders();
       sr = await smartFetchJson(searchUrl, 7500, headers);
       list = (sr.ok && sr.data && sr.data.data && Array.isArray(sr.data.data.result)) ? sr.data.data.result : [];
@@ -21507,7 +21866,59 @@ function compileMusicFreePlugin(pluginMeta, codeStr) {
       if (modName === 'crypto-js') return cryptoJsShim;
       if (modName === 'crypto') return cryptoNodeShim;
       if (modName === 'url') return { URL: URL, URLSearchParams: URLSearchParams };
-      if (modName === 'big-integer') return (n) => ({ toString: () => String(n || 0) });
+      if (modName === 'big-integer') {
+        const makeBigIntCompat = (rawVal, radix) => {
+          const hasBI = (typeof BigInt === 'function');
+          let v = null;
+          if (hasBI) {
+            try {
+              if (rawVal && typeof rawVal === 'object' && rawVal._bi != null) v = rawVal._bi;
+              else if (typeof rawVal === 'string' && radix && radix !== 10) {
+                const s = rawVal.trim().replace(/^0x/i, '');
+                v = radix === 16 ? BigInt('0x' + (s || '0')) : BigInt(parseInt(s || '0', radix));
+              } else {
+                v = BigInt(rawVal || 0);
+              }
+            } catch (_) { v = BigInt(0); }
+          }
+          const wrap = (bv) => makeBigIntCompat(bv);
+          return {
+            _bi: v,
+            add: (x) => hasBI ? wrap(v + (makeBigIntCompat(x)._bi)) : makeBigIntCompat(0),
+            subtract: (x) => hasBI ? wrap(v - (makeBigIntCompat(x)._bi)) : makeBigIntCompat(0),
+            multiply: (x) => hasBI ? wrap(v * (makeBigIntCompat(x)._bi)) : makeBigIntCompat(0),
+            mod: (x) => {
+              if (!hasBI) return makeBigIntCompat(0);
+              const m = makeBigIntCompat(x)._bi;
+              if (!m) return makeBigIntCompat(0);
+              let r = v % m;
+              if (r < BigInt(0)) r += m;
+              return wrap(r);
+            },
+            modPow: (exp, mod) => {
+              if (!hasBI) return makeBigIntCompat(0);
+              let e = makeBigIntCompat(exp)._bi;
+              const m = makeBigIntCompat(mod)._bi;
+              if (!m) return makeBigIntCompat(0);
+              if (e < BigInt(0)) return makeBigIntCompat(0);
+              let base = v % m;
+              if (base < BigInt(0)) base += m;
+              let res = BigInt(1) % m;
+              const two = BigInt(2);
+              const zero = BigInt(0);
+              while (e > zero) {
+                if ((e % two) === BigInt(1)) res = (res * base) % m;
+                e = e / two;
+                base = (base * base) % m;
+              }
+              return wrap(res);
+            },
+            toString: (r) => hasBI ? v.toString(r || 10) : String(rawVal || 0),
+            valueOf: () => hasBI ? Number(v) : Number(rawVal || 0)
+          };
+        };
+        return makeBigIntCompat;
+      }
       return {};
     };
     const runner = new Function('module', 'exports', 'require', 'Buffer', 'env', trimmed);
@@ -25927,10 +26338,28 @@ function toggleYtMusicSource() {
 
 const OFFICIAL_MUSICFREE_SUB_URL = 'https://gitee.com/maotoumao/MusicFreePlugins/raw/master/plugins.json';
 const COMMUNITY_MUSICFREE_HUB_URL = 'https://musicfreepluginshub.2020818.xyz/plugins.json';
+const HUIBQ_MUSICFREE_MIRROR_URL = 'https://fastly.jsdelivr.net/gh/Huibq/keep-alive@HEAD/Music_Free/allPlugins.json';
+const HEBIJUNGE_MUSICFREE_HUB_URL = 'https://raw.githubusercontent.com/hebijunge/musicfree-plugins/main/plugins.json';
+const QWERWHR_MUSICFREE_HUB_URL = 'https://cdn.jsdelivr.net/gh/qwerwhr/musicfree-plugins@main/plugins.json';
+const MF_SUB_PRESETS = {
+  hebijunge: HEBIJUNGE_MUSICFREE_HUB_URL,
+  qwerwhr: QWERWHR_MUSICFREE_HUB_URL,
+  huibq: HUIBQ_MUSICFREE_MIRROR_URL
+};
 const OFFICIAL_MF_ALLOWLIST = [
   '小秋', '小枸', '小蜗', '小蜜', '小芸', '歌曲宝', 'w音乐',
+  '5sing', '千千', '街声', '好听轻音乐', 'jamendo', '一听', '爱听', '种子', '果核',
   'audiomack', '猫耳fm', 'suno', 'udio', '音悦台', '快手'
 ];
+
+function applyMfSubscriptionPreset(key) {
+  const url = MF_SUB_PRESETS[String(key || '').toLowerCase()];
+  if (!url) return;
+  const input = document.getElementById('mfSubUrlInput');
+  if (input) input.value = url;
+  importMusicFreeSubscriptionUrl();
+}
+window.applyMfSubscriptionPreset = applyMfSubscriptionPreset;
 
 async function fetchPluginRawText(targetUrl) {
   if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return '';
@@ -26033,14 +26462,16 @@ async function syncOfficialMusicFreePlugins(manualTrigger) {
     showMiniNotice('正在同步官方 MusicFree 精选音源…', 'loading');
   }
   try {
-    // 并行拉取开源社区聚合源（含小秋/小枸/小蜗/小蜜/小芸/歌曲宝/W音乐）+ 猫头猫官方源，合并去重一次导入！
-    const [hubRaw, officialRaw] = await Promise.all([
+    // 并行拉取 hebijunge（活跃维护）+ 2020818 社区源 + Huibq jsDelivr 加速备份 + 猫头猫官方源，去重精选免费互补曲库
+    const [hubRaw, hebijungeRaw, huibqRaw, officialRaw] = await Promise.all([
       fetchPluginRawText(COMMUNITY_MUSICFREE_HUB_URL).catch(function () { return ''; }),
+      fetchPluginRawText(HEBIJUNGE_MUSICFREE_HUB_URL).catch(function () { return ''; }),
+      fetchPluginRawText(HUIBQ_MUSICFREE_MIRROR_URL).catch(function () { return ''; }),
       fetchPluginRawText(OFFICIAL_MUSICFREE_SUB_URL).catch(function () { return ''; })
     ]);
     const list = [];
     const seenUrls = new Set();
-    [hubRaw, officialRaw].forEach(function (rawJson) {
+    [hubRaw, huibqRaw, hebijungeRaw, officialRaw].forEach(function (rawJson) {
       if (!rawJson) return;
       let parsed = null;
       try { parsed = JSON.parse(rawJson); } catch (_) {}
@@ -26062,14 +26493,14 @@ async function syncOfficialMusicFreePlugins(manualTrigger) {
 
     const matchesAllowlist = function (item) {
       const hay = (String((item && item.name) || '') + ' ' + String((item && item.url) || '')).toLowerCase();
-      if (/bilibili|youtube|navidrome|webdav|歌词网|歌词千寻|听书|书音|haitangw/.test(hay)) return false;
+      if (/bilibili|youtube|navidrome|webdav|歌词网|歌词千寻|听书|书音|相声|评书|有声|喜马拉雅|荔枝|蜻蜓|haitangw|vip|破解|dj多多|djuu|djkk|清风dj|皮狗|火龙|dj串烧|dj秀|73dj|36dj|82dj|宝贝dj|172mix|耶耶耶|我是dj|电音阁|spacedj|mixdj|波比dj|魅力dj|dj娱乐|qqdj|dj766|_念心|_竹玥|_猫|_笭鬼鬼|_竹侣/.test(hay)) return false;
       for (let i = 0; i < OFFICIAL_MF_ALLOWLIST.length; i++) {
         if (hay.indexOf(OFFICIAL_MF_ALLOWLIST[i]) !== -1) return true;
       }
       return false;
     };
 
-    const selected = list.filter(matchesAllowlist).slice(0, 14);
+    const selected = list.filter(matchesAllowlist).slice(0, 22);
     const existingUrls = new Set((state.plugins || []).map(function (p) { return String((p && p.url) || '').trim().toLowerCase(); }).filter(Boolean));
     const existingNames = new Set((state.plugins || []).map(function (p) { return normalizeMusicText((p && p.name) || ''); }).filter(Boolean));
 
@@ -26097,7 +26528,7 @@ async function syncOfficialMusicFreePlugins(manualTrigger) {
       else failedCount++;
     }
 
-    try { localStorage.setItem('joefree_mf_default_v2', '1'); } catch (_) {}
+    try { localStorage.setItem('joefree_mf_default_v3', '1'); } catch (_) {}
     if (addedCount > 0) {
       persistCustomPluginsToLocal();
       persistUserVault();
@@ -26125,7 +26556,7 @@ async function syncOfficialMusicFreePlugins(manualTrigger) {
 
 function ensureDefaultMusicFreePluginsBootstrapped() {
   try {
-    if (localStorage.getItem('joefree_mf_default_v2') === '1') return;
+    if (localStorage.getItem('joefree_mf_default_v3') === '1') return;
   } catch (_) {}
   syncOfficialMusicFreePlugins(false);
 }
@@ -27230,7 +27661,7 @@ function showMiniNotice(text, kind) {
     iconHtml += '<span style="width:5px;height:5px;border-radius:9999px;background:currentColor;opacity:0.55;display:inline-block;"></span>';
   }
   iconHtml += '</span>';
-  el.innerHTML = iconHtml + '<span>' + escapeHTML(cleanText) + '</span>';
+  el.innerHTML = iconHtml + '<span class="mini-notice-text">' + escapeHTML(cleanText) + '</span>';
   el.classList.add('show');
   if (noticeTimer) clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => el.classList.remove('show'), 2200);

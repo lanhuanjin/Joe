@@ -12,10 +12,11 @@
   ],
   "providerOrder": [
     "joox",
-    "netease",
-    "tencent",
+    "migu",
     "kuwo",
+    "netease",
     "kugou",
+    "tencent",
     "bilibili",
     "audius"
   ]

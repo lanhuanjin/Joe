@@ -336,6 +336,7 @@ public class CodaPlaybackService extends MediaSessionService {
     private String nativePlayMode = "loop";
     private String nativeNeteaseCookie = "";
     private String nativeQqCookie = "";
+    private String nativeKugouAuth = "";
     private String nativePreferredQuality = "320";
     private volatile long nativePreloadGeneration = 0L;
     private volatile long nativeAdvanceGeneration = 0L;
@@ -382,8 +383,15 @@ public class CodaPlaybackService extends MediaSessionService {
     private volatile float preloadedBpm = 0f;
     private volatile float preloadedBpmConf = 0f;
     private volatile long preloadedIntroOffsetMs = 0L;
+    private volatile long preloadedFirstBeatMs = 0L;
+    private volatile Runnable pendingBeatLaunchRunnable = null;
     private volatile long preScanGeneration = 0L;
     private volatile AtomicBoolean activePreScanCancel = new AtomicBoolean(false);
+    private volatile long currentOutroVocalEndMs = 0L;
+    private volatile long currentOutroTailSilenceMs = 0L;
+    private volatile String outroScanTrackId = "";
+    private volatile long outroScanGeneration = 0L;
+    private volatile AtomicBoolean activeOutroScanCancel = new AtomicBoolean(false);
     private static final ExecutorService AUTOMIX_SCAN_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "joefree-automix-scan");
         t.setDaemon(true);
@@ -767,6 +775,7 @@ public class CodaPlaybackService extends MediaSessionService {
             }
             if (obj.has("neteaseCookie")) nativeNeteaseCookie = obj.optString("neteaseCookie", "");
             if (obj.has("qqCookie")) nativeQqCookie = obj.optString("qqCookie", "");
+            if (obj.has("kugouAuth")) nativeKugouAuth = obj.optString("kugouAuth", "");
             if (obj.has("preferredQuality")) {
                 String q = obj.optString("preferredQuality", "320");
                 if (!q.isEmpty()) nativePreferredQuality = q;
@@ -849,10 +858,11 @@ public class CodaPlaybackService extends MediaSessionService {
         final String anchorId = currentTrackId;
         final String neCk = nativeNeteaseCookie;
         final String qqCk = nativeQqCookie;
+        final String kgAuth = nativeKugouAuth;
         final String prefQ = nativePreferredQuality;
 
         RESOLVE_EXECUTOR.execute(() -> {
-            NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(target, neCk, qqCk, prefQ, false);
+            NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(target, neCk, qqCk, kgAuth, prefQ, false);
             if (rs == null || rs.url == null || !rs.url.startsWith("http")) return;
             mainHandler.post(() -> {
                 if (gen != nativePreloadGeneration || !anchorId.equals(currentTrackId) || exoPlayer == null || repeatOneMode) {
@@ -952,6 +962,47 @@ public class CodaPlaybackService extends MediaSessionService {
         preloadedBpm = 0f;
         preloadedBpmConf = 0f;
         preloadedIntroOffsetMs = 0L;
+        preloadedFirstBeatMs = 0L;
+        if (pendingBeatLaunchRunnable != null) {
+            mainHandler.removeCallbacks(pendingBeatLaunchRunnable);
+            pendingBeatLaunchRunnable = null;
+        }
+    }
+
+    private void cancelActiveOutroScan() {
+        outroScanGeneration++;
+        AtomicBoolean old = activeOutroScanCancel;
+        if (old != null) old.set(true);
+        currentOutroVocalEndMs = 0L;
+        currentOutroTailSilenceMs = 0L;
+        outroScanTrackId = "";
+    }
+
+    private void scheduleCurrentOutroScan(
+            final String trackId,
+            final String url,
+            final String referer,
+            final String userAgent,
+            final long durMs
+    ) {
+        if (trackId == null || trackId.isEmpty() || url == null || !url.startsWith("http")) return;
+        if (durMs < 35000L || trackId.equals(outroScanTrackId)) return;
+        cancelActiveOutroScan();
+        outroScanTrackId = trackId;
+        final long gen = outroScanGeneration;
+        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        activeOutroScanCancel = cancelFlag;
+        AUTOMIX_SCAN_EXECUTOR.execute(() -> {
+            final AutoMixPreScanner.OutroResult res = AutoMixPreScanner.scanOutroTail(
+                    url, referer, userAgent, durMs, cancelFlag
+            );
+            if (cancelFlag.get() || gen != outroScanGeneration) return;
+            mainHandler.post(() -> {
+                if (cancelFlag.get() || gen != outroScanGeneration || !trackId.equals(currentTrackId)) return;
+                currentOutroVocalEndMs = res.vocalEndMs;
+                currentOutroTailSilenceMs = res.tailSilenceStartMs;
+            });
+        });
     }
 
     private void scheduleNextDeckBeatScan(
@@ -976,6 +1027,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 preloadedBpm = res.bpm;
                 preloadedBpmConf = res.confidence;
                 preloadedIntroOffsetMs = res.introSilenceMs;
+                preloadedFirstBeatMs = res.firstBeatMs;
             });
         });
     }
@@ -994,6 +1046,7 @@ public class CodaPlaybackService extends MediaSessionService {
         final long advGen = ++nativeAdvanceGeneration;
         final String neCk = nativeNeteaseCookie;
         final String qqCk = nativeQqCookie;
+        final String kgAuth = nativeKugouAuth;
         final String prefQ = nativePreferredQuality;
         final int maxTries = Math.min(4, Math.max(1, nativeQueue.size()));
 
@@ -1016,7 +1069,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (candidateIdx < 0 || candidateIdx >= nativeQueue.size()) break;
                 NativeStreamResolver.NativeTrackInfo t = nativeQueue.get(candidateIdx);
                 if (t != null && !t.isLocal) {
-                    NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(t, neCk, qqCk, prefQ, false);
+                    NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(t, neCk, qqCk, kgAuth, prefQ, false);
                     if (rs != null && rs.url != null && rs.url.startsWith("http")) {
                         chosenTrack = t;
                         chosenStream = rs;
@@ -1053,6 +1106,7 @@ public class CodaPlaybackService extends MediaSessionService {
     ) {
         if (exoPlayer == null || track == null || stream == null) return;
         cancelCrossfade(true);
+        cancelActiveOutroScan();
         nativeQueueIndex = queueIdx;
         plannedNativeNextIndex = -1;
         currentTrackId = safeStr(track.id, "joefree-track");
@@ -1141,6 +1195,7 @@ public class CodaPlaybackService extends MediaSessionService {
         final int idx = nativeQueueIndex;
         final String neCk = nativeNeteaseCookie;
         final String qqCk = nativeQqCookie;
+        final String kgAuth = nativeKugouAuth;
         final String prefQ = nativePreferredQuality;
         if (idx < 0 || idx >= nativeQueue.size()) {
             if (allowSkipOnFail && consecutiveBackgroundSkipCount < Math.min(5, nativeQueue.size())) {
@@ -1157,7 +1212,7 @@ public class CodaPlaybackService extends MediaSessionService {
         acquireWakeLockSafely();
         promoteToForegroundSafely();
         RESOLVE_EXECUTOR.execute(() -> {
-            NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(t, neCk, qqCk, prefQ, true);
+            NativeStreamResolver.ResolvedStream rs = NativeStreamResolver.resolve(t, neCk, qqCk, kgAuth, prefQ, true);
             mainHandler.post(() -> {
                 if (!failedId.equals(currentTrackId) || exoPlayer == null) return;
                 if (!wantResumeOnNetwork) return;
@@ -1267,14 +1322,33 @@ public class CodaPlaybackService extends MediaSessionService {
                     float inCut = inP >= 0.98f ? 0f : (320f - inP * 290f);
                     mainSpectrumProcessor.setHpfCutoffHz(outCut);
                     nextSpectrumProcessor.setHpfCutoffHz(inCut);
+                    // DJ 尾奏低通柔化：后半程高频轻轻熔入背景；新歌前 24% 低通柔和打开（6.2kHz -> 18kHz）防鼓镲撞车
+                    float lpfP = Math.max(0f, Math.min(1f, (progress - 0.36f) / 0.64f));
+                    mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * lpfP * 15400f));
+                    if (progress < 0.24f) {
+                        float inOpen = progress / 0.24f;
+                        nextSpectrumProcessor.setLpfCutoffHz(6200f + inOpen * inOpen * 11800f);
+                    } else {
+                        nextSpectrumProcessor.setLpfCutoffHz(0f);
+                    }
                 } else if ("vocal_handoff".equals(autoMixStrategy)) {
                     float outP = Math.max(0f, Math.min(1f, (progress - 0.25f) / 0.65f));
                     float inP = Math.max(0f, Math.min(1f, (progress - 0.10f) / 0.48f));
                     mainSpectrumProcessor.setHpfCutoffHz(outP <= 0.04f ? 0f : (30f + outP * 150f));
                     nextSpectrumProcessor.setHpfCutoffHz(inP >= 0.96f ? 0f : (180f - inP * 150f));
+                    float lpfP = Math.max(0f, Math.min(1f, (progress - 0.45f) / 0.55f));
+                    mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * 13200f));
+                    if (progress < 0.20f) {
+                        float inOpen = progress / 0.20f;
+                        nextSpectrumProcessor.setLpfCutoffHz(7500f + inOpen * inOpen * 10500f);
+                    } else {
+                        nextSpectrumProcessor.setLpfCutoffHz(0f);
+                    }
                 } else {
                     mainSpectrumProcessor.setHpfCutoffHz(0f);
                     nextSpectrumProcessor.setHpfCutoffHz(0f);
+                    mainSpectrumProcessor.setLpfCutoffHz(0f);
+                    nextSpectrumProcessor.setLpfCutoffHz(0f);
                 }
             }
 
@@ -1320,8 +1394,18 @@ public class CodaPlaybackService extends MediaSessionService {
         mainHandler.removeCallbacks(crossfadeStepRunnable);
         inRecoveryActive = false;
         mainHandler.removeCallbacks(inSpeedRecoveryRunnable);
-        if (mainSpectrumProcessor != null) mainSpectrumProcessor.setHpfCutoffHz(0f);
-        if (nextSpectrumProcessor != null) nextSpectrumProcessor.setHpfCutoffHz(0f);
+        if (mainSpectrumProcessor != null) {
+            mainSpectrumProcessor.setHpfCutoffHz(0f);
+            mainSpectrumProcessor.setLpfCutoffHz(0f);
+        }
+        if (nextSpectrumProcessor != null) {
+            nextSpectrumProcessor.setHpfCutoffHz(0f);
+            nextSpectrumProcessor.setLpfCutoffHz(0f);
+        }
+        if (pendingBeatLaunchRunnable != null) {
+            mainHandler.removeCallbacks(pendingBeatLaunchRunnable);
+            pendingBeatLaunchRunnable = null;
+        }
         if (exoPlayer != null) {
             try {
                 exoPlayer.setPlaybackParameters(PlaybackParameters.DEFAULT);
@@ -1378,6 +1462,8 @@ public class CodaPlaybackService extends MediaSessionService {
         // 2) vocal_handoff（网易云式上一句收住再开口）：保持 1.0x 原速 + 轻 EQ 避让，保护新歌开场完整性
         final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 300L && preloadedIntroOffsetMs <= 5500L)
                 ? preloadedIntroOffsetMs : 0L;
+        boolean tempoDivergedHard = false;
+        boolean tempoDivergedMild = false;
         if ("beat_match".equals(autoMixStrategy) && mainSpectrumProcessor != null) {
             float outBpm = mainSpectrumProcessor.getEstimatedBpm();
             float outConf = mainSpectrumProcessor.getBpmConfidence();
@@ -1403,8 +1489,10 @@ public class CodaPlaybackService extends MediaSessionService {
                     outTargetSpeed = Math.max(0.94f, Math.min(1.06f, midBpm / outBpm));
                     inStartSpeed = Math.max(0.94f, Math.min(1.06f, midBpm / bestInBpm));
                 } else {
-                    // BPM 差距过大时主动退回人声柔切，避免 iOS 27 式硬接抒情歌翻车
+                    // 速度差距过大时退回短促人声柔切，避免慢歌硬叠快歌发浑
                     autoMixStrategy = "vocal_handoff";
+                    tempoDivergedHard = ratio > 0.24f;
+                    tempoDivergedMild = !tempoDivergedHard;
                 }
             } else if (outConf >= 0.38f && outBpm >= 84f) {
                 // 尚未拿到新歌 BPM 时，保留节奏感 Bass Swap EQ（不变调）
@@ -1416,11 +1504,39 @@ public class CodaPlaybackService extends MediaSessionService {
         }
 
         long rem = Math.max(1200L, getEffectiveDurationMs() - Math.max(0L, exoPlayer.getCurrentPosition()));
-        long wanted = customFadeMs > 0L ? customFadeMs : (smartTransitionSec > 0 ? smartTransitionSec * 1000L : ("beat_match".equals(autoMixStrategy) ? 6200L : 3800L));
+        long autoWanted = "beat_match".equals(autoMixStrategy)
+                ? 6200L
+                : (tempoDivergedHard ? 3400L : (tempoDivergedMild ? 4200L : 3800L));
+        long wanted = customFadeMs > 0L
+                ? (tempoDivergedHard ? Math.min(customFadeMs, 3500L) : customFadeMs)
+                : (smartTransitionSec > 0 ? smartTransitionSec * 1000L : autoWanted);
         crossfadeDurationMs = Math.min(rem - 180L, Math.max(1500L, wanted));
+        // AutoMix 2.2 相位对齐：优先对齐 4 拍小节强拍（25..780ms），窗口不足时平滑退回单拍（25..480ms）
+        long startSeekMs = introTrimMs;
+        long phaseDelayMs = 0L;
+        if ("beat_match".equals(autoMixStrategy) && mainSpectrumProcessor != null && Math.abs(outTargetSpeed - 1.0f) <= 0.06f && preloadedBpmConf >= 0.30f) {
+            if (preloadedFirstBeatMs >= 150L && preloadedFirstBeatMs <= 8000L && preloadedDurationMs > 30000L) {
+                startSeekMs = preloadedFirstBeatMs;
+            }
+            float outBpmNow = mainSpectrumProcessor.getEstimatedBpm();
+            long lastBeatMs = mainSpectrumProcessor.getLastBeatWallMs();
+            long nowWall = System.currentTimeMillis();
+            if (outBpmNow >= 72f && lastBeatMs > 0L && (nowWall - lastBeatMs) < 2500L) {
+                float beatPeriodMs = 60000f / outBpmNow;
+                float elapsedInBeat = (nowWall - lastBeatMs) % beatPeriodMs;
+                long toNextBeat = Math.round(beatPeriodMs - elapsedInBeat);
+                int beatsToBar = mainSpectrumProcessor.getBeatsToNextDownbeat();
+                long toNextBar = toNextBeat + Math.round(beatsToBar * beatPeriodMs);
+                if (beatsToBar > 0 && toNextBar >= 25L && toNextBar <= 780L && rem > (crossfadeDurationMs + toNextBar + 450L)) {
+                    phaseDelayMs = toNextBar;
+                } else if (toNextBeat >= 25L && toNextBeat <= 480L && rem > (crossfadeDurationMs + toNextBeat + 400L)) {
+                    phaseDelayMs = toNextBeat;
+                }
+            }
+        }
         try {
-            if (introTrimMs > 0L) {
-                nextDeckPlayer.seekTo(introTrimMs);
+            if (startSeekMs > 0L) {
+                nextDeckPlayer.seekTo(startSeekMs);
             }
             nextDeckPlayer.setVolume(0f);
             if ("beat_match".equals(autoMixStrategy) && Math.abs(inStartSpeed - 1.0f) > 0.005f) {
@@ -1429,12 +1545,35 @@ public class CodaPlaybackService extends MediaSessionService {
                 nextDeckPlayer.setPlaybackParameters(PlaybackParameters.DEFAULT);
             }
             if (nextSpectrumProcessor != null) {
-                if ("beat_match".equals(autoMixStrategy)) nextSpectrumProcessor.setHpfCutoffHz(320f);
-                else if ("vocal_handoff".equals(autoMixStrategy)) nextSpectrumProcessor.setHpfCutoffHz(180f);
-                else nextSpectrumProcessor.setHpfCutoffHz(0f);
+                if ("beat_match".equals(autoMixStrategy)) {
+                    nextSpectrumProcessor.setHpfCutoffHz(320f);
+                    nextSpectrumProcessor.setLpfCutoffHz(6200f);
+                } else if ("vocal_handoff".equals(autoMixStrategy)) {
+                    nextSpectrumProcessor.setHpfCutoffHz(180f);
+                    nextSpectrumProcessor.setLpfCutoffHz(7500f);
+                } else {
+                    nextSpectrumProcessor.setHpfCutoffHz(0f);
+                    nextSpectrumProcessor.setLpfCutoffHz(0f);
+                }
             }
-            nextDeckPlayer.setPlayWhenReady(true);
-            mainHandler.post(crossfadeStepRunnable);
+            if (phaseDelayMs > 0L) {
+                final Runnable launch = () -> {
+                    pendingBeatLaunchRunnable = null;
+                    if (!crossfading || nextDeckPlayer == null || exoPlayer == null) return;
+                    crossfadeStartMs = System.currentTimeMillis();
+                    try {
+                        nextDeckPlayer.setPlayWhenReady(true);
+                        mainHandler.post(crossfadeStepRunnable);
+                    } catch (Exception e) {
+                        cancelCrossfade(true);
+                    }
+                };
+                pendingBeatLaunchRunnable = launch;
+                mainHandler.postDelayed(launch, phaseDelayMs);
+            } else {
+                nextDeckPlayer.setPlayWhenReady(true);
+                mainHandler.post(crossfadeStepRunnable);
+            }
         } catch (Exception e) {
             cancelCrossfade(true);
         }
@@ -1454,6 +1593,7 @@ public class CodaPlaybackService extends MediaSessionService {
         ExoPlayer promotedDeck = nextDeckPlayer;
         nextDeckPlayer = null;
         cancelActivePreScan();
+        cancelActiveOutroScan();
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.setListener(null);
         }
@@ -1472,11 +1612,12 @@ public class CodaPlaybackService extends MediaSessionService {
         } catch (Exception ignored) {
         }
 
-        // 将已无缝起播的副 Deck 提升为主 Deck 并挂接监听器（归零 HPF 低频避让并平滑恢复原速 1.0x）
+        // 将已无缝起播的副 Deck 提升为主 Deck 并挂接监听器（归零 HPF/LPF 并平滑恢复原速 1.0x）
         exoPlayer = promotedDeck;
         attachMainPlayerListener(exoPlayer);
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.setHpfCutoffHz(0f);
+            mainSpectrumProcessor.setLpfCutoffHz(0f);
         }
         if ("beat_match".equals(autoMixStrategy) && Math.abs(inStartSpeed - 1.0f) > 0.005f) {
             inRecoveryFromSpeed = inStartSpeed;
@@ -1605,10 +1746,10 @@ public class CodaPlaybackService extends MediaSessionService {
                 remForInterval = rem;
                 if (dur > 25000L && rem > 1200L) {
                     if (smartTransitionSec == -1) {
-                        // AutoMix 2.0 双策略自适应（吸取五大 App 实测结论）：
-                        // - 静音死尾：2.0s 快切去冷场
-                        // - 强鼓点稳定 BPM（bassRatio 高 + 置信度高）：走 Apple Music 式 6.2s 慢慢变速靠拢 + Bass Swap 对拍
-                        // - 抒情慢歌 / 人声弱尾：侦测「上一句收住（rms 下降且人声活跃度回落）」触发 3.6s 轻盈人声柔切，完整保住新歌开场
+                        // AutoMix 2.2：临近曲尾 42s 预扫当前歌尾奏收声点与死寂尾起点（每首歌仅一次）
+                        if (dur > 35000L && rem <= 42000L && !currentTrackId.equals(outroScanTrackId)) {
+                            scheduleCurrentOutroScan(currentTrackId, currentAudioUrl, currentReferer, currentUserAgent, dur);
+                        }
                         float rmsDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -12f;
                         float refDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getIntegratedRmsDb() : -20f;
                         float vocalAct = mainSpectrumProcessor != null ? mainSpectrumProcessor.getVocalActivity() : 0.6f;
@@ -1617,7 +1758,13 @@ public class CodaPlaybackService extends MediaSessionService {
                         boolean isBeatTrack = bpmConf >= 0.38f && estBpm >= 84f;
                         boolean deadSilence = rmsDb < -44f;
                         boolean phraseEnded = (rmsDb < (refDb - 9.5f) && vocalAct < 0.42f) || rmsDb < -42f;
-                        if (rem <= 16000L && deadSilence) {
+                        long preTailSil = currentOutroTailSilenceMs;
+                        long preVocalEnd = currentOutroVocalEndMs;
+                        if (preTailSil > 0L && pos >= (preTailSil - 300L) && rem <= 22000L) {
+                            startCrossfadeToPreloaded(2000L, "silence_trim");
+                        } else if (preVocalEnd > 0L && pos >= (preVocalEnd - 150L) && rem <= 18000L && !isBeatTrack) {
+                            startCrossfadeToPreloaded(3600L, "vocal_handoff");
+                        } else if (rem <= 16000L && deadSilence) {
                             quietOutroSinceMs = 0L;
                             if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
                             if ((System.currentTimeMillis() - silenceTailSinceMs) >= 260L) {
@@ -2508,6 +2655,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 String url = intent.getStringExtra("url");
                 if (url != null && url.startsWith("http")) {
                     cancelCrossfade(true);
+                    cancelActiveOutroScan();
                     cancelPendingErrorRetry();
                     consecutiveBackgroundSkipCount = 0;
                     playbackErrorRetryCount = 0;
@@ -2651,6 +2799,7 @@ public class CodaPlaybackService extends MediaSessionService {
                     // 关掉交叉淡化时只终止正在进行的淡化，保留已预缓冲的下一首用于后台无缝连播
                     cancelCrossfade(false);
                     cancelActivePreScan();
+                    cancelActiveOutroScan();
                 } else if (smartTransitionSec == -1 && nextDeckPlayer != null && !preloadedAudioUrl.isEmpty() && preloadedBpm <= 0f) {
                     scheduleNextDeckBeatScan(preloadedTrackId, preloadedAudioUrl, preloadedReferer, preloadedUserAgent, preloadedDurationMs);
                 }
@@ -2702,6 +2851,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 }
             } else if (ACTION_STOP.equals(action)) {
                 cancelCrossfade(true);
+                cancelActiveOutroScan();
                 softFadeInActive = false;
                 inRecoveryActive = false;
                 mainHandler.removeCallbacks(softFadeInRunnable);
@@ -2761,6 +2911,7 @@ public class CodaPlaybackService extends MediaSessionService {
             networkCallback = null;
         }
         cancelActivePreScan();
+        cancelActiveOutroScan();
         cancelCrossfade(true);
         releaseLoudnessEnhancer();
         releaseWakeLockSafely();

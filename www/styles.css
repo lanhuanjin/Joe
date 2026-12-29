@@ -6295,6 +6295,20 @@ html.ime-open .locate-playing-fab,
   outline: none !important;
   box-shadow: none !important;
   -webkit-tap-highlight-color: transparent !important;
+  /* 独立隔离播放键 SVG 变形与回弹重绘区域，彻底杜绝下方音量/下载/更多图标被连带重栅格化闪烁 */
+  contain: layout style paint;
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+#volumeTriggerBtn,
+#downloadTrackBtn,
+#moreActionTriggerBtn {
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 .full-play-main-btn:hover,
 .full-play-main-btn:active,
@@ -6579,13 +6593,13 @@ html.ime-open .locate-playing-fab,
   right: 0;
   bottom: 4px;
   overflow-y: auto;
-  padding: 24px 12% 36% 24px;
+  padding: var(--lyrics-pad-top, 24px) 22px var(--lyrics-pad-bottom, 420px) 22px;
   opacity: 0;
   pointer-events: none;
   transform: translate3d(0, 16px, 0);
   transition: opacity 0.32s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.4s cubic-bezier(0.22, 1, 0.36, 1);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 84%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 3.8%, #000 80%, transparent 98%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 3.8%, #000 80%, transparent 98%);
   z-index: 5;
 }
 .full-player-overlay.lyrics-mode .lyrics-scroll-stage {
@@ -6593,23 +6607,34 @@ html.ime-open .locate-playing-fab,
   pointer-events: auto;
   transform: translate3d(0, 0, 0);
 }
-/* 统一字号 + 纯 GPU transform/opacity 景深层次（中心区零 blur 重分配，仅远行 .far 轻度柔焦，锁定移动端 120fps） */
+/* 纯 GPU 120fps Apple Music 大字号排版（零 filter:blur 动画重绘，仅用 transform/opacity 表达景深层次） */
 .lyric-line {
   --line-y: 0px;
-  --line-scale: 0.89;
-  --line-opacity: 0.34;
-  padding: 10px 0;
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.46;
-  color: var(--text-muted);
+  --line-scale: 0.92;
+  --line-opacity: 0.14;
+  padding: 12px 0;
+  font-size: 23.5px;
+  font-weight: 800;
+  line-height: 1.32;
+  letter-spacing: -0.02em;
+  color: rgba(var(--lyric-word-rgb, 255, 255, 255), 0.38);
   contain: layout style;
   transform-origin: left center;
   transform: translate3d(0, var(--line-y), 0) scale(var(--line-scale));
   filter: none;
   opacity: var(--line-opacity);
+  transition: color 0.24s ease;
+}
+.lyric-line.active,
+.lyric-line.near,
+.lyric-line.dist-2 {
   will-change: transform, opacity;
-  transition: color 0.32s ease;
+}
+@media (max-height: 680px) {
+  .lyric-line {
+    font-size: 22px;
+    padding: 10px 0;
+  }
 }
 .lyric-line-text {
   display: inline;
@@ -6623,11 +6648,11 @@ html.ime-open .locate-playing-fab,
   background-image: linear-gradient(
     90deg,
     rgba(var(--lyric-word-rgb, 255, 255, 255), 1) 0%,
-    rgba(var(--lyric-word-rgb, 255, 255, 255), 1) 40%,
-    rgba(var(--lyric-word-rgb, 255, 255, 255), 0.30) 58%,
-    rgba(var(--lyric-word-rgb, 255, 255, 255), 0.30) 100%
+    rgba(var(--lyric-word-rgb, 255, 255, 255), 1) 44%,
+    rgba(var(--lyric-word-rgb, 255, 255, 255), 0.38) 56%,
+    rgba(var(--lyric-word-rgb, 255, 255, 255), 0.38) 100%
   );
-  background-size: 260% 100%;
+  background-size: 230% 100%;
   background-position: var(--lw-bgx, 100%) 0;
   background-repeat: no-repeat;
   -webkit-background-clip: text;
@@ -6639,6 +6664,15 @@ html.ime-open .locate-playing-fab,
   transform: translate3d(0, var(--lw-y, 0px), 0) scale(var(--lw-s, 1));
   will-change: transform;
   transition: none;
+}
+.android-frame[data-theme="light"] .lyric-line-text .lw {
+  background-image: linear-gradient(
+    90deg,
+    rgba(var(--lyric-word-rgb, 15, 23, 42), 1) 0%,
+    rgba(var(--lyric-word-rgb, 15, 23, 42), 1) 44%,
+    rgba(var(--lyric-word-rgb, 15, 23, 42), 0.28) 56%,
+    rgba(var(--lyric-word-rgb, 15, 23, 42), 0.28) 100%
+  );
 }
 /* 仅长音字（dur >= 0.42s）发声时点亮零重绘 opacity 延音柔光副本（全局同时最多 1–2 个字，锁住 120fps） */
 .lyric-line-text .lw.is-sustain::after {
@@ -6742,7 +6776,7 @@ html.ime-open .locate-playing-fab,
   -webkit-text-fill-color: transparent;
 }
 .lyric-line.active {
-  --line-scale: 1.04;
+  --line-scale: 1;
   --line-opacity: 1;
   filter: none;
   color: var(--text-main);
@@ -6767,29 +6801,32 @@ html.ime-open .locate-playing-fab,
   color: var(--text-main) !important;
   -webkit-text-fill-color: var(--text-main) !important;
 }
-/* 空间景深分级：中心 5 行（active / near / dist-2）零 blur 重分配纯 GPU 缩放+透明层次，仅远行 .far 轻微 1.2px 景深 */
+/* Apple Music 递进景深虚化：相邻行清晰可读带微柔焦，远行逐级虚化淡退；30fps 省电模式自动去模糊 */
 .lyric-line.near {
-  --line-scale: 0.93;
-  --line-opacity: 0.54;
+  --line-scale: 0.965;
+  --line-opacity: 0.44;
   filter: none;
   color: var(--text-sub);
 }
 .lyric-line.dist-2 {
-  --line-scale: 0.89;
-  --line-opacity: 0.34;
+  --line-scale: 0.94;
+  --line-opacity: 0.26;
   filter: none;
   color: var(--text-sub);
 }
 .lyric-line.far {
-  --line-scale: 0.86;
-  --line-opacity: 0.20;
-  filter: blur(1.2px);
+  --line-scale: 0.92;
+  --line-opacity: 0.14;
+  filter: none;
+}
+.android-frame[data-fps="30"] .lyric-line:not(.active) {
+  filter: none !important;
 }
 /* 用户手指主动滑动浏览歌词时，瞬间清晰去模糊以便提前阅读 */
 .lyrics-scroll-stage.lyrics-browsing .lyric-line:not(.active) {
   filter: none !important;
-  opacity: 0.78 !important;
-  transform: translate3d(0, 0, 0) scale(0.96) !important;
+  opacity: 0.80 !important;
+  transform: translate3d(0, 0, 0) scale(0.97) !important;
 }
 
 /* =========================================================================
@@ -6815,9 +6852,10 @@ html.ime-open .locate-playing-fab,
 }
 .full-player-overlay.lyrics-mode.lyrics-immersive .lyrics-scroll-stage {
   bottom: calc(-1 * var(--full-controls-h, 206px));
-  padding: 22px 10% 80px 24px;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 82%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 7%, #000 82%, transparent 100%);
+  /* 保持垂直居中留白变量，绝不覆写为 22px / 80px（确保从第 1 句到最后 1 句都能滚到视觉正中！） */
+  padding: var(--lyrics-pad-top, 24px) 22px var(--lyrics-pad-bottom, 420px) 22px;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 3.8%, #000 78%, transparent 95%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 3.8%, #000 78%, transparent 95%);
 }
 #fullTopHeader {
   transition: opacity 0.36s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
@@ -7287,12 +7325,13 @@ html.ime-open .locate-playing-fab,
   display: table;
   width: fit-content;
   max-width: 100%;
-  margin-top: 4px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.48;
+  margin-top: 6px;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.44;
+  letter-spacing: -0.005em;
   color: var(--text-sub);
-  opacity: 0.78;
+  opacity: 0.72;
   cursor: pointer;
   transition: opacity 0.32s ease, color 0.32s ease;
 }
@@ -9286,6 +9325,11 @@ html.ime-open .locate-playing-fab,
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+.mini-notice-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mini-notice.show {
   opacity: 1;
