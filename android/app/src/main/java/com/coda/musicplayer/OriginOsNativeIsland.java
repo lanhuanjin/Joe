@@ -198,7 +198,9 @@ public class OriginOsNativeIsland {
                     } finally {
                         try { Shizuku.unbindUserService(args, this, true); } catch (Throwable ignored) {}
                     }
-                    final boolean finalOk = sceneOk || walkmanOk;
+                    final boolean finalSceneOk = sceneOk;
+                    final boolean finalWalkmanOk = walkmanOk;
+                    final boolean finalOk = finalSceneOk || finalWalkmanOk;
                     MAIN_HANDLER.post(() -> {
                         MAIN_HANDLER.removeCallbacks(timeoutTask);
                         if (settled[0]) return;
@@ -208,9 +210,9 @@ public class OriginOsNativeIsland {
                             String detailMsg;
                             if (!enable) {
                                 detailMsg = "已关闭 vivo 系统原生原子岛注册";
-                            } else if (sceneOk && walkmanOk) {
+                            } else if (finalSceneOk && finalWalkmanOk) {
                                 detailMsg = "已成功注册 vivo 系统原生原子岛 + 原子随身听白名单（重启持久有效）！";
-                            } else if (walkmanOk) {
+                            } else if (finalWalkmanOk) {
                                 detailMsg = "已写入原子随身听白名单；OriginOS 7 请同时在「设置 → 通知与状态栏 → 原子岛」勾选允许 JoeFree";
                             } else {
                                 detailMsg = "已注册原子岛场景；如控制中心未显示，请在「设置 → 通知与状态栏 → 原子岛/音源」手动勾选 JoeFree";
