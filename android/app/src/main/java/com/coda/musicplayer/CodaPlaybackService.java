@@ -1104,18 +1104,19 @@ public class CodaPlaybackService extends MediaSessionService {
     private boolean tryEnqueueGaplessIfReady() {
         if (smartTransitionSec != -1 || repeatOneMode || crossfading) return false;
         if (!gaplessEnqueuedTrackId.isEmpty() || exoPlayer == null || !isPlayerEffectivelyPlaying(exoPlayer)) return false;
-        if (!outroScanCompleted || !currentTrackId.equals(outroScanTrackId) || !currentOutroContinuous) return false;
+        if (!outroScanCompleted || !currentTrackId.equals(outroScanTrackId)) return false;
         if (!preloadedScanCompleted || preloadedTrackId.isEmpty() || preloadedTrackId.equals(currentTrackId)) return false;
         if (!preloadedAudioUrl.startsWith("http")) return false;
 
+        // AutoMix 4.2：任何无尾静音且无衰落的曲目（含母带连续专辑、以及末尾自然收住的曲目），只要下一首开头无明显死寂空白，
+        // 统一走单 ExoPlayer 原生 addMediaSource 0ms 采样级无隙直连，彻底消除双 Deck 冷启动导致的 ~1 秒空档！
         String curAlb = normalizeAlbumKey(currentAlbum);
         String nextAlb = normalizeAlbumKey(preloadedAlbum);
         boolean sameAlbum = !curAlb.isEmpty() && curAlb.equals(nextAlb);
-        String curArt = normalizePrimaryArtistKey(currentArtist);
-        String nextArt = normalizePrimaryArtistKey(preloadedArtist);
-        boolean sameArtist = !curArt.isEmpty() && curArt.equals(nextArt);
-        boolean nextStartsImmediately = preloadedIntroOffsetMs <= 450L && preloadedIntroRmsDb >= -34f;
-        if (!sameAlbum && !sameArtist && !nextStartsImmediately) {
+        boolean noDecayOrSilenceTail = currentOutroContinuous
+                || (currentOutroCriticalFadeMs == 0L && currentOutroTailSilenceMs == 0L);
+        boolean nextNoLongDeadHead = preloadedIntroOffsetMs < 200L;
+        if (!noDecayOrSilenceTail || (!sameAlbum && !nextNoLongDeadHead)) {
             return false;
         }
 
@@ -1310,9 +1311,9 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (tryEnqueueGaplessIfReady()) {
                     return;
                 }
-                // AutoMix 4.1：仅在检测到真正 >= 650ms 死寂空白（已预留 180ms 安全边）时才预停靠，完整保留轻柔前奏
+                // AutoMix 4.2：跳过 >=150ms 纯编码器数字死寂头（-62dBFS，保留 20ms 边缘）或 >=650ms 死寂空白（-50dBFS，保留 180ms 边缘），不裁轻柔前奏
                 if (nextDeckPlayer != null && !crossfading && preloadedDurationMs > 25000L) {
-                    long parkMs = (res.introSilenceMs >= 450L && res.introSilenceMs <= 2200L) ? res.introSilenceMs : 0L;
+                    long parkMs = (res.introSilenceMs >= 120L && res.introSilenceMs <= 2200L) ? res.introSilenceMs : 0L;
                     if (parkMs > 0L && Math.abs(parkMs - preloadedParkedPosMs) > 120L) {
                         try {
                             preloadedReady = false;
@@ -1798,7 +1799,7 @@ public class CodaPlaybackService extends MediaSessionService {
         // AutoMix 2.0 双策略参数核算：
         // 1) beat_match（Apple Music 式慢慢变速对拍）：优先使用后台 MediaCodec 预扫得到的真实 inBpm + 半/倍速对齐，安全钳位 ±6% 不变调
         // 2) vocal_handoff（网易云式上一句收住再开口）：保持 1.0x 原速 + 轻 EQ 避让，保护新歌开场完整性
-        final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 450L && preloadedIntroOffsetMs <= 2200L)
+        final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 120L && preloadedIntroOffsetMs <= 2200L)
                 ? preloadedIntroOffsetMs : 0L;
         boolean tempoDivergedHard = false;
         boolean tempoDivergedMild = false;
@@ -1841,7 +1842,7 @@ public class CodaPlaybackService extends MediaSessionService {
             }
         }
 
-        long rem = Math.max(1200L, getEffectiveDurationMs() - Math.max(0L, exoPlayer.getCurrentPosition()));
+        long rem = Math.max(250L, getEffectiveDurationMs() - Math.max(0L, exoPlayer.getCurrentPosition()));
         // AutoMix 3.0：12 音 Chroma 调性兼容度决策（和谐允许 7.2s/4.8s 长叠；调性打架主动改为 2.4s 干脆快切）
         float chromaSim = (smartTransitionSec == -1)
                 ? AutoMixPreScanner.chromaSimilarity(currentOutroChroma, preloadedIntroChroma)
@@ -1863,12 +1864,12 @@ public class CodaPlaybackService extends MediaSessionService {
                     ? Math.min(customFadeMs, 2800L)
                     : (tempoDivergedHard ? Math.min(customFadeMs, 3400L) : customFadeMs))
                 : (smartTransitionSec > 0 ? smartTransitionSec * 1000L : autoWanted);
-        long fadeMinFloor = "silence_trim".equals(autoMixStrategy) ? 200L : (smartTransitionSec == -1 ? 900L : 1500L);
-        crossfadeDurationMs = Math.min(rem - 100L, Math.max(fadeMinFloor, wanted));
+        long fadeMinFloor = "silence_trim".equals(autoMixStrategy) ? 160L : (smartTransitionSec == -1 ? 900L : 1500L);
+        crossfadeDurationMs = Math.min(Math.max(120L, rem - 60L), Math.max(fadeMinFloor, wanted));
         // AutoMix 3.1：不再在淡出瞬间强制 seekTo 几秒外的新歌（会打断预缓冲造成静音断档），直接沿用预停靠位置起播
         long startSeekMs = (preloadedParkedPosMs >= 0L) ? preloadedParkedPosMs : introTrimMs;
         long phaseDelayMs = 0L;
-        if ("beat_match".equals(autoMixStrategy) && mainSpectrumProcessor != null && Math.abs(outTargetSpeed - 1.0f) <= 0.06f && preloadedBpmConf >= 0.30f) {
+        if ("beat_match".equals(autoMixStrategy) && rem > 2500L && mainSpectrumProcessor != null && Math.abs(outTargetSpeed - 1.0f) <= 0.06f && preloadedBpmConf >= 0.30f) {
             float outBpmNow = mainSpectrumProcessor.getEstimatedBpm();
             long lastBeatMs = mainSpectrumProcessor.getLastBeatWallMs();
             long nowWall = System.currentTimeMillis();
@@ -1876,11 +1877,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 float beatPeriodMs = 60000f / outBpmNow;
                 float elapsedInBeat = (nowWall - lastBeatMs) % beatPeriodMs;
                 long toNextBeat = Math.round(beatPeriodMs - elapsedInBeat);
-                int beatsToBar = mainSpectrumProcessor.getBeatsToNextDownbeat();
-                long toNextBar = toNextBeat + Math.round(beatsToBar * beatPeriodMs);
-                if (beatsToBar > 0 && toNextBar >= 25L && toNextBar <= 780L && rem > (crossfadeDurationMs + toNextBar + 450L)) {
-                    phaseDelayMs = toNextBar;
-                } else if (toNextBeat >= 25L && toNextBeat <= 480L && rem > (crossfadeDurationMs + toNextBeat + 400L)) {
+                if (toNextBeat >= 25L && toNextBeat <= 320L && rem > (crossfadeDurationMs + toNextBeat + 350L)) {
                     phaseDelayMs = toNextBeat;
                 }
             }
@@ -2134,9 +2131,9 @@ public class CodaPlaybackService extends MediaSessionService {
                 long pos = Math.max(0L, exoPlayer.getCurrentPosition());
                 long rem = dur - pos;
                 remForInterval = rem;
-                if (dur > 18000L && rem > 1200L) {
+                if (dur > 18000L && rem > 250L) {
                     if (smartTransitionSec == -1) {
-                        // AutoMix 4.0：临近曲尾 42s 预扫当前歌尾奏能量包络（仅当有下一首目标时运行，每首歌仅一次）
+                        // AutoMix 4.2：临近曲尾 42s 预扫当前歌尾奏能量包络（仅当有下一首目标时运行，每首歌仅一次）
                         if (rem <= 42000L && !currentTrackId.equals(outroScanTrackId) && (preloadedReady || nextDeckPlayer != null)) {
                             scheduleCurrentOutroScan(currentTrackId, currentAudioUrl, currentReferer, currentUserAgent, dur);
                         }
@@ -2158,14 +2155,14 @@ public class CodaPlaybackService extends MediaSessionService {
                                     // 分流 B：尾奏已不可逆衰减过临界点，跟随真实剩余尾奏长度轻柔滑入下一首
                                     quietOutroSinceMs = 0L;
                                     silenceTailSinceMs = 0L;
-                                    long overlapDur = Math.max(900L, Math.min(rem - 120L, 6500L));
+                                    long overlapDur = Math.max(400L, Math.min(rem - 80L, 6500L));
                                     String strat = (isBeatTrack && overlapDur >= 3200L) ? "beat_match" : "vocal_handoff";
                                     startCrossfadeToPreloaded(overlapDur, strat);
                                 } else if (currentOutroTailSilenceMs > 0L && pos >= currentOutroTailSilenceMs) {
-                                    // 分流 C：真正死寂尾（< -42dBFS）已开始，280ms 防爆音快启，让新歌前奏 100% 完整响亮
+                                    // 分流 C：真正死寂尾已开始（取消 1200ms 死区），220ms 防爆音快启让新歌前奏 100% 无缝响起
                                     quietOutroSinceMs = 0L;
                                     silenceTailSinceMs = 0L;
-                                    long overlapDur = Math.max(200L, Math.min(280L, rem - 100L));
+                                    long overlapDur = Math.max(160L, Math.min(220L, rem - 60L));
                                     startCrossfadeToPreloaded(overlapDur, "silence_trim");
                                 } else {
                                     quietOutroSinceMs = 0L;
@@ -2173,19 +2170,19 @@ public class CodaPlaybackService extends MediaSessionService {
                                 }
                             } else {
                                 // 预扫尚未完成/失败/流媒体不支持 MediaExtractor 时：仅依据实时连续能量衰落，绝不盲按剩几秒抢切！
-                                boolean deadSilence = rmsDb < -42f;
+                                boolean deadSilence = rmsDb < -46f;
                                 boolean sustainedDecay = (rmsDb <= (refDb - 9.5f) && rmsDb < -22f) || rmsDb < -38f;
                                 if (deadSilence) {
                                     quietOutroSinceMs = 0L;
                                     if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
-                                    if ((System.currentTimeMillis() - silenceTailSinceMs) >= 500L) {
-                                        startCrossfadeToPreloaded(Math.max(200L, Math.min(280L, rem - 100L)), "silence_trim");
+                                    if ((System.currentTimeMillis() - silenceTailSinceMs) >= 250L) {
+                                        startCrossfadeToPreloaded(Math.max(160L, Math.min(220L, rem - 60L)), "silence_trim");
                                     }
                                 } else if (sustainedDecay) {
                                     silenceTailSinceMs = 0L;
                                     if (quietOutroSinceMs == 0L) quietOutroSinceMs = System.currentTimeMillis();
                                     if ((System.currentTimeMillis() - quietOutroSinceMs) >= 950L) {
-                                        long overlapDur = Math.max(900L, Math.min(rem - 120L, (isBeatTrack && rem >= 3400L) ? 4200L : 3200L));
+                                        long overlapDur = Math.max(400L, Math.min(rem - 80L, (isBeatTrack && rem >= 3400L) ? 4200L : 3200L));
                                         String strat = (isBeatTrack && overlapDur >= 3200L) ? "beat_match" : "vocal_handoff";
                                         startCrossfadeToPreloaded(overlapDur, strat);
                                     }
@@ -2195,7 +2192,7 @@ public class CodaPlaybackService extends MediaSessionService {
                                 }
                             }
                         }
-                    } else if (preloadedReady && nextDeckPlayer != null && rem <= (smartTransitionSec * 1000L)) {
+                    } else if (preloadedReady && nextDeckPlayer != null && rem > 1200L && rem <= (smartTransitionSec * 1000L)) {
                         startCrossfadeToPreloaded(smartTransitionSec * 1000L, "fixed");
                     }
                 }

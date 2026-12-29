@@ -33,6 +33,7 @@ public final class AutoMixPreScanner {
     private static final long MAX_INTRO_TRIM_MS = 2200L;
     private static final int ONSET_HIST_SIZE = 28;
     private static final float INTRO_ACTIVE_RMS = 0.00316f; // ~ -50 dBFS（仅识别真正的死寂空白，完整保留轻柔钢琴/吉他/渐入前奏）
+    private static final float DIGITAL_DEAD_RMS = 0.00079f; // ~ -62 dBFS（纯编码器/母带数字零静音头，安全全裁仅留 20ms）
     private static final long INTRO_ACTIVE_HOLD_MS = 24L;
     private static final long DEQUEUE_TIMEOUT_US = 12_000L;
     private static final int MAX_WALL_MS = 6500;
@@ -260,6 +261,11 @@ public final class AutoMixPreScanner {
             boolean introFound = false;
             long introActiveAccumFrames = 0L;
             long introCandidateStartMs = 0L;
+            boolean deadFound = false;
+            long deadActiveAccumFrames = 0L;
+            long deadCandidateStartMs = 0L;
+            long digitalDeadTrimMs = 0L;
+            long softIntroTrimMs = 0L;
             long introSilenceMs = 0L;
             long firstBeatMs = 0L;
             long introVocalStartMs = 0L;
@@ -366,6 +372,27 @@ public final class AutoMixPreScanner {
                                     activeRmsCount++;
                                 }
 
+                                if (!deadFound) {
+                                    long curMsDead = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
+                                    if (curMsDead <= MAX_INTRO_TRIM_MS) {
+                                        if (rms >= DIGITAL_DEAD_RMS) {
+                                            if (deadActiveAccumFrames == 0L) deadCandidateStartMs = curMsDead;
+                                            deadActiveAccumFrames += frameCount;
+                                            if (((deadActiveAccumFrames * 1000L) / sampleRateHz) >= 16L) {
+                                                long rawDead = Math.min(MAX_INTRO_TRIM_MS, deadCandidateStartMs);
+                                                digitalDeadTrimMs = rawDead >= 150L ? Math.max(0L, rawDead - 20L) : 0L;
+                                                introSilenceMs = Math.max(digitalDeadTrimMs, softIntroTrimMs);
+                                                deadFound = true;
+                                            }
+                                        } else {
+                                            deadActiveAccumFrames = 0L;
+                                        }
+                                    } else {
+                                        deadFound = true;
+                                        digitalDeadTrimMs = 0L;
+                                    }
+                                }
+
                                 if (!introFound) {
                                     long curMs = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
                                     if (curMs <= MAX_INTRO_TRIM_MS) {
@@ -374,7 +401,8 @@ public final class AutoMixPreScanner {
                                             introActiveAccumFrames += frameCount;
                                             if (((introActiveAccumFrames * 1000L) / sampleRateHz) >= INTRO_ACTIVE_HOLD_MS) {
                                                 long rawSil = Math.min(MAX_INTRO_TRIM_MS, introCandidateStartMs);
-                                                introSilenceMs = rawSil >= 650L ? Math.max(0L, rawSil - 180L) : 0L;
+                                                softIntroTrimMs = rawSil >= 650L ? Math.max(0L, rawSil - 180L) : 0L;
+                                                introSilenceMs = Math.max(digitalDeadTrimMs, softIntroTrimMs);
                                                 introFound = true;
                                             }
                                         } else {
@@ -382,7 +410,8 @@ public final class AutoMixPreScanner {
                                         }
                                     } else {
                                         introFound = true;
-                                        introSilenceMs = 0L;
+                                        softIntroTrimMs = 0L;
+                                        introSilenceMs = Math.max(digitalDeadTrimMs, softIntroTrimMs);
                                     }
                                 }
 
@@ -533,7 +562,7 @@ public final class AutoMixPreScanner {
         final long wallStartMs = System.currentTimeMillis();
         final long tailWindowStartMs = Math.max(0L, durationMs - 26_000L);
         final long clampMinMs = Math.max(0L, durationMs - 22_000L);
-        final long clampMaxMs = Math.max(clampMinMs, durationMs - 750L);
+        final long clampMaxMs = Math.max(clampMinMs, durationMs - 300L);
         final int maxBuckets = 160; // 250ms/桶，覆盖最多 40s
         final float[] bucketRms = new float[maxBuckets];
         final float[] bucketMid = new float[maxBuckets];
@@ -703,17 +732,23 @@ public final class AutoMixPreScanner {
             }
             if (peakRms < 0.02f) return OutroResult.empty();
 
-            // 1) 从末尾往前找连续死寂尾（< -42 dBFS ≈ 0.0079，至少 3 桶 = 750ms）
+            // 1) 从末尾往前找连续死寂尾（< -42 dBFS 需 >= 3 桶 = 750ms；纯数字零 < -60 dBFS 放宽至 >= 2 桶 = 500ms）
             final float silenceThresh = 0.0079f;
+            final float digitalZeroThresh = 0.0010f;
             int firstSilentIdx = bucketCount;
+            int digitalZeroTailCount = 0;
             for (int i = bucketCount - 1; i >= 0; i--) {
                 if (bucketRms[i] <= silenceThresh) {
                     firstSilentIdx = i;
+                    if (digitalZeroTailCount == (bucketCount - 1 - i) && bucketRms[i] <= digitalZeroThresh) {
+                        digitalZeroTailCount++;
+                    }
                 } else {
                     break;
                 }
             }
-            boolean hasTrailingSilence = firstSilentIdx < bucketCount && (bucketCount - firstSilentIdx) >= 3;
+            boolean hasTrailingSilence = firstSilentIdx < bucketCount
+                    && ((bucketCount - firstSilentIdx) >= 3 || digitalZeroTailCount >= 2);
             long tailSilenceStartMs = 0L;
             if (hasTrailingSilence) {
                 long cand = bucketTsMs[firstSilentIdx];
