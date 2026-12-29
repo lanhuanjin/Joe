@@ -1186,6 +1186,11 @@ public final class NativeStreamResolver {
         return null;
     }
 
+    private static String primaryArtist(String artist) {
+        if (artist == null) return "";
+        return artist.split("[/,&、]")[0].trim();
+    }
+
     private static String normText(String s) {
         if (s == null) return "";
         StringBuilder sb = new StringBuilder(s.length());
