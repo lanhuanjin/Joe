@@ -389,6 +389,7 @@ public class CodaPlaybackService extends MediaSessionService {
     private volatile long preloadedVocalStartMs = 0L;
     private volatile float preloadedIntroRmsDb = -60f;
     private volatile float preloadedIntroOpenRmsDb = -60f;
+    private volatile long preloadedIntroAudibleMs = 0L;
     private volatile float[] preloadedIntroChroma = null;
     private volatile Runnable pendingBeatLaunchRunnable = null;
     private volatile long preScanGeneration = 0L;
@@ -402,6 +403,7 @@ public class CodaPlaybackService extends MediaSessionService {
     private volatile long currentOutroCriticalFadeMs = 0L;
     private volatile float currentOutroRefDb = -60f;
     private volatile float currentOutroLast2sDb = -60f;
+    private volatile long currentOutroActualEndMs = 0L;
     private volatile boolean outroScanCompleted = false;
     private volatile boolean preloadedScanCompleted = false;
     private volatile String outroScanTrackId = "";
@@ -470,10 +472,22 @@ public class CodaPlaybackService extends MediaSessionService {
         String b = toTitle != null ? toTitle : "?";
         if (a.length() > 10) a = a.substring(0, 10);
         if (b.length() > 10) b = b.substring(0, 10);
+        long durDiag = getEffectiveDurationMs();
+        float cfRem = currentOutroCriticalFadeMs > 0L ? (durDiag - currentOutroCriticalFadeMs) / 1000f : -1f;
+        float tsRem = currentOutroTailSilenceMs > 0L ? (durDiag - currentOutroTailSilenceMs) / 1000f : -1f;
+        float aeDiff = currentOutroActualEndMs > 0L ? (durDiag - currentOutroActualEndMs) / 1000f : -1f;
+        long nextPosDiag = -1L;
+        if (nextDeckPlayer != null) {
+            try {
+                nextPosDiag = Math.max(0L, nextDeckPlayer.getCurrentPosition());
+            } catch (Exception ignored) {
+            }
+        }
         sLastTransitionDiag = String.format(
                 Locale.US,
-                "%s→%s | %s | rem=%.1fs | cur=%.0f | tail=%.0f | open=%.0f/body=%.0f | lift=+%.1f | trim=%d | w=%d | s=%s",
-                a, b, lane, Math.max(0L, remMs) / 1000f, curDb, tailDb, openDb, bodyDb, liftDb, Math.max(0L, trimMs), Math.max(0L, waitMs),
+                "%s→%s | %s | rem=%.1fs cf=%.1f ts=%.1f ae=%.1f | cur=%.0f | tail=%.0f | open=%.0f/body=%.0f | lift=+%.1f | trim=%d/aud=%d/np=%d | w=%d | s=%s",
+                a, b, lane, Math.max(0L, remMs) / 1000f, cfRem, tsRem, aeDiff, curDb, tailDb, openDb, bodyDb, liftDb,
+                Math.max(0L, trimMs), Math.max(0L, preloadedIntroAudibleMs), nextPosDiag, Math.max(0L, waitMs),
                 preloadedScanCompleted ? "ok" : "none"
         );
     }
@@ -1099,6 +1113,7 @@ public class CodaPlaybackService extends MediaSessionService {
         preloadedVocalStartMs = 0L;
         preloadedIntroRmsDb = -60f;
         preloadedIntroOpenRmsDb = -60f;
+        preloadedIntroAudibleMs = 0L;
         preloadedIntroChroma = null;
         preloadedParkedPosMs = -1L;
         preloadedScanCompleted = false;
@@ -1121,6 +1136,7 @@ public class CodaPlaybackService extends MediaSessionService {
         currentOutroCriticalFadeMs = 0L;
         currentOutroRefDb = -60f;
         currentOutroLast2sDb = -60f;
+        currentOutroActualEndMs = 0L;
         outroScanCompleted = false;
         outroScanTrackId = "";
     }
@@ -1367,6 +1383,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 currentOutroCriticalFadeMs = res.criticalFadeMs;
                 currentOutroRefDb = res.outroRefDb;
                 currentOutroLast2sDb = res.last2sDb;
+                currentOutroActualEndMs = res.actualEndMs;
                 outroScanCompleted = true;
                 tryEnqueueGaplessIfReady();
             });
@@ -1400,6 +1417,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 preloadedVocalStartMs = res.introVocalStartMs;
                 preloadedIntroRmsDb = res.introRmsDb;
                 preloadedIntroOpenRmsDb = res.introOpenRmsDb;
+                preloadedIntroAudibleMs = res.introAudibleMs;
                 preloadedIntroChroma = res.introChroma;
                 preloadedScanCompleted = true;
                 // 若当前曲目已被识别为母带级连续尾奏，立即走单 ExoPlayer 0ms 无缝直连，不再做副 Deck 偏移预停靠
@@ -2280,6 +2298,15 @@ public class CodaPlaybackService extends MediaSessionService {
                                     silenceTailSinceMs = 0L;
                                     long overlapDur = Math.max(160L, Math.min(220L, rem - 60L));
                                     startCrossfadeToPreloaded(overlapDur, "silence_trim");
+                                } else if (rem <= 14000L && rmsDb <= -46f) {
+                                    // AutoMix 4.9 兜底：若预扫时间戳因 VBR/容器元数据偏差导致 pos 尚未走到 criticalFadeMs，
+                                    // 但此刻尾奏已真实进入 <-46dBFS 死寂连续 250ms，立即 160–260ms 快启，绝不死等空档！
+                                    quietOutroSinceMs = 0L;
+                                    if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
+                                    if ((System.currentTimeMillis() - silenceTailSinceMs) >= 250L) {
+                                        long fastDur = Math.max(160L, Math.min(260L, rem - 80L));
+                                        startCrossfadeToPreloaded(fastDur, "silence_trim");
+                                    }
                                 } else {
                                     quietOutroSinceMs = 0L;
                                     silenceTailSinceMs = 0L;

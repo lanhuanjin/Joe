@@ -53,14 +53,16 @@ public final class AutoMixPreScanner {
         public final float introRmsDb;
         /** AutoMix 4.5：真正开头 0–4.5s 的立体声均方根响度（不含 15s 后爆发的鼓点/主唱，用于精准触发 Intro Lift） */
         public final float introOpenRmsDb;
+        /** AutoMix 4.9：首个达到 -42dBFS（连续 24ms）的可听音符位置（ms，诊断区分数字零 vs 极轻底噪空档） */
+        public final long introAudibleMs;
         public final float[] introChroma;
 
         public ScanResult(float bpm, float confidence, long introSilenceMs) {
-            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, -60f, null);
+            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, -60f, 0L, null);
         }
 
         public ScanResult(float bpm, float confidence, long introSilenceMs, long firstBeatMs) {
-            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, -60f, null);
+            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, -60f, 0L, null);
         }
 
         public ScanResult(
@@ -72,7 +74,7 @@ public final class AutoMixPreScanner {
                 float introRmsDb,
                 float[] introChroma
         ) {
-            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introRmsDb, introChroma);
+            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introRmsDb, 0L, introChroma);
         }
 
         public ScanResult(
@@ -85,6 +87,20 @@ public final class AutoMixPreScanner {
                 float introOpenRmsDb,
                 float[] introChroma
         ) {
+            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introOpenRmsDb, 0L, introChroma);
+        }
+
+        public ScanResult(
+                float bpm,
+                float confidence,
+                long introSilenceMs,
+                long firstBeatMs,
+                long introVocalStartMs,
+                float introRmsDb,
+                float introOpenRmsDb,
+                long introAudibleMs,
+                float[] introChroma
+        ) {
             this.bpm = bpm;
             this.confidence = confidence;
             this.introSilenceMs = introSilenceMs;
@@ -92,11 +108,12 @@ public final class AutoMixPreScanner {
             this.introVocalStartMs = introVocalStartMs;
             this.introRmsDb = introRmsDb;
             this.introOpenRmsDb = introOpenRmsDb;
+            this.introAudibleMs = introAudibleMs;
             this.introChroma = introChroma;
         }
 
         public static ScanResult empty() {
-            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, -60f, null);
+            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, -60f, 0L, null);
         }
     }
 
@@ -115,13 +132,15 @@ public final class AutoMixPreScanner {
         public final float outroRefDb;
         /** 最后 2 秒平均响度（dBFS） */
         public final float last2sDb;
+        /** AutoMix 4.9：实测解码最后一帧时间戳（ms，核对容器 durationMs 与真实尾帧差） */
+        public final long actualEndMs;
 
         public OutroResult(long vocalEndMs, long tailSilenceStartMs) {
-            this(vocalEndMs, tailSilenceStartMs, -60f, null, false, 0L, 0L, -60f, -60f);
+            this(vocalEndMs, tailSilenceStartMs, -60f, null, false, 0L, 0L, -60f, -60f, 0L);
         }
 
         public OutroResult(long vocalEndMs, long tailSilenceStartMs, float outroRmsDb, float[] outroChroma) {
-            this(vocalEndMs, tailSilenceStartMs, outroRmsDb, outroChroma, false, 0L, 0L, outroRmsDb, outroRmsDb);
+            this(vocalEndMs, tailSilenceStartMs, outroRmsDb, outroChroma, false, 0L, 0L, outroRmsDb, outroRmsDb, 0L);
         }
 
         public OutroResult(
@@ -135,6 +154,21 @@ public final class AutoMixPreScanner {
                 float outroRefDb,
                 float last2sDb
         ) {
+            this(vocalEndMs, tailSilenceStartMs, outroRmsDb, outroChroma, continuousTail, fadeStartMs, criticalFadeMs, outroRefDb, last2sDb, 0L);
+        }
+
+        public OutroResult(
+                long vocalEndMs,
+                long tailSilenceStartMs,
+                float outroRmsDb,
+                float[] outroChroma,
+                boolean continuousTail,
+                long fadeStartMs,
+                long criticalFadeMs,
+                float outroRefDb,
+                float last2sDb,
+                long actualEndMs
+        ) {
             this.vocalEndMs = vocalEndMs;
             this.tailSilenceStartMs = tailSilenceStartMs;
             this.outroRmsDb = outroRmsDb;
@@ -144,10 +178,11 @@ public final class AutoMixPreScanner {
             this.criticalFadeMs = criticalFadeMs;
             this.outroRefDb = outroRefDb;
             this.last2sDb = last2sDb;
+            this.actualEndMs = actualEndMs;
         }
 
         public static OutroResult empty() {
-            return new OutroResult(0L, 0L, -60f, null, false, 0L, 0L, -60f, -60f);
+            return new OutroResult(0L, 0L, -60f, null, false, 0L, 0L, -60f, -60f, 0L);
         }
     }
 
@@ -284,6 +319,10 @@ public final class AutoMixPreScanner {
             long digitalDeadTrimMs = 0L;
             long softIntroTrimMs = 0L;
             long introSilenceMs = 0L;
+            boolean audibleFound = false;
+            long audibleAccumFrames = 0L;
+            long audibleCandidateStartMs = 0L;
+            long introAudibleMs = 0L;
             long firstBeatMs = 0L;
             long introVocalStartMs = 0L;
             long introVocalAccumMs = 0L;
@@ -452,6 +491,24 @@ public final class AutoMixPreScanner {
                                     }
                                 }
 
+                                if (!audibleFound) {
+                                    long curMsAud = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
+                                    if (curMsAud <= 8000L) {
+                                        if (rms >= 0.0079f) { // ~ -42 dBFS 首个明显可听音符
+                                            if (audibleAccumFrames == 0L) audibleCandidateStartMs = curMsAud;
+                                            audibleAccumFrames += frameCount;
+                                            if (((audibleAccumFrames * 1000L) / sampleRateHz) >= INTRO_ACTIVE_HOLD_MS) {
+                                                introAudibleMs = audibleCandidateStartMs;
+                                                audibleFound = true;
+                                            }
+                                        } else {
+                                            audibleAccumFrames = 0L;
+                                        }
+                                    } else {
+                                        audibleFound = true;
+                                    }
+                                }
+
                                 if (introVocalStartMs == 0L) {
                                     long curMs = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
                                     long chunkMs = Math.max(1L, (frameCount * 1000L) / sampleRateHz);
@@ -529,6 +586,7 @@ public final class AutoMixPreScanner {
                     introVocalStartMs,
                     introRmsDb,
                     introOpenRmsDb,
+                    audibleFound ? introAudibleMs : 0L,
                     normalizeChroma(introChromaAcc)
             );
         } catch (Throwable ignored) {
@@ -958,7 +1016,8 @@ public final class AutoMixPreScanner {
                     fadeStartMs,
                     criticalFadeMs,
                     tailRefDb,
-                    last2sDb
+                    last2sDb,
+                    actualEndMs
             );
         } catch (Throwable ignored) {
             return OutroResult.empty();
