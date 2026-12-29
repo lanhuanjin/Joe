@@ -1283,10 +1283,10 @@
                 </svg>
               </button>
             </div>
-            <div class="mt-3 space-y-1 min-h-[48px] cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
-              <p id="vinylSingleLyricLine" class="lyric-sweep-active text-[16px] font-semibold leading-snug line-clamp-1"></p>
-              <p id="vinylSingleLyricTrans" class="hidden text-[12.5px] font-medium leading-snug line-clamp-1" style="color: var(--text-sub);"></p>
-              <p id="vinylNextLyricLine" class="text-[13.5px] font-normal leading-snug line-clamp-1 transition-opacity duration-300" style="color: var(--text-muted);"></p>
+            <div class="vinyl-lyric-preview mt-3 cursor-pointer" onclick="event.stopPropagation(); toggleLyricsMode()">
+              <p id="vinylSingleLyricLine" class="vinyl-lyric-line-main lyric-sweep-active text-[16px] font-semibold truncate"></p>
+              <p id="vinylSingleLyricTrans" class="vinyl-lyric-line-trans hidden text-[12.5px] font-medium truncate" style="color: var(--text-sub);"></p>
+              <p id="vinylNextLyricLine" class="vinyl-lyric-line-next text-[13.5px] font-normal truncate transition-opacity duration-300" style="color: var(--text-muted);"></p>
             </div>
           </div>
 

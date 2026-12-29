@@ -11090,6 +11090,7 @@ let vinylHandoffBusyAnims = [];
 
 function cancelVinylHandoffAnims() {
   state.heroFlightActive = false;
+  if (typeof cancelLyricsCarrierAnim === 'function') cancelLyricsCarrierAnim();
   const rootEl = document.getElementById('appRoot');
   if (rootEl) rootEl.classList.remove('is-hero-flying');
   vinylHandoffBusyAnims.forEach((a) => { try { a.cancel(); } catch (_) {} });
@@ -15572,37 +15573,17 @@ function applyMenuOriginFromTrigger(menuEl, triggerOrEvent, fallbackBtnId) {
    9. 真 FLIP 零误差弧线黑胶飞入/收回 + 下拉手势收回 + 歌词左上角缩黑胶联动
    ========================================================================= */
 let currentHeroAnim = null;
+let activeLyricsCarrierAnim = null;
+
+function cancelLyricsCarrierAnim() {
+  if (activeLyricsCarrierAnim) {
+    try { activeLyricsCarrierAnim.cancel(); } catch (_) {}
+    activeLyricsCarrierAnim = null;
+  }
+}
 
 function computeLyricsCornerTransform() {
-  const carrier = document.getElementById('fullVinylCarrier');
-  const stage = document.getElementById('fullStageArea');
-  if (!carrier || !stage) return '';
-
-  const prevTransform = carrier.style.transform;
-  carrier.classList.add('no-anim');
-  carrier.style.transform = 'none';
-  const cRect = carrier.getBoundingClientRect();
-  const sRect = stage.getBoundingClientRect();
-  carrier.style.transform = prevTransform;
-  void carrier.offsetWidth;
-  carrier.classList.remove('no-anim');
-
-  // 与 @ui-glass Apple Music 尺度歌词顶栏严格对齐：.lyrics-compact-header (top:0, left:90px, height:78px, padding:11px 0)
-  // 56×56 停靠黑胶/封面垂直居中于 sRect.left + 20（中心点 left+48, top+39）
-  const targetSize = 56;
-  const compactHeader = stage.querySelector('.lyrics-compact-header');
-  const headerMidOffset = (compactHeader && compactHeader.offsetHeight >= 56)
-    ? ((compactHeader.offsetTop || 0) + compactHeader.offsetHeight * 0.5)
-    : 39;
-  const targetCenterX = sRect.left + 20 + targetSize * 0.5;
-  const targetCenterY = sRect.top + headerMidOffset;
-  const curCenterX = cRect.left + cRect.width / 2;
-  const curCenterY = cRect.top + cRect.height / 2;
-  const dx = targetCenterX - curCenterX;
-  const dy = targetCenterY - curCenterY;
-  const scale = targetSize / (cRect.width || 238);
-
-  return 'translate3d(' + dx.toFixed(1) + 'px, ' + dy.toFixed(1) + 'px, 0) scale(' + scale.toFixed(4) + ')';
+  return 'translate3d(0, 0, 0) scale(0.25)';
 }
 
 const LYRICS_IMMERSIVE_DELAY_MS = 1000;
@@ -15659,14 +15640,30 @@ function wakeLyricsControls() {
 function applyLyricsViewTransform(instant) {
   const overlay = document.getElementById('fullPlayerOverlay');
   const carrier = document.getElementById('fullVinylCarrier');
+  const stage = document.getElementById('fullStageArea');
   if (!overlay || !carrier) return;
-  cancelVinylHandoffAnims();
 
-  if (instant) carrier.classList.add('no-anim');
+  const prefersReduced = typeof window !== 'undefined' && window.matchMedia &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const shouldAnimate = !instant && !prefersReduced && !!state.fullPlayerOpen &&
+    typeof carrier.animate === 'function' && !!stage;
+
+  // FLIP First: 在取消旧动画和切换 class 前读取当前视觉坐标（连点折返零跳动）
+  const fromRect = shouldAnimate ? carrier.getBoundingClientRect() : null;
+  const stageRectBefore = shouldAnimate ? stage.getBoundingClientRect() : null;
+  const scaleX = (stageRectBefore && stage.offsetWidth > 0) ? (stageRectBefore.width / stage.offsetWidth) : 1;
+  const scaleY = (stageRectBefore && stage.offsetHeight > 0) ? (stageRectBefore.height / stage.offsetHeight) : 1;
+
+  cancelVinylHandoffAnims();
+  cancelLyricsCarrierAnim();
+
+  // FLIP Last: 清空内联 transform，让纯 CSS 绝对定位（歌词态）或居中稳态（封面态）接管
+  carrier.classList.add('no-anim');
+  carrier.style.transform = '';
+
   if (state.lyricsViewOpen) {
     overlay.classList.add('lyrics-mode');
     setLyricsImmersiveHidden(false);
-    carrier.style.transform = computeLyricsCornerTransform();
     const curTrack = state.queue[state.currentIndex];
     if (state.lyricTransEnabled && curTrack) {
       ensureTrackLyricTranslation(curTrack);
@@ -15677,11 +15674,48 @@ function applyLyricsViewTransform(instant) {
     clearLyricsImmersiveTimer();
     setLyricsImmersiveHidden(false);
     overlay.classList.remove('lyrics-mode', 'lyrics-immersive');
-    carrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
   }
-  if (instant) {
-    void carrier.offsetWidth;
-    carrier.classList.remove('no-anim');
+
+  const toRect = shouldAnimate ? carrier.getBoundingClientRect() : null;
+  void carrier.offsetWidth;
+  carrier.classList.remove('no-anim');
+
+  // FLIP Invert & Play: 纯 GPU WAAPI 过渡，结束后 fill:'none' 零内联残留，永久贴合顶栏锚点
+  if (shouldAnimate && fromRect && toRect && fromRect.width > 10 && toRect.width > 10 && scaleX > 0.1 && scaleY > 0.1) {
+    let fromTransform;
+    let toTransform;
+    if (state.lyricsViewOpen) {
+      const invDx = (fromRect.left - toRect.left) / scaleX;
+      const invDy = (fromRect.top - toRect.top) / scaleY;
+      const invScale = (fromRect.width / toRect.width) * 0.25;
+      fromTransform = 'translate3d(' + invDx.toFixed(2) + 'px, ' + invDy.toFixed(2) + 'px, 0) scale(' + invScale.toFixed(4) + ')';
+      toTransform = 'translate3d(0, 0, 0) scale(0.25)';
+    } else {
+      const invDx = ((fromRect.left + fromRect.width * 0.5) - (toRect.left + toRect.width * 0.5)) / scaleX;
+      const invDy = ((fromRect.top + fromRect.height * 0.5) - (toRect.top + toRect.height * 0.5)) / scaleY;
+      const invScale = fromRect.width / toRect.width;
+      fromTransform = 'translate3d(' + invDx.toFixed(2) + 'px, ' + invDy.toFixed(2) + 'px, 0) scale(' + invScale.toFixed(4) + ')';
+      toTransform = 'translate3d(0, 0, 0) scale(1)';
+    }
+    const dur = state.fpsMode === '30' ? 300 : 420;
+    const anim = carrier.animate(
+      [
+        { transform: fromTransform },
+        { transform: toTransform }
+      ],
+      {
+        duration: dur,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'none'
+      }
+    );
+    activeLyricsCarrierAnim = anim;
+    anim.onfinish = () => {
+      if (activeLyricsCarrierAnim === anim) activeLyricsCarrierAnim = null;
+    };
+    anim.oncancel = () => {
+      if (activeLyricsCarrierAnim === anim) activeLyricsCarrierAnim = null;
+    };
   }
 }
 
@@ -15842,7 +15876,7 @@ function runVinylHeroFlight(opening) {
     setLyricsImmersiveHidden(false);
     overlay.classList.remove('lyrics-mode', 'lyrics-immersive');
     fullCarrier.classList.add('no-anim');
-    fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    fullCarrier.style.transform = '';
     fullCarrier.style.opacity = '0';
     miniDisc.style.opacity = '0';
 
@@ -16055,7 +16089,7 @@ function runSmoothGpuVinylFlight(opening) {
   overlay.style.opacity = '';
 
   if (opening) {
-    fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    fullCarrier.style.transform = '';
     fullCarrier.style.opacity = '0';
     overlay.classList.add('open');
     if (!fullRect) {
@@ -16123,7 +16157,7 @@ function runSmoothGpuVinylFlight(opening) {
     });
     if (opening) {
       fullCarrier.style.opacity = '1';
-      fullCarrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
+      fullCarrier.style.transform = '';
       miniDisc.style.opacity = '';
     } else {
       miniDisc.style.opacity = '';
@@ -25484,7 +25518,7 @@ function updateLocatePlayingFab() {
     if (!horizontalLock) return;
     horizontalLock = false;
     carrier.classList.remove('no-anim');
-    carrier.style.transform = 'translate3d(0, 0, 0) scale(1)';
+    carrier.style.transform = '';
     if (e && Math.abs(dx) > 58) {
       carrier.dataset.swipedAt = String(Date.now());
       nativeBridge.haptic('tick');

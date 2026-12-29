@@ -926,6 +926,11 @@ html.ime-open .bottom-sheet-drawer.open {
   .vinyl-meta-block {
     padding: 6px 20px 6px;
   }
+  .vinyl-lyric-preview {
+    height: 54px;
+    min-height: 54px;
+    max-height: 54px;
+  }
   .full-player-controls {
     padding-top: 4px !important;
     padding-bottom: 14px !important;
@@ -6405,10 +6410,13 @@ html.ime-open .locate-playing-fab,
   overflow: visible;
 }
 .full-vinyl-carrier {
-  width: clamp(168px, min(64vw, 31dvh), 262px);
-  height: clamp(168px, min(64vw, 31dvh), 262px);
+  width: 224px;
+  height: 224px;
+  width: clamp(168px, min(64vw, 31vh), 262px);
+  height: clamp(168px, min(64vw, 31vh), 262px);
   margin: auto;
   transform-origin: center center;
+  transform: translate3d(0, 0, 0) scale(1);
   will-change: transform;
   transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
   flex-shrink: 0;
@@ -6418,6 +6426,22 @@ html.ime-open .locate-playing-fab,
 }
 .full-vinyl-carrier.no-anim {
   transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .full-vinyl-carrier {
+    transition: none;
+  }
+}
+/* 歌词模式左上角 56×56 专辑/黑胶纯 CSS 绝对锚定：与 .lyrics-compact-header (top:0, height:78px, left:90px) 同源对齐，彻底根除高度/歌词/翻译/安全区变化导致的上下漂移 */
+.full-player-overlay.lyrics-mode .full-vinyl-carrier {
+  position: absolute;
+  top: 11px;
+  left: 20px;
+  width: 224px;
+  height: 224px;
+  margin: 0;
+  transform-origin: top left;
+  transform: translate3d(0, 0, 0) scale(0.25);
 }
 
 /* Apple Music 黄金比例歌词顶栏（56×56 封面/黑胶坞 + 78px 顶栏高度 + 17px/14.5px 舒展字号） */
@@ -6503,12 +6527,44 @@ html.ime-open .locate-playing-fab,
   transform: translate3d(0, 0, 0);
 }
 
-/* 唱片模式下方主曲目与单行歌词区（紧贴底部控区留出 ~16–20px 呼吸距，消除 55px 空洞；进入歌词模式时彻底隐藏） */
+/* 唱片模式下方主曲目与单行歌词区（锁定精确高度，消除切句/翻译显隐导致的专辑上下跳动；进入歌词模式时彻底隐藏） */
 .vinyl-meta-block {
   padding: 6px 24px 2px;
+  flex-shrink: 0;
   transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
+.vinyl-meta-block #fullTitleText {
+  line-height: 28px;
+  min-height: 28px;
+}
+.vinyl-meta-block #fullArtistText {
+  line-height: 20px;
+  min-height: 20px;
+}
+.vinyl-lyric-preview {
+  height: 68px;
+  min-height: 68px;
+  max-height: 68px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 4px;
+}
+.vinyl-lyric-line-main {
+  line-height: 22px;
+  min-height: 22px;
+}
+.vinyl-lyric-line-trans {
+  line-height: 17px;
+  min-height: 17px;
+}
+.vinyl-lyric-line-next {
+  line-height: 19px;
+  min-height: 19px;
+}
 .full-player-overlay.lyrics-mode .vinyl-meta-block {
+  margin-top: auto;
   opacity: 0 !important;
   pointer-events: none !important;
   transform: translate3d(0, 12px, 0);
