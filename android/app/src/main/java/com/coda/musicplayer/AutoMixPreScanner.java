@@ -33,7 +33,8 @@ public final class AutoMixPreScanner {
     private static final long MAX_INTRO_TRIM_MS = 2200L;
     private static final int ONSET_HIST_SIZE = 28;
     private static final float INTRO_ACTIVE_RMS = 0.00316f; // ~ -50 dBFS（仅用于计算有效前奏平均响度，绝不裁剪轻柔前奏）
-    private static final float DIGITAL_DEAD_RMS = 0.000316f; // ~ -70 dBFS（仅裁剪真正的纯数字零/编码器填充，保留 30ms 边缘，前奏音乐一个不少）
+    private static final float DIGITAL_DEAD_RMS = 0.00015f; // ~ -76 dBFS（仅裁剪纯编码器数字零，绝不误切极轻雨声/氛围前奏）
+    private static final long MAX_DEAD_HEAD_TRIM_MS = 1200L;
     private static final long INTRO_ACTIVE_HOLD_MS = 24L;
     private static final long DEQUEUE_TIMEOUT_US = 12_000L;
     private static final int MAX_WALL_MS = 6500;
@@ -50,14 +51,16 @@ public final class AutoMixPreScanner {
         public final long firstBeatMs;
         public final long introVocalStartMs;
         public final float introRmsDb;
+        /** AutoMix 4.5：真正开头 0–4.5s 的立体声均方根响度（不含 15s 后爆发的鼓点/主唱，用于精准触发 Intro Lift） */
+        public final float introOpenRmsDb;
         public final float[] introChroma;
 
         public ScanResult(float bpm, float confidence, long introSilenceMs) {
-            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, null);
+            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, -60f, null);
         }
 
         public ScanResult(float bpm, float confidence, long introSilenceMs, long firstBeatMs) {
-            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, null);
+            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, -60f, null);
         }
 
         public ScanResult(
@@ -69,17 +72,31 @@ public final class AutoMixPreScanner {
                 float introRmsDb,
                 float[] introChroma
         ) {
+            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introRmsDb, introChroma);
+        }
+
+        public ScanResult(
+                float bpm,
+                float confidence,
+                long introSilenceMs,
+                long firstBeatMs,
+                long introVocalStartMs,
+                float introRmsDb,
+                float introOpenRmsDb,
+                float[] introChroma
+        ) {
             this.bpm = bpm;
             this.confidence = confidence;
             this.introSilenceMs = introSilenceMs;
             this.firstBeatMs = firstBeatMs;
             this.introVocalStartMs = introVocalStartMs;
             this.introRmsDb = introRmsDb;
+            this.introOpenRmsDb = introOpenRmsDb;
             this.introChroma = introChroma;
         }
 
         public static ScanResult empty() {
-            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, null);
+            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, -60f, null);
         }
     }
 
@@ -275,6 +292,8 @@ public final class AutoMixPreScanner {
             float lpVocMid = 0f;
             double activeRmsSqSum = 0.0;
             int activeRmsCount = 0;
+            double openRmsSqSum = 0.0;
+            int openRmsCount = 0;
             final float[] introChromaAcc = new float[12];
             final float[] chromaBlock = new float[512];
             int chromaPos = 0;
@@ -287,8 +306,14 @@ public final class AutoMixPreScanner {
 
             while (!outputDone) {
                 if ((cancelled != null && cancelled.get())
-                        || Thread.currentThread().isInterrupted()
-                        || (System.currentTimeMillis() - wallStartMs) > MAX_WALL_MS) {
+                        || Thread.currentThread().isInterrupted()) {
+                    return ScanResult.empty();
+                }
+                if ((System.currentTimeMillis() - wallStartMs) > MAX_WALL_MS) {
+                    // AutoMix 4.6：若前 4.5s 开口响度已算出，超时保留已有成果直接收尾，绝不全部丢弃成 -60dB！
+                    if (openRmsCount > 0) {
+                        break;
+                    }
                     return ScanResult.empty();
                 }
 
@@ -345,8 +370,15 @@ public final class AutoMixPreScanner {
                             for (int f = 0; f < frameCount; f += 4) {
                                 int byteOff = f * frameBytes;
                                 if (byteOff + 2 > info.size) break;
-                                float mono = le.getShort(byteOff) / 32768f;
-                                sumSq += mono * mono;
+                                float lSamp = le.getShort(byteOff) / 32768f;
+                                float mono = lSamp;
+                                double power = lSamp * lSamp;
+                                if (channelCount >= 2 && (byteOff + 4) <= info.size) {
+                                    float rSamp = le.getShort(byteOff + 2) / 32768f;
+                                    power = 0.5 * (lSamp * lSamp + rSamp * rSamp);
+                                    mono = 0.5f * (lSamp + rSamp);
+                                }
+                                sumSq += power;
                                 bassLpfState += lpfAlpha * (mono - bassLpfState);
                                 bassSq += bassLpfState * bassLpfState;
                                 lpVocLow += vocLowAlpha * (mono - lpVocLow);
@@ -371,6 +403,11 @@ public final class AutoMixPreScanner {
                                     activeRmsSqSum += rms * rms;
                                     activeRmsCount++;
                                 }
+                                long curMsOpen = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
+                                if (rms >= DIGITAL_DEAD_RMS && curMsOpen >= introSilenceMs && curMsOpen <= (introSilenceMs + 4500L)) {
+                                    openRmsSqSum += rms * rms;
+                                    openRmsCount++;
+                                }
 
                                 if (!deadFound) {
                                     long curMsDead = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
@@ -379,7 +416,7 @@ public final class AutoMixPreScanner {
                                             if (deadActiveAccumFrames == 0L) deadCandidateStartMs = curMsDead;
                                             deadActiveAccumFrames += frameCount;
                                             if (((deadActiveAccumFrames * 1000L) / sampleRateHz) >= 12L) {
-                                                long rawDead = Math.min(MAX_INTRO_TRIM_MS, deadCandidateStartMs);
+                                                long rawDead = Math.min(MAX_DEAD_HEAD_TRIM_MS, deadCandidateStartMs);
                                                 digitalDeadTrimMs = rawDead >= 150L ? Math.max(0L, rawDead - 30L) : 0L;
                                                 introSilenceMs = digitalDeadTrimMs;
                                                 deadFound = true;
@@ -481,6 +518,9 @@ public final class AutoMixPreScanner {
             float introRmsDb = activeRmsCount > 0
                     ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(activeRmsSqSum / activeRmsCount))))
                     : -60f;
+            float introOpenRmsDb = openRmsCount > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(openRmsSqSum / openRmsCount))))
+                    : introRmsDb;
             return new ScanResult(
                     estimatedBpm,
                     bpmConfidence,
@@ -488,6 +528,7 @@ public final class AutoMixPreScanner {
                     firstBeatMs,
                     introVocalStartMs,
                     introRmsDb,
+                    introOpenRmsDb,
                     normalizeChroma(introChromaAcc)
             );
         } catch (Throwable ignored) {

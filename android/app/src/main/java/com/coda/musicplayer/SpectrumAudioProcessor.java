@@ -171,13 +171,13 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         this.midDuckDb = clamped;
     }
 
-    /** AutoMix 4.4：设置偏轻前奏柔和托举增益（0..+4.5dB，搭配软限幅防削波；<=0.05dB 自动归 1.0 零开销直通）。 */
+    /** AutoMix 4.5：设置偏轻前奏柔和托举增益（0..+5.5dB，搭配软限幅防削波；<=0.05dB 自动归 1.0 零开销直通）。 */
     public void setExtraGainDb(float db) {
         if (db <= 0.05f) {
             this.extraGainLin = 1.0f;
             return;
         }
-        float clamped = Math.min(4.5f, db);
+        float clamped = Math.min(5.5f, db);
         this.extraGainLin = (float) Math.pow(10.0, clamped / 20.0);
     }
 
