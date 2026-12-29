@@ -6240,9 +6240,9 @@ function createTrackRowHTML(track, listType, idx, staggerIdx) {
     var isEditorialRow = !!(state.activePlaylistDetail && isEditorialPlaylistDetail(state.activePlaylistDetail));
     var isSwipeableList = !!(state.activePlaylistDetail && state.activePlaylistDetail.mode !== 'artist');
     var leftHeartSlot = '<button type="button" onclick="toggleTrackLikeFromRow(\'' + escapeHTML(track.id) + '\', event)" class="pl-track-left-heart-slot' + (isLikedRow ? ' is-liked' : '') + '" aria-label="' + (isLikedRow ? '取消喜欢' : '喜欢') + '">' + (isLikedRow ? '<svg class="pl-track-left-heart row-liked-heart" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>' : '') + '</button>';
-    var rawRowCover = track.cover || fallbackCover;
+    var rawRowCover = track.cover || isAlbumRow && state.activePlaylistDetail && state.activePlaylistDetail.cover || fallbackCover;
     var rowCoverSrc = isEditorialRow && rawRowCover !== fallbackCover && typeof upgradeCoverUrlForDisplay === 'function' ? upgradeCoverUrlForDisplay(rawRowCover, 180) : rawRowCover;
-    var leadingVisual = isAlbumRow ? '<span class="album-track-num">' + (idx + 1) + '</span>' : isEditorialRow ? '<img src="' + escapeHTML(rowCoverSrc) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover editorial-track-cover w-11 h-11 rounded-[8px] object-cover shrink-0 bg-white/5" loading="lazy" decoding="async" width="44" height="44" />' : '<img src="' + escapeHTML(rowCoverSrc) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover w-12 h-12 rounded-lg object-cover shrink-0 bg-white/5" loading="lazy" decoding="async" width="48" height="48" />';
+    var leadingVisual = isEditorialRow ? '<img src="' + escapeHTML(rowCoverSrc) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover editorial-track-cover w-11 h-11 rounded-[8px] object-cover shrink-0 bg-white/5" loading="lazy" decoding="async" width="44" height="44" />' : '<img src="' + escapeHTML(rowCoverSrc) + '" referrerpolicy="no-referrer" onerror="handleTrackCoverError(this, \'' + escapeHTML(track.id) + '\', \'' + fallbackCover + '\')" alt="" class="pl-track-cover w-12 h-12 rounded-lg object-cover shrink-0 bg-white/5" loading="lazy" decoding="async" width="48" height="48" />';
     var rightSlotHtml = isEditorialRow ? (isCurrent ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>' : '') + '<button type="button" onclick="openMoreActionDrawerForTrack(' + idx + ', event)" class="am-pl-more-btn" aria-label="更多操作">' + '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>' + '</button>' : (isCurrent ? '<div class="queue-eq-bars' + (state.isPlaying ? '' : ' is-paused') + '" aria-label="正在播放"><span></span><span></span><span></span></div>' : '') + '<span class="pl-track-duration tabular-nums">' + durLabel + '</span>';
     var innerRowHtml = '<div data-track-id="' + escapeHTML(track.id) + '" data-track-idx="' + idx + '" onclick="handlePlaylistRowTap(' + idx + ', event)" class="pl-track-row' + (isEditorialRow ? ' editorial-track-row' : '') + (isCurrent ? ' pl-track-row-active' : '') + (!isSwipeableList ? enterCls : '') + '"' + (!isSwipeableList ? enterStyle : '') + '>' + leftHeartSlot + leadingVisual + '<div class="pl-track-meta min-w-0 flex-1">' + '<div class="pl-track-title truncate">' + escapeHTML(track.title) + '</div>' + '<div class="pl-track-artist truncate">' + escapeHTML(isAlbumRow || isEditorialRow ? track.artist || '未知歌手' : subParts.join(' · ')) + '</div>' + '</div>' + '<div class="pl-track-right flex items-center shrink-0">' + rightSlotHtml + '</div>' + '</div>';
     if (!isSwipeableList) return innerRowHtml;
@@ -9365,12 +9365,12 @@ function derivePerceptualAmbientSet(rgbOrOklch, isLight) {
       deep: toRgbStr(Math.min(0.985, _bgL + 0.035), ok.isNeutral ? Math.min(0.004, _bgC) : Math.min(0.028, _bgC * 0.52), ok.h)
     };
   }
-  var bgL = Math.max(0.21, Math.min(0.30, 0.235 + ok.L * 0.07));
-  var bgC = ok.isNeutral ? Math.min(0.008, ok.C) : Math.min(0.105, Math.max(0.014, ok.C * 0.65));
+  var bgL = Math.max(0.24, Math.min(0.35, 0.27 + ok.L * 0.08));
+  var bgC = ok.isNeutral ? Math.min(0.008, ok.C) : Math.min(0.115, Math.max(0.022, ok.C * 0.78));
   return {
-    top: toRgbStr(Math.min(0.41, bgL + 0.11), ok.isNeutral ? Math.min(0.008, bgC) : Math.min(0.138, bgC * 1.28), ok.h),
+    top: toRgbStr(Math.min(0.45, bgL + 0.11), ok.isNeutral ? Math.min(0.008, bgC) : Math.min(0.145, bgC * 1.24), ok.h),
     bg: toRgbStr(bgL, bgC, ok.h),
-    deep: toRgbStr(Math.max(0.125, bgL - 0.085), ok.isNeutral ? Math.min(0.006, bgC) : Math.min(0.058, bgC * 0.55), ok.h)
+    deep: toRgbStr(Math.max(0.165, bgL - 0.08), ok.isNeutral ? Math.min(0.006, bgC) : Math.min(0.088, bgC * 0.78), ok.h)
   };
 }
 function derivePerceptualAmbientBg(rgbOrOklch, isLight) {
@@ -9442,8 +9442,9 @@ function extractDominantOklchPalette(rgbaData, pixelCount) {
     return b.sumW - a.sumW;
   });
 
-  // 黑白/银白/纯中性封面（中性像素 >= 78%）：严格输出纯净中性灰炭色板，绝不幻想紫/棕偏色！
-  if (neutralRatio >= 0.78 || activeBuckets.length === 0) {
+  // 纯黑白/银白封面（中性像素 >= 90%，或主色块占比 < 6%）：保持纯净中性灰炭色板；暗调彩色封面（如 Dawn FM）正常提取主色氛围
+  var topBucketCount = activeBuckets.length > 0 ? activeBuckets[0].count : 0;
+  if (neutralRatio >= 0.90 || activeBuckets.length === 0 || topBucketCount < opaqueCount * 0.06) {
     var nL = neutralCount > 0 ? neutralSumL / neutralCount : 0.45;
     var _dom = {
       L: Math.max(0.28, Math.min(0.66, nL)),
@@ -22088,8 +22089,8 @@ function applyMenuOriginFromTrigger(menuEl, triggerOrEvent, fallbackBtnId) {
               lastHeroScrollP = scrollP;
               plPage.style.setProperty('--hero-scroll-p', scrollP.toFixed(4));
               plPage.classList.toggle('artist-scrolled', isArt && scrollP > 0.68);
-              plPage.classList.toggle('hero-scrolled', (isArt || isEd) && scrollP > 0.68);
             }
+            plPage.classList.toggle('hero-scrolled', isArt && scrollP > 0.68 || isEd && curTop > (det && det.mode === 'album' ? 450 : 430));
             if (Math.abs(pullScale - lastHeroPullScale) >= 0.003 || pullScale === 1 && lastHeroPullScale !== 1) {
               lastHeroPullScale = pullScale;
               plPage.style.setProperty('--hero-pull-scale', pullScale.toFixed(4));

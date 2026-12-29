@@ -3443,60 +3443,15 @@ html.ime-open .locate-playing-fab,
   background: transparent;
   pointer-events: none;
 }
-/* 艺人/歌单页零闪烁四段渐变顶栏护幕（彻底去除 backdrop-filter + mask-image，避免滚过动图时 GPU 瓦片闪烁撕裂） */
+/* 艺人/歌单/专辑页顶栏保持纯净透明：不加实色背景板、不弹歌手/标题名，仅悬浮控件保留正常高斯模糊玻璃 */
 #playlistDetailPage.is-artist-mode .playlist-detail-header::before,
-#playlistDetailPage.is-editorial-list-mode .playlist-detail-header::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: -24px;
-  z-index: -1;
-  pointer-events: none;
-  opacity: 0;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  -webkit-mask-image: none !important;
-  mask-image: none !important;
-  transition: opacity 0.18s ease;
-}
-#playlistDetailPage.is-artist-mode .playlist-detail-header::before {
-  background: linear-gradient(
-    180deg,
-    var(--artist-ambient-top, #1c1d24) 0%,
-    var(--artist-ambient-bg, #16171c) 58%,
-    transparent 100%
-  );
-}
-#playlistDetailPage.is-editorial-list-mode .playlist-detail-header::before {
-  background: linear-gradient(
-    180deg,
-    var(--editorial-ambient-top, #1f2026) 0%,
-    var(--editorial-ambient-bg, #18191e) 58%,
-    transparent 100%
-  );
-}
-.android-frame[data-theme="light"] #playlistDetailPage.is-artist-mode .playlist-detail-header::before {
-  background: linear-gradient(
-    180deg,
-    var(--artist-ambient-top, #ebedf3) 0%,
-    var(--artist-ambient-bg, #f2f2f7) 58%,
-    transparent 100%
-  );
-}
-.android-frame[data-theme="light"] #playlistDetailPage.is-editorial-list-mode .playlist-detail-header::before {
-  background: linear-gradient(
-    180deg,
-    var(--editorial-ambient-top, #ebedf3) 0%,
-    var(--editorial-ambient-bg, #f2f2f7) 58%,
-    transparent 100%
-  );
-}
+#playlistDetailPage.is-editorial-list-mode .playlist-detail-header::before,
 #playlistDetailPage.is-artist-mode.artist-scrolled .playlist-detail-header::before,
 #playlistDetailPage.is-artist-mode.hero-scrolled .playlist-detail-header::before,
 #playlistDetailPage.is-editorial-list-mode.hero-scrolled .playlist-detail-header::before {
-  opacity: 1;
+  display: none !important;
+  opacity: 0 !important;
+  background: none !important;
 }
 #playlistDetailPage.is-artist-mode .playlist-detail-header button,
 #playlistDetailPage.is-editorial-list-mode .playlist-detail-header button {
@@ -3572,29 +3527,13 @@ html.ime-open .locate-playing-fab,
   transform: scale(0.86);
 }
 #playlistDetailPage.is-artist-mode #plDetailTopTitle,
-#playlistDetailPage.is-editorial-list-mode #plDetailTopTitle {
-  opacity: 0;
-  transform: translate3d(0, 5px, 0);
-  transition: opacity 0.2s ease, transform 0.22s ease;
-}
+#playlistDetailPage.is-editorial-list-mode #plDetailTopTitle,
 #playlistDetailPage.is-artist-mode.artist-scrolled #plDetailTopTitle,
 #playlistDetailPage.is-artist-mode.hero-scrolled #plDetailTopTitle,
 #playlistDetailPage.is-editorial-list-mode.hero-scrolled #plDetailTopTitle {
-  opacity: 1;
-  transform: translate3d(0, 0, 0);
-}
-@supports (opacity: clamp(0, 1, 1)) {
-  #playlistDetailPage.is-artist-mode .playlist-detail-header::before,
-  #playlistDetailPage.is-editorial-list-mode .playlist-detail-header::before {
-    opacity: clamp(0, calc((var(--hero-scroll-p, 0) - 0.62) / 0.30), 1);
-    transition: none;
-  }
-  #playlistDetailPage.is-artist-mode #plDetailTopTitle,
-  #playlistDetailPage.is-editorial-list-mode #plDetailTopTitle {
-    opacity: clamp(0, calc((var(--hero-scroll-p, 0) - 0.78) / 0.20), 1);
-    transform: translate3d(0, calc((1 - clamp(0, calc((var(--hero-scroll-p, 0) - 0.78) / 0.20), 1)) * 6px), 0);
-    transition: none;
-  }
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
 }
 #playlistDetailPage.is-artist-mode #plDetailSearchWrap,
 #playlistDetailPage.is-editorial-list-mode #plDetailSearchWrap {
@@ -4191,28 +4130,112 @@ html.ime-open .locate-playing-fab,
   line-height: 1.2;
   color: var(--text-main);
 }
+/* 专辑详情模式（.is-album-mode）：严格还原 Apple Music 居中圆角方封名片 + 全幅主题渐变 + 曲目封面名片 */
+#playlistDetailPage.is-album-mode.is-editorial-list-mode {
+  background: linear-gradient(
+    180deg,
+    var(--editorial-ambient-top, #273847) 0%,
+    var(--editorial-ambient-bg, #1f2e3b) 46%,
+    var(--editorial-ambient-deep, #15212b) 100%
+  ) !important;
+}
+.android-frame[data-theme="light"] #playlistDetailPage.is-album-mode.is-editorial-list-mode {
+  background: linear-gradient(
+    180deg,
+    var(--editorial-ambient-top, #dfe7ef) 0%,
+    var(--editorial-ambient-bg, #ecf1f6) 46%,
+    var(--editorial-ambient-deep, #f5f7fa) 100%
+  ) !important;
+}
+#playlistDetailPage.is-album-mode #editorialListHero .editorial-hero-visual {
+  width: 100%;
+  height: auto;
+  margin: 0;
+  padding: calc(var(--safe-top) + 60px) 0 18px;
+  overflow: visible;
+}
+#playlistDetailPage.is-album-mode #editorialListHero .editorial-hero-fade,
+#playlistDetailPage.is-album-mode #editorialListHero .editorial-hero-halo {
+  display: none !important;
+}
+#playlistDetailPage.is-album-mode #editorialListHero .editorial-hero-img {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  width: clamp(220px, 60vw, 256px);
+  height: clamp(220px, 60vw, 256px);
+  border-radius: 12px;
+  object-fit: cover;
+  object-position: center center;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  box-shadow:
+    0 20px 46px rgba(0, 0, 0, 0.38),
+    0 4px 12px rgba(0, 0, 0, 0.22),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  transform-origin: center center;
+  transform: scale(var(--hero-pull-scale, 1));
+}
+.android-frame[data-theme="light"] #playlistDetailPage.is-album-mode #editorialListHero .editorial-hero-img {
+  box-shadow:
+    0 16px 36px rgba(15, 23, 42, 0.16),
+    0 3px 10px rgba(15, 23, 42, 0.08),
+    inset 0 0 0 0.5px rgba(15, 23, 42, 0.08);
+}
+#playlistDetailPage.is-album-mode #editorialListHero .editorial-hero-copy {
+  margin-top: 0;
+  padding: 0 22px;
+}
 #playlistDetailPage.is-album-mode .editorial-hero-title {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  padding: 0 8px;
+  padding: 0 6px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 .editorial-hero-artist-link {
   display: none;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  margin: 4px auto 0;
-  font-size: 15px;
-  font-weight: 600;
+  margin: 3px auto 0;
+  font-size: 16px;
+  font-weight: 500;
   line-height: 1.3;
-  color: var(--accent-blue);
-  max-width: 90%;
+  color: rgba(255, 255, 255, 0.84);
+  max-width: 92%;
+}
+.android-frame[data-theme="light"] .editorial-hero-artist-link {
+  color: rgba(15, 23, 42, 0.74);
 }
 #playlistDetailPage.is-album-mode .editorial-hero-artist-link:not(.hidden) {
   display: inline-flex;
+}
+#playlistDetailPage.is-album-mode .editorial-hero-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.62);
+}
+.android-frame[data-theme="light"] #playlistDetailPage.is-album-mode .editorial-hero-sub {
+  color: rgba(15, 23, 42, 0.55);
+}
+#playlistDetailPage.is-album-mode .editorial-hero-actions {
+  margin-top: 16px;
+  margin-bottom: 18px;
+}
+#playlistDetailPage.is-album-mode #plDetailTrackList {
+  border-top: 0.5px solid rgba(255, 255, 255, 0.14);
+  padding-top: 6px;
+}
+.android-frame[data-theme="light"] #playlistDetailPage.is-album-mode #plDetailTrackList {
+  border-top: 0.5px solid rgba(15, 23, 42, 0.10);
 }
 .editorial-hero-sub {
   font-size: 12.5px;
