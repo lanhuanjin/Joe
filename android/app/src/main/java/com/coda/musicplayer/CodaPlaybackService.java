@@ -458,6 +458,7 @@ public class CodaPlaybackService extends MediaSessionService {
             String toTitle,
             String lane,
             long remMs,
+            float curDb,
             float tailDb,
             float openDb,
             float bodyDb,
@@ -471,8 +472,8 @@ public class CodaPlaybackService extends MediaSessionService {
         if (b.length() > 10) b = b.substring(0, 10);
         sLastTransitionDiag = String.format(
                 Locale.US,
-                "%s→%s | %s | rem=%.1fs | tail=%.0f | open=%.0f/body=%.0f | lift=+%.1f | trim=%d | w=%d | s=%s",
-                a, b, lane, Math.max(0L, remMs) / 1000f, tailDb, openDb, bodyDb, liftDb, Math.max(0L, trimMs), Math.max(0L, waitMs),
+                "%s→%s | %s | rem=%.1fs | cur=%.0f | tail=%.0f | open=%.0f/body=%.0f | lift=+%.1f | trim=%d | w=%d | s=%s",
+                a, b, lane, Math.max(0L, remMs) / 1000f, curDb, tailDb, openDb, bodyDb, liftDb, Math.max(0L, trimMs), Math.max(0L, waitMs),
                 preloadedScanCompleted ? "ok" : "none"
         );
     }
@@ -1283,7 +1284,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 mainSpectrumProcessor.setExtraGainDb(0f);
             }
         }
-        recordTransitionDiag(prevTitle, nextTitle, "gapless", 0L, snapTailDb, snapIntroDb, snapIntroDb, liftDb, 0L, 0L);
+        recordTransitionDiag(prevTitle, nextTitle, "gapless", 0L, snapTailDb, snapTailDb, snapIntroDb, snapIntroDb, liftDb, 0L, 0L);
         syncSpectrumProcessorState();
 
         currentTrackId = swappedId;
@@ -1717,7 +1718,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 }
             }
             long elapsed = System.currentTimeMillis() - crossfadeStartMs;
-            float progress = Math.max(0f, Math.min(1f, (float) elapsed / Math.max(400L, crossfadeDurationMs)));
+            float progress = Math.max(0f, Math.min(1f, (float) elapsed / Math.max(160L, crossfadeDurationMs)));
             // S 型 Smoothstep 映射 + 更柔缓的前段切入坡度，新歌轻盈滑入不抢拍不突兀
             float smooth = progress * progress * (3f - 2f * progress);
             // AutoMix 4.4：彻底删除压低新歌前奏的 0.75x 衰减！新歌满度 1.0 透明进入，偏轻前奏另由 PCM 软限幅托举
@@ -1984,12 +1985,14 @@ public class CodaPlaybackService extends MediaSessionService {
                 nextSpectrumProcessor.setLpfCutoffHz(0f);
                 nextSpectrumProcessor.setExtraGainDb(computedLiftDb);
             }
+            float curDbNow = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -60f;
             recordTransitionDiag(
                     currentTitle,
                     preloadedTitle,
                     autoMixStrategy,
                     rem,
-                    currentOutroLast2sDb > -55f ? currentOutroLast2sDb : (mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -60f),
+                    curDbNow,
+                    currentOutroLast2sDb > -55f ? currentOutroLast2sDb : curDbNow,
                     openDbForLift,
                     preloadedIntroRmsDb,
                     computedLiftDb,
@@ -2255,17 +2258,19 @@ public class CodaPlaybackService extends MediaSessionService {
                                     silenceTailSinceMs = 0L;
                                 } else if (currentOutroCriticalFadeMs > 0L && pos >= currentOutroCriticalFadeMs) {
                                     // 分流 B：尾奏已不可逆跌破 -32dB。
-                                    // AutoMix 4.6：若最后 2s 已几乎死寂（<-40dB）或紧接着就是真空白尾（<=2.5s），改为 260–450ms 利落快启，绝不拖 3.8–4.9s 慢淡入把新歌前奏拖小！
+                                    // AutoMix 4.8：仅以“此刻真实已死寂”（rmsDb <= -44dB 或已到达 tailSilenceStartMs）触发 160–260ms 快启，
+                                    // 绝不再拿未来 2s 的 last2sDb / 提前 2.5s 预判把仍在衰落的钢琴/混响尾音生硬砍断！
                                     quietOutroSinceMs = 0L;
                                     silenceTailSinceMs = 0L;
-                                    boolean tailAlmostSilent = (currentOutroLast2sDb > -90f && currentOutroLast2sDb <= -40f)
-                                            || rmsDb <= -42f
-                                            || (currentOutroTailSilenceMs > 0L && (currentOutroTailSilenceMs - pos) <= 2500L);
-                                    if (tailAlmostSilent) {
+                                    boolean rightNowSilent = rmsDb <= -44f
+                                            || (currentOutroTailSilenceMs > 0L && pos >= currentOutroTailSilenceMs);
+                                    if (rightNowSilent) {
                                         long fastDur = Math.max(160L, Math.min(260L, rem - 80L));
                                         startCrossfadeToPreloaded(fastDur, "silence_trim");
                                     } else {
-                                        long overlapDur = Math.max(400L, Math.min(rem - 80L, 2400L));
+                                        float openDbCheck = preloadedIntroOpenRmsDb > -55f ? preloadedIntroOpenRmsDb : preloadedIntroRmsDb;
+                                        long targetOverlap = openDbCheck >= -16f ? 1500L : 2000L;
+                                        long overlapDur = Math.max(400L, Math.min(rem - 80L, targetOverlap));
                                         String strat = (isBeatTrack && preloadedBpmConf >= 0.30f && overlapDur >= 1800L) ? "beat_match" : "vocal_handoff";
                                         startCrossfadeToPreloaded(overlapDur, strat);
                                     }
@@ -2880,7 +2885,9 @@ public class CodaPlaybackService extends MediaSessionService {
                             float openDbEnded = preloadedIntroOpenRmsDb > -55f ? preloadedIntroOpenRmsDb : preloadedIntroRmsDb;
                             float liftEnded = (smartTransitionSec == -1) ? computeIntroLiftDb(openDbEnded) : 0f;
                             introLiftFromDb = liftEnded;
+                            float curDbEnded = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -60f;
                             recordTransitionDiag(currentTitle, preloadedTitle, "ended-swap", 0L,
+                                    curDbEnded,
                                     currentOutroLast2sDb > -55f ? currentOutroLast2sDb : currentOutroRmsDb,
                                     openDbEnded, preloadedIntroRmsDb, liftEnded, Math.max(0L, preloadedParkedPosMs), 0L);
                         }
@@ -2888,7 +2895,8 @@ public class CodaPlaybackService extends MediaSessionService {
                         return;
                     }
                     if (!nativeQueue.isEmpty() && advanceNativeQueue(1, true)) {
-                        recordTransitionDiag(currentTitle, "?", "ended-resolve", 0L, currentOutroLast2sDb, -60f, -60f, 0f, 0L, 0L);
+                        float curDbRes = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -60f;
+                        recordTransitionDiag(currentTitle, "?", "ended-resolve", 0L, curDbRes, currentOutroLast2sDb, -60f, -60f, 0f, 0L, 0L);
                         return;
                     }
                     tickRunning = false;

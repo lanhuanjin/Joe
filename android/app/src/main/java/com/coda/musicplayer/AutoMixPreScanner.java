@@ -728,11 +728,18 @@ public final class AutoMixPreScanner {
                             for (int f = 0; f < frameCount; f += 4) {
                                 int byteOff = f * frameBytes;
                                 if (byteOff + 2 > info.size) break;
-                                float mono = le.getShort(byteOff) / 32768f;
+                                float lSamp = le.getShort(byteOff) / 32768f;
+                                float mono = lSamp;
+                                double power = lSamp * lSamp;
+                                if (channelCount >= 2 && (byteOff + 4) <= info.size) {
+                                    float rSamp = le.getShort(byteOff + 2) / 32768f;
+                                    power = 0.5 * (lSamp * lSamp + rSamp * rSamp);
+                                    mono = 0.5f * (lSamp + rSamp);
+                                }
                                 lpLow += alphaLow * (mono - lpLow);
                                 lpMid += alphaMid * (mono - lpMid);
                                 float mid = lpMid - lpLow;
-                                accSq += mono * mono;
+                                accSq += power;
                                 accMidSq += mid * mid;
                                 outroChromaBlock[outroChromaPos++] = lpMid;
                                 if (outroChromaPos >= outroChromaBlock.length) {
