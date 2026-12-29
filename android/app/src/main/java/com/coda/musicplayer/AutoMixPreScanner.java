@@ -922,12 +922,17 @@ public final class AutoMixPreScanner {
                     && (tailRefDb - last2sDb) <= 7.0f
                     && (tailRefDb - last750msDb) <= 8.0f;
 
-            // 4) 查找真正不可逆的「绝对低电平收尾临界点」(fadeStartMs / criticalFadeMs)
-            //    严禁用副歌响度减 -9dB 抢切 -17..-26dBFS 的正常器乐尾奏！仅在真正跌破 -32dBFS 且不再回弹时才标记衰减临界点。
+            // 4) AutoMix 5.0：查找真正不可逆的「听感尾音将尽临界点」(fadeStartMs / criticalFadeMs)
+            //    - 仅当歌曲末尾确实走向死寂（hasTrailingSilence 或末尾 0.75s <= -35dBFS）时，才在尾音衰减进入最后 2.5s 内且跌破听感临界点
+            //      （-25.5 dBFS 与 0.38*tailRefRms 取较小值，保底 -32 dBFS，且零回弹）时无缝切入，彻底消除 -25..-42dB 漫长余音造成的 1.5s 空档期！
+            //    - 若末尾无死寂（稳态轻柔收尾），维持严格的 -32/-30dBFS 保守门限，绝不提前切掉正常尾奏。
             long fadeStartMs = 0L;
             long criticalFadeMs = 0L;
-            if (!continuousTail && bodyEndIdx >= 6 && tailRefRms >= 0.025f) {
-                float fullThresh = 0.0501f; // ~ -26 dBFS（确认此前确实在正常演奏）
+            if (!continuousTail && bodyEndIdx >= 5 && tailRefRms >= 0.025f) {
+                boolean provenDyingEnd = hasTrailingSilence || last750msDb <= -35.0f;
+                float fullThresh = provenDyingEnd
+                        ? Math.min(0.0891f, Math.max(0.0501f, tailRefRms * 0.50f))
+                        : 0.0501f;
                 int lastFullIdx = -1;
                 for (int i = bodyEndIdx - 1; i >= 0; i--) {
                     if (bucketRms[i] >= fullThresh) {
@@ -935,39 +940,20 @@ public final class AutoMixPreScanner {
                         break;
                     }
                 }
-                if (lastFullIdx >= 0 && lastFullIdx < bodyEndIdx - 3) {
+                int minDecayBuckets = provenDyingEnd ? 2 : 4;
+                if (lastFullIdx >= 0 && lastFullIdx <= bodyEndIdx - minDecayBuckets) {
                     int critIdx = -1;
-                    // 主门槛：平滑能量真正跌破绝对 -32.0 dBFS（0.0251）且后续直到结尾不再反弹超过 -28.0 dBFS（0.0398）
-                    float critThresh = 0.0251f;
-                    float reboundMax = 0.0398f;
-                    for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
-                        float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
-                        float smooth = (bucketRms[i] + nextRms) * 0.5f;
-                        if (smooth <= critThresh && (bucketCount - i) >= 3) {
-                            boolean rebounded = false;
-                            for (int j = i + 1; j < bodyEndIdx; j++) {
-                                if (bucketRms[j] > reboundMax) {
-                                    rebounded = true;
-                                    break;
-                                }
-                            }
-                            if (!rebounded) {
-                                critIdx = i;
-                                break;
-                            }
-                        }
-                    }
-                    // 次门槛（极轻渐弱收尾）：末尾 0.75s <= -34.0 dBFS 且衰减 >= 1.0s，找首次跌破 -30.0 dBFS 且不回弹超过 -27.5 dBFS 的点
-                    if (critIdx < 0 && last750msDb <= -34.0f && (bodyEndIdx - lastFullIdx - 1) >= 4) {
-                        float softCrit = 0.0316f;
-                        float softRebound = 0.0422f;
-                        for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
+                    if (provenDyingEnd) {
+                        float critThresh = Math.min(0.0531f, Math.max(0.0251f, tailRefRms * 0.38f));
+                        float reboundMax = Math.max(0.0668f, critThresh * 1.35f);
+                        int searchStart = Math.max(lastFullIdx + 1, bodyEndIdx - 10);
+                        for (int i = searchStart; i < bodyEndIdx; i++) {
                             float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
                             float smooth = (bucketRms[i] + nextRms) * 0.5f;
-                            if (smooth <= softCrit && (bucketCount - i) >= 3) {
+                            if (smooth <= critThresh && (bucketCount - i) >= 2) {
                                 boolean rebounded = false;
                                 for (int j = i + 1; j < bodyEndIdx; j++) {
-                                    if (bucketRms[j] > softRebound) {
+                                    if (bucketRms[j] > reboundMax) {
                                         rebounded = true;
                                         break;
                                     }
@@ -975,6 +961,47 @@ public final class AutoMixPreScanner {
                                 if (!rebounded) {
                                     critIdx = i;
                                     break;
+                                }
+                            }
+                        }
+                    } else {
+                        float critThresh = 0.0251f;
+                        float reboundMax = 0.0398f;
+                        for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
+                            float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
+                            float smooth = (bucketRms[i] + nextRms) * 0.5f;
+                            if (smooth <= critThresh && (bucketCount - i) >= 3) {
+                                boolean rebounded = false;
+                                for (int j = i + 1; j < bodyEndIdx; j++) {
+                                    if (bucketRms[j] > reboundMax) {
+                                        rebounded = true;
+                                        break;
+                                    }
+                                }
+                                if (!rebounded) {
+                                    critIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                        if (critIdx < 0 && last750msDb <= -34.0f && (bodyEndIdx - lastFullIdx - 1) >= 4) {
+                            float softCrit = 0.0316f;
+                            float softRebound = 0.0422f;
+                            for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
+                                float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
+                                float smooth = (bucketRms[i] + nextRms) * 0.5f;
+                                if (smooth <= softCrit && (bucketCount - i) >= 3) {
+                                    boolean rebounded = false;
+                                    for (int j = i + 1; j < bodyEndIdx; j++) {
+                                        if (bucketRms[j] > softRebound) {
+                                            rebounded = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!rebounded) {
+                                        critIdx = i;
+                                        break;
+                                    }
                                 }
                             }
                         }
