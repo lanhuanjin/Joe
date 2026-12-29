@@ -1311,7 +1311,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (tryEnqueueGaplessIfReady()) {
                     return;
                 }
-                // AutoMix 4.2：跳过 >=150ms 纯编码器数字死寂头（-62dBFS，保留 20ms 边缘）或 >=650ms 死寂空白（-50dBFS，保留 180ms 边缘），不裁轻柔前奏
+                // AutoMix 4.3：仅跳过 >=150ms 的 -70dBFS 纯数字零/编码器填充（留 30ms 边缘），任何轻柔前奏 100% 从 0ms 完整播放
                 if (nextDeckPlayer != null && !crossfading && preloadedDurationMs > 25000L) {
                     long parkMs = (res.introSilenceMs >= 120L && res.introSilenceMs <= 2200L) ? res.introSilenceMs : 0L;
                     if (parkMs > 0L && Math.abs(parkMs - preloadedParkedPosMs) > 120L) {
@@ -1626,49 +1626,43 @@ public class CodaPlaybackService extends MediaSessionService {
                 crossfadeMatchGain = crossfadeMatchGain * 0.85f + dynGain * 0.15f;
             }
             float matchNow = crossfadeMatchGain + (1f - crossfadeMatchGain) * smooth;
-            float volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
-            // AutoMix 4.1：恢复标准等功率正弦淡入（移除 ^1.15 二次压暗），保证新歌前奏从头到尾清澈饱满
-            float volIn = targetUserVolume * (float) Math.sin(smooth * Math.PI * 0.5) * matchNow;
+            float volOut;
+            float volIn;
+            if ("fixed".equals(autoMixStrategy)) {
+                // 手动固定 4s/6s/8s 档位：维持经典对称等功率 S 曲线
+                volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
+                volIn = targetUserVolume * (float) Math.sin(smooth * Math.PI * 0.5) * matchNow;
+            } else if ("silence_trim".equals(autoMixStrategy)) {
+                // 死寂尾极速柔启（~160ms 防爆音）：前奏第 1 个音符满度直出，零空白零吞音
+                float inQuick = (float) (1.0 - Math.pow(1.0 - progress, 2.8));
+                volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
+                volIn = targetUserVolume * (float) Math.sin(inQuick * Math.PI * 0.5) * matchNow;
+            } else {
+                // AutoMix 4.3 · 零损完整前奏（Full-Intro Seamless）混音曲线：
+                // 新歌前奏 10% 即达 ~37%、20% 即达 ~64%、35% 即达 ~87%、50% 即达 ~97%，每一拍前奏音乐一个不少、饱满清晰；
+                // 旧歌尾奏同步温柔退让并加深中频避让，尾奏余韵自然收完在底层，无缝丝滑不打架！
+                float inShape = (float) (1.0 - Math.pow(1.0 - progress, 2.6));
+                float outShape = (float) Math.pow(progress, 0.90);
+                volOut = targetUserVolume * (float) Math.cos(outShape * Math.PI * 0.5);
+                volIn = targetUserVolume * (float) Math.sin(inShape * Math.PI * 0.5) * matchNow;
+            }
 
-            // 分频 EQ 交叉避让：
-            // - beat_match（节奏对拍）：轻度避让退场旧歌低频，新歌仅轻切 180Hz/11kHz 并在前半程早早打开，保留完整律动
-            // - vocal_handoff / silence_trim：对新歌前奏零滤波（全频透明直通），只温和避让退场旧歌
+            // 分频 EQ 避让：AutoMix 所有模式下对新歌前奏 100% 零滤波全频直通（不削一赫兹低音/高音），仅温和让开退场旧歌！
             if (mainSpectrumProcessor != null && nextSpectrumProcessor != null) {
-                if ("beat_match".equals(autoMixStrategy)) {
-                    float outP = Math.max(0f, Math.min(1f, (progress - 0.22f) / 0.62f));
-                    float inP = Math.max(0f, Math.min(1f, progress / 0.42f));
-                    float outCut = outP <= 0.02f ? 0f : (30f + outP * 280f);
-                    float inCut = inP >= 0.96f ? 0f : (180f - inP * 155f);
-                    mainSpectrumProcessor.setHpfCutoffHz(outCut);
-                    nextSpectrumProcessor.setHpfCutoffHz(inCut);
-                    float lpfP = Math.max(0f, Math.min(1f, (progress - 0.36f) / 0.64f));
-                    mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * lpfP * 15400f));
-                    if (progress < 0.18f) {
-                        float inOpen = progress / 0.18f;
-                        nextSpectrumProcessor.setLpfCutoffHz(11000f + inOpen * inOpen * 7000f);
-                    } else {
-                        nextSpectrumProcessor.setLpfCutoffHz(0f);
-                    }
-                    float duckCurve = (float) Math.sin(Math.max(0f, Math.min(1f, (progress - 0.16f) / 0.72f)) * Math.PI);
-                    mainSpectrumProcessor.setMidDuckDb(-4.2f * duckCurve);
-                    nextSpectrumProcessor.setMidDuckDb(0f);
-                } else if ("vocal_handoff".equals(autoMixStrategy)) {
-                    float outP = Math.max(0f, Math.min(1f, (progress - 0.25f) / 0.65f));
-                    mainSpectrumProcessor.setHpfCutoffHz(outP <= 0.04f ? 0f : (30f + outP * 150f));
-                    nextSpectrumProcessor.setHpfCutoffHz(0f);
-                    float lpfP = Math.max(0f, Math.min(1f, (progress - 0.45f) / 0.55f));
-                    mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * 13200f));
-                    nextSpectrumProcessor.setLpfCutoffHz(0f);
-                    float duckCurve = (float) Math.sin(Math.max(0f, Math.min(1f, (progress - 0.10f) / 0.78f)) * Math.PI);
-                    mainSpectrumProcessor.setMidDuckDb(-4.2f * duckCurve);
-                    nextSpectrumProcessor.setMidDuckDb(0f);
+                nextSpectrumProcessor.setHpfCutoffHz(0f);
+                nextSpectrumProcessor.setLpfCutoffHz(0f);
+                nextSpectrumProcessor.setMidDuckDb(0f);
+                if ("beat_match".equals(autoMixStrategy) || "vocal_handoff".equals(autoMixStrategy)) {
+                    float outP = Math.max(0f, Math.min(1f, (progress - 0.12f) / 0.70f));
+                    mainSpectrumProcessor.setHpfCutoffHz(outP <= 0.04f ? 0f : (30f + outP * 180f));
+                    float lpfP = Math.max(0f, Math.min(1f, (progress - 0.34f) / 0.66f));
+                    mainSpectrumProcessor.setLpfCutoffHz(lpfP <= 0.02f ? 0f : (18000f - lpfP * 13600f));
+                    float duckCurve = (float) Math.sin(Math.max(0f, Math.min(1f, progress / 0.88f)) * Math.PI);
+                    mainSpectrumProcessor.setMidDuckDb(-5.4f * duckCurve);
                 } else {
                     mainSpectrumProcessor.setHpfCutoffHz(0f);
-                    nextSpectrumProcessor.setHpfCutoffHz(0f);
                     mainSpectrumProcessor.setLpfCutoffHz(0f);
-                    nextSpectrumProcessor.setLpfCutoffHz(0f);
                     mainSpectrumProcessor.setMidDuckDb(0f);
-                    nextSpectrumProcessor.setMidDuckDb(0f);
                 }
             }
 
@@ -1868,20 +1862,7 @@ public class CodaPlaybackService extends MediaSessionService {
         crossfadeDurationMs = Math.min(Math.max(120L, rem - 60L), Math.max(fadeMinFloor, wanted));
         // AutoMix 3.1：不再在淡出瞬间强制 seekTo 几秒外的新歌（会打断预缓冲造成静音断档），直接沿用预停靠位置起播
         long startSeekMs = (preloadedParkedPosMs >= 0L) ? preloadedParkedPosMs : introTrimMs;
-        long phaseDelayMs = 0L;
-        if ("beat_match".equals(autoMixStrategy) && rem > 2500L && mainSpectrumProcessor != null && Math.abs(outTargetSpeed - 1.0f) <= 0.06f && preloadedBpmConf >= 0.30f) {
-            float outBpmNow = mainSpectrumProcessor.getEstimatedBpm();
-            long lastBeatMs = mainSpectrumProcessor.getLastBeatWallMs();
-            long nowWall = System.currentTimeMillis();
-            if (outBpmNow >= 72f && lastBeatMs > 0L && (nowWall - lastBeatMs) < 2500L) {
-                float beatPeriodMs = 60000f / outBpmNow;
-                float elapsedInBeat = (nowWall - lastBeatMs) % beatPeriodMs;
-                long toNextBeat = Math.round(beatPeriodMs - elapsedInBeat);
-                if (toNextBeat >= 25L && toNextBeat <= 320L && rem > (crossfadeDurationMs + toNextBeat + 350L)) {
-                    phaseDelayMs = toNextBeat;
-                }
-            }
-        }
+        long phaseDelayMs = 0L; // AutoMix 4.3：零等待直进，不因踩拍延迟拖慢下一首前奏或造成冷场
         try {
             // 若副 Deck 尚未预停靠且确需跳静音头，仅此时 seek 一次（淡出会被 crossfadeAwaitNextReady 安全挂起等真出声）
             if (preloadedParkedPosMs < 0L && startSeekMs > 0L) {
@@ -1895,14 +1876,10 @@ public class CodaPlaybackService extends MediaSessionService {
                 nextDeckPlayer.setPlaybackParameters(PlaybackParameters.DEFAULT);
             }
             if (nextSpectrumProcessor != null) {
+                // AutoMix 4.3：新歌前奏全频零滤波直通，一个音符不少、一赫兹不削！
                 nextSpectrumProcessor.setMidDuckDb(0f);
-                if ("beat_match".equals(autoMixStrategy)) {
-                    nextSpectrumProcessor.setHpfCutoffHz(180f);
-                    nextSpectrumProcessor.setLpfCutoffHz(11000f);
-                } else {
-                    nextSpectrumProcessor.setHpfCutoffHz(0f);
-                    nextSpectrumProcessor.setLpfCutoffHz(0f);
-                }
+                nextSpectrumProcessor.setHpfCutoffHz(0f);
+                nextSpectrumProcessor.setLpfCutoffHz(0f);
             }
             if (phaseDelayMs > 0L) {
                 // AutoMix 4.1：严禁在 vol=0 下提前静音空播前奏，等到踩拍时刻再完整从头起播
@@ -2760,10 +2737,11 @@ public class CodaPlaybackService extends MediaSessionService {
                         }
                         return;
                     }
-                    // 关键后台续播修复：即便关闭了 AutoMix 或 WebView JS 已被系统冻结（看小说/息屏），
-                    // 1) 若副 Deck 已预缓冲就绪，直接零等待无缝切换并继续在 Java 预加载再下一首；
-                    // 2) 若副 Deck 尚未就绪但本地队列不为空，保持 WakeLock/WifiLock 与前台服务，纯原生 Java 直接解析并切下一首！
-                    if (nextDeckPlayer != null && preloadedReady) {
+                    // 关键后台续播修复：
+                    // 1) 若副 Deck 已预缓冲就绪（或已完成预加载且仅因刚做 seek 预停靠处于缓冲瞬态且无报错），直接零等待晋升避免重走网络解析制造 1-2s 空档！
+                    // 2) 若副 Deck 尚未创建/已出错，则由纯原生 Java 直接解析并切下一首。
+                    if (nextDeckPlayer != null && nextDeckPlayer.getPlayerError() == null
+                            && (preloadedReady || nextDeckPlayer.getPlaybackState() == Player.STATE_BUFFERING)) {
                         completeCrossfadeSwap();
                         return;
                     }

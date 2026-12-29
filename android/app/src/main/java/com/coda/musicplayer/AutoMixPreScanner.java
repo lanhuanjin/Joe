@@ -32,8 +32,8 @@ public final class AutoMixPreScanner {
     private static final long MAX_TRACK_DURATION_MS = 15L * 60L * 1000L;
     private static final long MAX_INTRO_TRIM_MS = 2200L;
     private static final int ONSET_HIST_SIZE = 28;
-    private static final float INTRO_ACTIVE_RMS = 0.00316f; // ~ -50 dBFS（仅识别真正的死寂空白，完整保留轻柔钢琴/吉他/渐入前奏）
-    private static final float DIGITAL_DEAD_RMS = 0.00079f; // ~ -62 dBFS（纯编码器/母带数字零静音头，安全全裁仅留 20ms）
+    private static final float INTRO_ACTIVE_RMS = 0.00316f; // ~ -50 dBFS（仅用于计算有效前奏平均响度，绝不裁剪轻柔前奏）
+    private static final float DIGITAL_DEAD_RMS = 0.000316f; // ~ -70 dBFS（仅裁剪真正的纯数字零/编码器填充，保留 30ms 边缘，前奏音乐一个不少）
     private static final long INTRO_ACTIVE_HOLD_MS = 24L;
     private static final long DEQUEUE_TIMEOUT_US = 12_000L;
     private static final int MAX_WALL_MS = 6500;
@@ -378,10 +378,10 @@ public final class AutoMixPreScanner {
                                         if (rms >= DIGITAL_DEAD_RMS) {
                                             if (deadActiveAccumFrames == 0L) deadCandidateStartMs = curMsDead;
                                             deadActiveAccumFrames += frameCount;
-                                            if (((deadActiveAccumFrames * 1000L) / sampleRateHz) >= 16L) {
+                                            if (((deadActiveAccumFrames * 1000L) / sampleRateHz) >= 12L) {
                                                 long rawDead = Math.min(MAX_INTRO_TRIM_MS, deadCandidateStartMs);
-                                                digitalDeadTrimMs = rawDead >= 150L ? Math.max(0L, rawDead - 20L) : 0L;
-                                                introSilenceMs = Math.max(digitalDeadTrimMs, softIntroTrimMs);
+                                                digitalDeadTrimMs = rawDead >= 150L ? Math.max(0L, rawDead - 30L) : 0L;
+                                                introSilenceMs = digitalDeadTrimMs;
                                                 deadFound = true;
                                             }
                                         } else {
@@ -400,9 +400,9 @@ public final class AutoMixPreScanner {
                                             if (introActiveAccumFrames == 0L) introCandidateStartMs = curMs;
                                             introActiveAccumFrames += frameCount;
                                             if (((introActiveAccumFrames * 1000L) / sampleRateHz) >= INTRO_ACTIVE_HOLD_MS) {
-                                                long rawSil = Math.min(MAX_INTRO_TRIM_MS, introCandidateStartMs);
-                                                softIntroTrimMs = rawSil >= 650L ? Math.max(0L, rawSil - 180L) : 0L;
-                                                introSilenceMs = Math.max(digitalDeadTrimMs, softIntroTrimMs);
+                                                // 仅标记已检测到有效前奏，绝不裁剪 -50 dBFS 左右的轻柔钢琴/吉他/氛围前奏！
+                                                softIntroTrimMs = 0L;
+                                                introSilenceMs = digitalDeadTrimMs;
                                                 introFound = true;
                                             }
                                         } else {
@@ -704,6 +704,7 @@ public final class AutoMixPreScanner {
                                 accSamples++;
                             }
                             accFrames += frameCount;
+                            long bufDurMs = (frameCount * 1000L) / Math.max(8000, sampleRateHz);
                             long bucketDurMs = (accFrames * 1000L) / Math.max(8000, sampleRateHz);
                             if (bucketDurMs >= 250L && accSamples > 0 && bucketCount < maxBuckets) {
                                 bucketRms[bucketCount] = (float) Math.sqrt(accSq / accSamples);
@@ -714,7 +715,8 @@ public final class AutoMixPreScanner {
                                 accMidSq = 0.0;
                                 accSamples = 0;
                                 accFrames = 0L;
-                                curBucketStartMs = ptsMs + bucketDurMs;
+                                // 修复双重累加：ptsMs 已接近当前桶末尾，下一桶起点必须取当前帧末尾而非 ptsMs + bucketDurMs（否则每桶漂移 ~+230ms）！
+                                curBucketStartMs = ptsMs + Math.max(1L, bufDurMs);
                             }
                         }
                     }
@@ -732,7 +734,10 @@ public final class AutoMixPreScanner {
             }
             if (peakRms < 0.02f) return OutroResult.empty();
 
-            // 1) 从末尾往前找连续死寂尾（< -42 dBFS 需 >= 3 桶 = 750ms；纯数字零 < -60 dBFS 放宽至 >= 2 桶 = 500ms）
+            // 1) 从末尾往前找连续死寂尾（使用实测最后解码帧时间戳校准边界，防元数据 durationMs 与真实音频长度差 0.5–2s 导致漏检！）
+            final long actualEndMs = Math.max(bucketTsMs[bucketCount - 1] + 250L, 1000L);
+            final long effClampMinMs = Math.max(0L, actualEndMs - 22_000L);
+            final long effClampMaxMs = Math.max(effClampMinMs, actualEndMs - 300L);
             final float silenceThresh = 0.0079f;
             final float digitalZeroThresh = 0.0010f;
             int firstSilentIdx = bucketCount;
@@ -752,7 +757,7 @@ public final class AutoMixPreScanner {
             long tailSilenceStartMs = 0L;
             if (hasTrailingSilence) {
                 long cand = bucketTsMs[firstSilentIdx];
-                if (cand >= clampMinMs && cand <= clampMaxMs) {
+                if (cand >= effClampMinMs && cand <= effClampMaxMs) {
                     tailSilenceStartMs = cand;
                 }
             }
@@ -870,7 +875,7 @@ public final class AutoMixPreScanner {
                     if (critIdx >= 0) {
                         long fsCand = bucketTsMs[lastFullIdx] + 250L;
                         long cfCand = bucketTsMs[critIdx];
-                        if (cfCand >= clampMinMs && cfCand <= clampMaxMs) {
+                        if (cfCand >= effClampMinMs && cfCand <= effClampMaxMs) {
                             fadeStartMs = fsCand;
                             criticalFadeMs = cfCand;
                         }
@@ -891,7 +896,7 @@ public final class AutoMixPreScanner {
             long vocalEndMs = 0L;
             if (lastActiveIdx >= 0 && lastActiveIdx < bucketCount - 2) {
                 long cand = bucketTsMs[lastActiveIdx] + 250L;
-                if (cand >= clampMinMs && cand <= clampMaxMs) {
+                if (cand >= effClampMinMs && cand <= effClampMaxMs) {
                     vocalEndMs = cand;
                 }
             }
