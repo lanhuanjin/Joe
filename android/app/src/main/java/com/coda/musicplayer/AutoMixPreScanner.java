@@ -807,20 +807,21 @@ public final class AutoMixPreScanner {
                     ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(last750Sq / last750Cnt))))
                     : -60f;
 
-            // 3) AutoMix 4.0：判断是否为「母带级连续尾奏」（无静音、无衰落、末尾 2s 与 0.75s 均稳在正常响度）
+            // 3) AutoMix 4.4：判断是否为「母带级连续尾奏」（放宽相对副歌落差，确保 -8dB 副歌后的 -14dB 稳态尾奏也走 0ms Gapless 直连）
             boolean continuousTail = !hasTrailingSilence
                     && bodyEndIdx >= 6
                     && tailRefDb >= -28f
                     && last2sDb >= -28f
                     && last750msDb >= -28f
-                    && (tailRefDb - last2sDb) <= 4.5f
-                    && (tailRefDb - last750msDb) <= 5.5f;
+                    && (tailRefDb - last2sDb) <= 7.0f
+                    && (tailRefDb - last750msDb) <= 8.0f;
 
-            // 4) 查找真正不可逆的「持续衰减临界点」(fadeStartMs / criticalFadeMs)
+            // 4) 查找真正不可逆的「绝对低电平收尾临界点」(fadeStartMs / criticalFadeMs)
+            //    严禁用副歌响度减 -9dB 抢切 -17..-26dBFS 的正常器乐尾奏！仅在真正跌破 -32dBFS 且不再回弹时才标记衰减临界点。
             long fadeStartMs = 0L;
             long criticalFadeMs = 0L;
             if (!continuousTail && bodyEndIdx >= 6 && tailRefRms >= 0.025f) {
-                float fullThresh = tailRefRms * 0.62f; // ~ -4.2 dB
+                float fullThresh = 0.0501f; // ~ -26 dBFS（确认此前确实在正常演奏）
                 int lastFullIdx = -1;
                 for (int i = bodyEndIdx - 1; i >= 0; i--) {
                     if (bucketRms[i] >= fullThresh) {
@@ -830,9 +831,9 @@ public final class AutoMixPreScanner {
                 }
                 if (lastFullIdx >= 0 && lastFullIdx < bodyEndIdx - 3) {
                     int critIdx = -1;
-                    // 主门槛：平滑能量跌破稳态 -9.0 dB 且后续直到结尾不再反弹超过 -7.0 dB
-                    float critThresh = tailRefRms * 0.355f;
-                    float reboundMax = tailRefRms * 0.450f;
+                    // 主门槛：平滑能量真正跌破绝对 -32.0 dBFS（0.0251）且后续直到结尾不再反弹超过 -28.0 dBFS（0.0398）
+                    float critThresh = 0.0251f;
+                    float reboundMax = 0.0398f;
                     for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
                         float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
                         float smooth = (bucketRms[i] + nextRms) * 0.5f;
@@ -850,10 +851,10 @@ public final class AutoMixPreScanner {
                             }
                         }
                     }
-                    // 次门槛（轻柔渐弱）：至少衰减 1.0s 且结尾跌破 -6.0 dB，找首次跌破 -6.5 dB 且不回弹超过 -5.0 dB 的点
-                    if (critIdx < 0 && last750msDb <= (tailRefDb - 6.0f) && (bodyEndIdx - lastFullIdx - 1) >= 4) {
-                        float softCrit = tailRefRms * 0.473f;
-                        float softRebound = tailRefRms * 0.562f;
+                    // 次门槛（极轻渐弱收尾）：末尾 0.75s <= -34.0 dBFS 且衰减 >= 1.0s，找首次跌破 -30.0 dBFS 且不回弹超过 -27.5 dBFS 的点
+                    if (critIdx < 0 && last750msDb <= -34.0f && (bodyEndIdx - lastFullIdx - 1) >= 4) {
+                        float softCrit = 0.0316f;
+                        float softRebound = 0.0422f;
                         for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
                             float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
                             float smooth = (bucketRms[i] + nextRms) * 0.5f;

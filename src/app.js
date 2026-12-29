@@ -361,6 +361,17 @@ const nativeBridge = {
     } catch (_) {}
   },
 
+  async getLastTransitionDiag() {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.getLastTransitionDiag !== 'function') return '';
+    try {
+      const res = await plugin.getLastTransitionDiag();
+      return (res && res.diag) ? String(res.diag) : '';
+    } catch (_) {
+      return '';
+    }
+  },
+
   async setTransitionLyricHints(payload) {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.setTransitionLyricHints !== 'function' || !payload) return;
@@ -6584,7 +6595,7 @@ function dedupeAndSortArtistDiscography(albums, singles) {
     );
   };
   const isCompilation = function (title) {
-    return /精选|合集|greatest|best\s*of|collection|anthology|compilation|hits/i.test(String(title || ''));
+    return /精选|合集|greatest|best\s*of|collection|anthology|compilation|hits|live|现场|concert|tour/i.test(String(title || ''));
   };
   const dedupeBucket = function (list) {
     const map = new Map();
@@ -6594,21 +6605,39 @@ function dedupeAndSortArtistDiscography(albums, singles) {
       if (!k) return;
       const prev = map.get(k);
       if (!prev) {
-        map.set(k, al);
+        map.set(k, Object.assign({}, al, { publishTime: Number(al.publishTime || 0) || 0 }));
         return;
       }
+      const mergedPt = Math.max(Number(prev.publishTime || 0) || 0, Number(al.publishTime || 0) || 0);
       const prevComp = isCompilation(prev.title) ? 1 : 0;
       const curComp = isCompilation(al.title) ? 1 : 0;
+      const prevSrcRank = prev.source === 'itunes' ? 2 : (prev.source === 'netease' ? 1 : 0);
+      const curSrcRank = al.source === 'itunes' ? 2 : (al.source === 'netease' ? 1 : 0);
+      const prevCnt = Number(prev.trackCount || 0);
+      const curCnt = Number(al.trackCount || 0);
       const curBetter = (curComp < prevComp)
-        || (curComp === prevComp && Number(al.trackCount || 0) > Number(prev.trackCount || 0))
-        || (curComp === prevComp && Number(al.trackCount || 0) === Number(prev.trackCount || 0) && !!al.cover && !prev.cover);
-      if (curBetter) map.set(k, al);
+        || (curComp === prevComp && !!al.cover && !prev.cover)
+        || (curComp === prevComp && !!al.cover === !!prev.cover && curSrcRank > prevSrcRank && (curCnt >= prevCnt - 1 || prevCnt === 0))
+        || (curComp === prevComp && curSrcRank === prevSrcRank && curCnt > prevCnt);
+      if (curBetter) {
+        map.set(k, Object.assign({}, al, { publishTime: mergedPt }));
+      } else {
+        prev.publishTime = mergedPt;
+      }
     });
     return Array.from(map.values()).sort(function (a, b) {
       const ya = parseInt(a.year || '0', 10) || 0;
       const yb = parseInt(b.year || '0', 10) || 0;
       if (yb !== ya) return yb - ya;
-      return Number(b.trackCount || 0) - Number(a.trackCount || 0);
+      const ca = isCompilation(a.title) ? 1 : 0;
+      const cb = isCompilation(b.title) ? 1 : 0;
+      if (ca !== cb) return ca - cb;
+      const pta = Number(a.publishTime || 0) || 0;
+      const ptb = Number(b.publishTime || 0) || 0;
+      if (ptb > 0 && pta > 0 && ptb !== pta) return ptb - pta;
+      const cntDiff = Number(b.trackCount || 0) - Number(a.trackCount || 0);
+      if (cntDiff !== 0) return cntDiff;
+      return normalizeMusicText(a.title || '').localeCompare(normalizeMusicText(b.title || ''));
     });
   };
   const cleanAlbums = dedupeBucket(albums);
@@ -6827,6 +6856,7 @@ async function fetchNeteaseArtistBundle(artistName) {
         artistName: artistObj.name || artistName,
         cover: alPic ? (alPic + (alPic.indexOf('?') === -1 ? '?param=480y480' : '')) : '',
         year: formatAlbumReleaseYear(al.publishTime),
+        publishTime: Number(al.publishTime || 0) || 0,
         trackCount: trackCnt,
         typeLabel: isSingleOrEp ? '单曲与 EP' : '专辑',
         company: String(al.company || '').trim()
@@ -18432,6 +18462,42 @@ function touchSleepInteractionActivity() {
   lastSleepUserInteractTs = Date.now();
 }
 
+function refreshTransitionDiagUI() {
+  const wrap = document.getElementById('smartTransDiagWrap');
+  const txt = document.getElementById('smartTransDiagText');
+  if (!wrap || !txt) return;
+  if (!nativeBridge.canUseNativeExoPlayer()) {
+    wrap.classList.add('hidden');
+    return;
+  }
+  nativeBridge.getLastTransitionDiag().then(function (diag) {
+    if (diag) {
+      txt.textContent = diag;
+      wrap.classList.remove('hidden');
+    } else {
+      wrap.classList.add('hidden');
+    }
+  }).catch(function () {});
+}
+
+function copyLastTransitionDiag() {
+  const txt = document.getElementById('smartTransDiagText');
+  const val = txt ? String(txt.textContent || '').trim() : '';
+  if (!val) {
+    showMiniNotice('暂无切歌记录');
+    return;
+  }
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(val).then(function () {
+      showMiniNotice('已复制切歌诊断信息');
+    }).catch(function () {
+      showMiniNotice(val);
+    });
+  } else {
+    showMiniNotice(val);
+  }
+}
+
 function openMoreActionDrawerForTrack(idx, triggerEv) {
   if (triggerEv && typeof triggerEv.stopPropagation === 'function') triggerEv.stopPropagation();
   blurActiveButtonSafe();
@@ -18447,6 +18513,7 @@ function openMoreActionDrawer(triggerEv, keepTrackContext) {
   closeAllDrawers();
   updateSleepTimerUI();
   updateSmartTransitionUI();
+  refreshTransitionDiagUI();
   updateLyricsSpectrumToggleUI();
   openBackdrop();
   const d = document.getElementById('moreActionDrawer');
@@ -22652,13 +22719,14 @@ async function fetchItunesArtistBundle(artistName) {
       });
     }
 
+    const sortedItDisco = dedupeAndSortArtistDiscography(albums, singles);
     return {
       source: 'itunes',
       name: qOrig,
-      heroCover: (albums[0] && albums[0].cover) || '',
+      heroCover: (sortedItDisco.albums[0] && sortedItDisco.albums[0].cover) || (sortedItDisco.singles[0] && sortedItDisco.singles[0].cover) || '',
       topSongs: topSongs,
-      albums: albums,
-      singles: singles
+      albums: sortedItDisco.albums,
+      singles: sortedItDisco.singles
     };
   } catch (_) {
     return null;

@@ -162,10 +162,23 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         this.lpfCutoffHz = clamped;
     }
 
+    // AutoMix 4.4 · 前奏专有动态托举（PCM 软限幅预增益 0..+4.5dB，<=0.05dB 字节级直通零音染）
+    private volatile float extraGainLin = 1.0f;
+
     /** AutoMix 3.0：设置 1.65kHz 中频人声动态避让（-5.5dB..0dB，>= -0.1dB 自动直通零音染）。 */
     public void setMidDuckDb(float db) {
         float clamped = db >= -0.1f ? 0f : Math.max(-5.5f, db);
         this.midDuckDb = clamped;
+    }
+
+    /** AutoMix 4.4：设置偏轻前奏柔和托举增益（0..+4.5dB，搭配软限幅防削波；<=0.05dB 自动归 1.0 零开销直通）。 */
+    public void setExtraGainDb(float db) {
+        if (db <= 0.05f) {
+            this.extraGainLin = 1.0f;
+            return;
+        }
+        float clamped = Math.min(4.5f, db);
+        this.extraGainLin = (float) Math.pow(10.0, clamped / 20.0);
     }
 
     /** 最近一次侦测到强鼓点起拍的墙上时钟（ms），供相位对齐踩拍切入 */
@@ -328,6 +341,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         hpfCutoffHz = 0f;
         lpfCutoffHz = 0f;
         midDuckDb = 0f;
+        extraGainLin = 1.0f;
         clearHpfState();
         clearLpfState();
         clearMidDuckState();
@@ -378,12 +392,14 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         final float targetHpf = hpfCutoffHz;
         final float targetLpf = lpfCutoffHz;
         final float targetDuck = midDuckDb;
+        final float targetGain = extraGainLin;
         final boolean doHpf = targetHpf > 25f && channelCount <= MAX_HPF_CH;
         final boolean doLpf = targetLpf > 0f && targetLpf < 18000f && channelCount <= MAX_HPF_CH;
         final boolean doDuck = targetDuck < -0.1f && channelCount <= MAX_HPF_CH;
+        final boolean doGain = targetGain > 1.005f;
 
         // 后台听歌/游戏时：直通零计算（0% FFT/PCM/EQ 分析开销，手机彻底降温不抢游戏帧率！）
-        if (!doFft && !doRms && !doHpf && !doLpf && !doDuck) {
+        if (!doFft && !doRms && !doHpf && !doLpf && !doDuck && !doGain) {
             if (appliedHpfCutoffHz > 0f) {
                 clearHpfState();
             }
@@ -527,7 +543,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         }
 
         ByteBuffer out = replaceOutputBuffer(remaining);
-        if (doHpf || doLpf || doDuck) {
+        if (doHpf || doLpf || doDuck || doGain) {
             if (doHpf && (Math.abs(targetHpf - appliedHpfCutoffHz) >= 4f || appliedHpfCutoffHz == 0f)) {
                 updateHpfCoeffs(targetHpf);
             } else if (!doHpf && appliedHpfCutoffHz > 0f) {
@@ -575,7 +591,10 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                         mdY1[c] = dy0;
                         sig = dy0;
                     }
-                    // 轻量软限幅（仅在过渡滤波激活期介入，超过 0.92 满度温柔压缩防叠音削波）
+                    if (doGain) {
+                        sig *= targetGain;
+                    }
+                    // 轻量软限幅（仅在过渡滤波或前奏托举激活期介入，超过 0.92 满度温柔压缩防削波）
                     if (sig > 30146f) {
                         sig = 30146f + 2621f * (float) Math.tanh((sig - 30146f) / 2621f);
                     } else if (sig < -30146f) {

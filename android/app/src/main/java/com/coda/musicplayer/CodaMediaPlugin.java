@@ -1896,6 +1896,13 @@ public class CodaMediaPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getLastTransitionDiag(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("diag", CodaPlaybackService.getLastTransitionDiag());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void syncSourceManifest(PluginCall call) {
         String manifestJson = call.getString("manifestJson", "");
         try {

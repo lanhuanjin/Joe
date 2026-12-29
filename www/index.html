@@ -2462,6 +2462,10 @@
             <button type="button" onclick="setSmartTransition(6)" data-st-sec="6" class="ios-seg-btn st-opt-btn">6s</button>
             <button type="button" onclick="setSmartTransition(8)" data-st-sec="8" class="ios-seg-btn st-opt-btn">8s</button>
           </div>
+          <div id="smartTransDiagWrap" class="hidden pt-1 flex items-center gap-2">
+            <span id="smartTransDiagText" class="flex-1 min-w-0 truncate text-[10.5px] tabular-nums" style="color: var(--text-muted);">暂无切歌记录</span>
+            <button type="button" onclick="copyLastTransitionDiag()" class="shrink-0 text-[10.5px] font-medium px-2 py-0.5 rounded-full active:scale-95 transition-transform" style="color: var(--accent-blue); background: rgba(10, 132, 255, 0.12);">复制</button>
+          </div>
         </div>
       </div>
 

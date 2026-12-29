@@ -431,6 +431,71 @@ public class CodaPlaybackService extends MediaSessionService {
     });
     private boolean preloadedReady = false;
 
+    // AutoMix 4.4 · 前奏专有动态托举（PCM 软限幅预增益 +0..+4.5dB，起播后 3.0s 平滑归零）+ 最近 1 次切歌诊断
+    private boolean introLiftActive = false;
+    private long introLiftStartMs = 0L;
+    private float introLiftFromDb = 0f;
+    private static final long INTRO_LIFT_HOLD_MS = 1200L;
+    private static final long INTRO_LIFT_DECAY_MS = 2200L;
+    private float gaplessIntroLiftDb = 0f;
+    private float gaplessOutroDbSnap = -60f;
+    private float gaplessIntroDbSnap = -60f;
+    private static volatile String sLastTransitionDiag = "";
+
+    public static String getLastTransitionDiag() {
+        return sLastTransitionDiag != null ? sLastTransitionDiag : "";
+    }
+
+    private static float computeIntroLiftDb(float introRmsDb) {
+        if (introRmsDb <= -55f || introRmsDb >= -18.5f) return 0f;
+        return Math.max(0f, Math.min(4.5f, (-16.5f - introRmsDb) * 0.65f));
+    }
+
+    private void recordTransitionDiag(
+            String fromTitle,
+            String toTitle,
+            String lane,
+            long remMs,
+            float tailDb,
+            float introDb,
+            float liftDb,
+            long trimMs
+    ) {
+        String a = fromTitle != null ? fromTitle : "?";
+        String b = toTitle != null ? toTitle : "?";
+        if (a.length() > 12) a = a.substring(0, 12);
+        if (b.length() > 12) b = b.substring(0, 12);
+        sLastTransitionDiag = String.format(
+                Locale.US,
+                "%s→%s | %s | rem=%.1fs | tail=%.0fdB | intro=%.0fdB | lift=+%.1fdB | trim=%dms",
+                a, b, lane, Math.max(0L, remMs) / 1000f, tailDb, introDb, liftDb, Math.max(0L, trimMs)
+        );
+    }
+
+    private final Runnable introLiftDecayRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!introLiftActive || mainSpectrumProcessor == null) return;
+            long elapsed = System.currentTimeMillis() - introLiftStartMs;
+            if (elapsed <= INTRO_LIFT_HOLD_MS) {
+                mainSpectrumProcessor.setExtraGainDb(introLiftFromDb);
+                mainHandler.postDelayed(this, 80L);
+                return;
+            }
+            float p = Math.max(0f, Math.min(1f, (float) (elapsed - INTRO_LIFT_HOLD_MS) / INTRO_LIFT_DECAY_MS));
+            float smooth = p * p * (3f - 2f * p);
+            float curDb = introLiftFromDb * (1f - smooth);
+            if (curDb <= 0.08f || p >= 1f) {
+                introLiftActive = false;
+                introLiftFromDb = 0f;
+                mainSpectrumProcessor.setExtraGainDb(0f);
+            } else {
+                mainSpectrumProcessor.setExtraGainDb(curDb);
+                mainHandler.postDelayed(this, 50L);
+            }
+        }
+    };
+
     // 切歌丝滑淡入斜坡（智能过渡开启时手动切歌也丝滑无爆音）
     private boolean softFadeInActive = false;
     private long softFadeInStartMs = 0L;
@@ -1063,6 +1128,9 @@ public class CodaPlaybackService extends MediaSessionService {
         gaplessUserAgent = "";
         gaplessArtworkUrl = "";
         gaplessDurationMs = 210000L;
+        gaplessIntroLiftDb = 0f;
+        gaplessOutroDbSnap = -60f;
+        gaplessIntroDbSnap = -60f;
     }
 
     private void clearGaplessQueuedItem() {
@@ -1152,6 +1220,9 @@ public class CodaPlaybackService extends MediaSessionService {
             gaplessUserAgent = preloadedUserAgent;
             gaplessArtworkUrl = preloadedArtworkUrl;
             gaplessDurationMs = preloadedDurationMs > 1000L ? preloadedDurationMs : 210000L;
+            gaplessIntroLiftDb = computeIntroLiftDb(preloadedIntroRmsDb);
+            gaplessOutroDbSnap = currentOutroLast2sDb > -55f ? currentOutroLast2sDb : currentOutroRmsDb;
+            gaplessIntroDbSnap = preloadedIntroRmsDb;
             releaseNextDeck();
             return true;
         } catch (Exception ignored) {
@@ -1170,6 +1241,10 @@ public class CodaPlaybackService extends MediaSessionService {
         String nextUa = gaplessUserAgent;
         String nextArt = gaplessArtworkUrl;
         long nextDur = gaplessDurationMs;
+        float liftDb = gaplessIntroLiftDb;
+        float snapTailDb = gaplessOutroDbSnap;
+        float snapIntroDb = gaplessIntroDbSnap;
+        String prevTitle = currentTitle;
         clearGaplessMetadataOnly();
         try {
             int curIdx = exoPlayer.getCurrentMediaItemIndex();
@@ -1185,12 +1260,24 @@ public class CodaPlaybackService extends MediaSessionService {
         silenceTailSinceMs = 0L;
         cancelActivePreScan();
         cancelActiveOutroScan();
+        introLiftActive = false;
+        mainHandler.removeCallbacks(introLiftDecayRunnable);
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.resetEnergy();
             mainSpectrumProcessor.setHpfCutoffHz(0f);
             mainSpectrumProcessor.setLpfCutoffHz(0f);
             mainSpectrumProcessor.setMidDuckDb(0f);
+            if (liftDb > 0.08f) {
+                introLiftFromDb = liftDb;
+                introLiftStartMs = System.currentTimeMillis();
+                introLiftActive = true;
+                mainSpectrumProcessor.setExtraGainDb(liftDb);
+                mainHandler.postDelayed(introLiftDecayRunnable, 80L);
+            } else {
+                mainSpectrumProcessor.setExtraGainDb(0f);
+            }
         }
+        recordTransitionDiag(prevTitle, nextTitle, "gapless", 0L, snapTailDb, snapIntroDb, liftDb, 0L);
         syncSpectrumProcessorState();
 
         currentTrackId = swappedId;
@@ -1621,30 +1708,26 @@ public class CodaPlaybackService extends MediaSessionService {
             float progress = Math.max(0f, Math.min(1f, (float) elapsed / Math.max(400L, crossfadeDurationMs)));
             // S 型 Smoothstep 映射 + 更柔缓的前段切入坡度，新歌轻盈滑入不抢拍不突兀
             float smooth = progress * progress * (3f - 2f * progress);
-            if (elapsed > 350L) {
-                float dynGain = Math.max(0.75f, Math.min(1.32f, computeLoudnessMatchGain()));
-                crossfadeMatchGain = crossfadeMatchGain * 0.85f + dynGain * 0.15f;
-            }
-            float matchNow = crossfadeMatchGain + (1f - crossfadeMatchGain) * smooth;
+            // AutoMix 4.4：彻底删除压低新歌前奏的 0.75x 衰减！新歌满度 1.0 透明进入，偏轻前奏另由 PCM 软限幅托举
             float volOut;
             float volIn;
             if ("fixed".equals(autoMixStrategy)) {
                 // 手动固定 4s/6s/8s 档位：维持经典对称等功率 S 曲线
                 volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
-                volIn = targetUserVolume * (float) Math.sin(smooth * Math.PI * 0.5) * matchNow;
+                volIn = targetUserVolume * (float) Math.sin(smooth * Math.PI * 0.5);
             } else if ("silence_trim".equals(autoMixStrategy)) {
                 // 死寂尾极速柔启（~160ms 防爆音）：前奏第 1 个音符满度直出，零空白零吞音
                 float inQuick = (float) (1.0 - Math.pow(1.0 - progress, 2.8));
                 volOut = targetUserVolume * (float) Math.cos(smooth * Math.PI * 0.5);
-                volIn = targetUserVolume * (float) Math.sin(inQuick * Math.PI * 0.5) * matchNow;
+                volIn = targetUserVolume * (float) Math.sin(inQuick * Math.PI * 0.5);
             } else {
-                // AutoMix 4.3 · 零损完整前奏（Full-Intro Seamless）混音曲线：
+                // AutoMix 4.4 · 零损完整前奏（Full-Intro Seamless）混音曲线：
                 // 新歌前奏 10% 即达 ~37%、20% 即达 ~64%、35% 即达 ~87%、50% 即达 ~97%，每一拍前奏音乐一个不少、饱满清晰；
                 // 旧歌尾奏同步温柔退让并加深中频避让，尾奏余韵自然收完在底层，无缝丝滑不打架！
                 float inShape = (float) (1.0 - Math.pow(1.0 - progress, 2.6));
                 float outShape = (float) Math.pow(progress, 0.90);
                 volOut = targetUserVolume * (float) Math.cos(outShape * Math.PI * 0.5);
-                volIn = targetUserVolume * (float) Math.sin(inShape * Math.PI * 0.5) * matchNow;
+                volIn = targetUserVolume * (float) Math.sin(inShape * Math.PI * 0.5);
             }
 
             // 分频 EQ 避让：AutoMix 所有模式下对新歌前奏 100% 零滤波全频直通（不削一赫兹低音/高音），仅温和让开退场旧歌！
@@ -1709,15 +1792,20 @@ public class CodaPlaybackService extends MediaSessionService {
         mainHandler.removeCallbacks(crossfadeStepRunnable);
         inRecoveryActive = false;
         mainHandler.removeCallbacks(inSpeedRecoveryRunnable);
+        introLiftActive = false;
+        introLiftFromDb = 0f;
+        mainHandler.removeCallbacks(introLiftDecayRunnable);
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.setHpfCutoffHz(0f);
             mainSpectrumProcessor.setLpfCutoffHz(0f);
             mainSpectrumProcessor.setMidDuckDb(0f);
+            mainSpectrumProcessor.setExtraGainDb(0f);
         }
         if (nextSpectrumProcessor != null) {
             nextSpectrumProcessor.setHpfCutoffHz(0f);
             nextSpectrumProcessor.setLpfCutoffHz(0f);
             nextSpectrumProcessor.setMidDuckDb(0f);
+            nextSpectrumProcessor.setExtraGainDb(0f);
         }
         if (pendingBeatLaunchRunnable != null) {
             mainHandler.removeCallbacks(pendingBeatLaunchRunnable);
@@ -1771,13 +1859,12 @@ public class CodaPlaybackService extends MediaSessionService {
         crossfading = true;
         crossfadeAwaitNextReady = true;
         crossfadeAwaitStartWallMs = System.currentTimeMillis();
-        // AutoMix 3.1：保守钳位 [0.75, 1.32] 防止新歌第一拍突然炸耳或闷掉
-        if (smartTransitionSec == -1 && currentOutroRmsDb > -50f && preloadedIntroRmsDb > -50f) {
-            float diffDb = Math.max(-2.5f, Math.min(2.4f, (currentOutroRmsDb - preloadedIntroRmsDb) * 0.55f));
-            crossfadeMatchGain = Math.max(0.75f, Math.min(1.32f, (float) Math.pow(10.0, diffDb / 20.0)));
-        } else {
-            crossfadeMatchGain = 1f;
-        }
+        // AutoMix 4.4：绝不压低新歌前奏；对明显偏轻的前奏计算柔和 PCM 托举（0..+4.5dB，带软限幅防削波）
+        crossfadeMatchGain = 1f;
+        final float computedLiftDb = (smartTransitionSec == -1) ? computeIntroLiftDb(preloadedIntroRmsDb) : 0f;
+        introLiftFromDb = computedLiftDb;
+        introLiftActive = false;
+        mainHandler.removeCallbacks(introLiftDecayRunnable);
         softFadeInActive = false;
         inRecoveryActive = false;
         quietOutroSinceMs = 0L;
@@ -1876,11 +1963,22 @@ public class CodaPlaybackService extends MediaSessionService {
                 nextDeckPlayer.setPlaybackParameters(PlaybackParameters.DEFAULT);
             }
             if (nextSpectrumProcessor != null) {
-                // AutoMix 4.3：新歌前奏全频零滤波直通，一个音符不少、一赫兹不削！
+                // AutoMix 4.4：新歌前奏全频零滤波直通，仅对偏轻前奏施加柔和 PCM 托举（+0..+4.5dB）
                 nextSpectrumProcessor.setMidDuckDb(0f);
                 nextSpectrumProcessor.setHpfCutoffHz(0f);
                 nextSpectrumProcessor.setLpfCutoffHz(0f);
+                nextSpectrumProcessor.setExtraGainDb(computedLiftDb);
             }
+            recordTransitionDiag(
+                    currentTitle,
+                    preloadedTitle,
+                    autoMixStrategy,
+                    rem,
+                    currentOutroLast2sDb > -55f ? currentOutroLast2sDb : (mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -60f),
+                    preloadedIntroRmsDb,
+                    computedLiftDb,
+                    startSeekMs
+            );
             if (phaseDelayMs > 0L) {
                 // AutoMix 4.1：严禁在 vol=0 下提前静音空播前奏，等到踩拍时刻再完整从头起播
                 final Runnable launch = () -> {
@@ -1965,6 +2063,16 @@ public class CodaPlaybackService extends MediaSessionService {
             mainSpectrumProcessor.setHpfCutoffHz(0f);
             mainSpectrumProcessor.setLpfCutoffHz(0f);
             mainSpectrumProcessor.setMidDuckDb(0f);
+            if (introLiftFromDb > 0.08f) {
+                introLiftStartMs = System.currentTimeMillis();
+                introLiftActive = true;
+                mainSpectrumProcessor.setExtraGainDb(introLiftFromDb);
+                mainHandler.removeCallbacks(introLiftDecayRunnable);
+                mainHandler.postDelayed(introLiftDecayRunnable, 80L);
+            } else {
+                introLiftActive = false;
+                mainSpectrumProcessor.setExtraGainDb(0f);
+            }
         }
         if ("beat_match".equals(autoMixStrategy) && Math.abs(inStartSpeed - 1.0f) > 0.005f) {
             inRecoveryFromSpeed = inStartSpeed;
@@ -2146,9 +2254,9 @@ public class CodaPlaybackService extends MediaSessionService {
                                     silenceTailSinceMs = 0L;
                                 }
                             } else {
-                                // 预扫尚未完成/失败/流媒体不支持 MediaExtractor 时：仅依据实时连续能量衰落，绝不盲按剩几秒抢切！
+                                // 预扫尚未完成/失败/流媒体不支持 MediaExtractor 时：仅在绝对低电平（<-33dB 持续 900ms 或 <-46dB 死寂 250ms）触发，绝不拿副歌减 9.5dB 抢切！
                                 boolean deadSilence = rmsDb < -46f;
-                                boolean sustainedDecay = (rmsDb <= (refDb - 9.5f) && rmsDb < -22f) || rmsDb < -38f;
+                                boolean sustainedDecay = rmsDb < -33f;
                                 if (deadSilence) {
                                     quietOutroSinceMs = 0L;
                                     if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
@@ -3299,6 +3407,10 @@ public class CodaPlaybackService extends MediaSessionService {
                 mainHandler.removeCallbacks(nativePreloadTriggerRunnable);
                 mainHandler.removeCallbacks(tickRunnable);
                 syncSpectrumProcessorState();
+                introLiftActive = false;
+                introLiftFromDb = 0f;
+                mainHandler.removeCallbacks(introLiftDecayRunnable);
+                if (mainSpectrumProcessor != null) mainSpectrumProcessor.setExtraGainDb(0f);
                 softFadeInActive = false;
                 inRecoveryActive = false;
                 mainHandler.removeCallbacks(softFadeInRunnable);
@@ -3366,6 +3478,7 @@ public class CodaPlaybackService extends MediaSessionService {
         mainHandler.removeCallbacks(tickRunnable);
         mainHandler.removeCallbacks(softFadeInRunnable);
         mainHandler.removeCallbacks(inSpeedRecoveryRunnable);
+        mainHandler.removeCallbacks(introLiftDecayRunnable);
         mainHandler.removeCallbacks(nativePreloadTriggerRunnable);
         if (mediaSession != null) {
             try {
