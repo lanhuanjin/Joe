@@ -30,11 +30,11 @@ public final class AutoMixPreScanner {
     private static final int MAX_SCAN_DURATION_US = 22_000_000;
     private static final int EARLY_STOP_DURATION_US = 10_000_000;
     private static final long MAX_TRACK_DURATION_MS = 15L * 60L * 1000L;
-    private static final long MAX_INTRO_TRIM_MS = 2200L;
+    private static final long MAX_INTRO_TRIM_MS = 4000L;
     private static final int ONSET_HIST_SIZE = 28;
     private static final float INTRO_ACTIVE_RMS = 0.00316f; // ~ -50 dBFS（仅用于计算有效前奏平均响度，绝不裁剪轻柔前奏）
     private static final float DIGITAL_DEAD_RMS = 0.00015f; // ~ -76 dBFS（仅裁剪纯编码器数字零，绝不误切极轻雨声/氛围前奏）
-    private static final long MAX_DEAD_HEAD_TRIM_MS = 1200L;
+    private static final long MAX_DEAD_HEAD_TRIM_MS = 4000L;
     private static final long INTRO_ACTIVE_HOLD_MS = 24L;
     private static final long DEQUEUE_TIMEOUT_US = 12_000L;
     private static final int MAX_WALL_MS = 6500;

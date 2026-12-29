@@ -1405,9 +1405,9 @@ public class CodaPlaybackService extends MediaSessionService {
                 if (tryEnqueueGaplessIfReady()) {
                     return;
                 }
-                // AutoMix 4.3：仅跳过 >=150ms 的 -70dBFS 纯数字零/编码器填充（留 30ms 边缘），任何轻柔前奏 100% 从 0ms 完整播放
+                // AutoMix 4.7：仅跳过 >=150ms 的 -76dBFS 纯数字零/编码器填充（上限 4.0s，留 30ms 边缘），不误切极轻前奏同时彻底清零老音源长空白头
                 if (nextDeckPlayer != null && !crossfading && preloadedDurationMs > 25000L) {
-                    long parkMs = (res.introSilenceMs >= 120L && res.introSilenceMs <= 2200L) ? res.introSilenceMs : 0L;
+                    long parkMs = (res.introSilenceMs >= 120L && res.introSilenceMs <= 4000L) ? res.introSilenceMs : 0L;
                     if (parkMs > 0L && Math.abs(parkMs - preloadedParkedPosMs) > 120L) {
                         try {
                             preloadedReady = false;
@@ -1894,7 +1894,7 @@ public class CodaPlaybackService extends MediaSessionService {
         // AutoMix 2.0 双策略参数核算：
         // 1) beat_match（Apple Music 式慢慢变速对拍）：优先使用后台 MediaCodec 预扫得到的真实 inBpm + 半/倍速对齐，安全钳位 ±6% 不变调
         // 2) vocal_handoff（网易云式上一句收住再开口）：保持 1.0x 原速 + 轻 EQ 避让，保护新歌开场完整性
-        final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 120L && preloadedIntroOffsetMs <= 2200L)
+        final long introTrimMs = (smartTransitionSec == -1 && preloadedDurationMs > 25000L && preloadedIntroOffsetMs >= 120L && preloadedIntroOffsetMs <= 4000L)
                 ? preloadedIntroOffsetMs : 0L;
         boolean tempoDivergedHard = false;
         boolean tempoDivergedMild = false;
@@ -2262,7 +2262,7 @@ public class CodaPlaybackService extends MediaSessionService {
                                             || rmsDb <= -42f
                                             || (currentOutroTailSilenceMs > 0L && (currentOutroTailSilenceMs - pos) <= 2500L);
                                     if (tailAlmostSilent) {
-                                        long fastDur = Math.max(200L, Math.min(420L, rem - 80L));
+                                        long fastDur = Math.max(160L, Math.min(260L, rem - 80L));
                                         startCrossfadeToPreloaded(fastDur, "silence_trim");
                                     } else {
                                         long overlapDur = Math.max(400L, Math.min(rem - 80L, 2400L));
