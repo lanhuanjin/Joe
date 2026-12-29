@@ -42,7 +42,7 @@
         android:theme="@style/AppTheme">
 
         <activity
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|density"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
@@ -58,7 +58,7 @@
 
         </activity>
 
-        <!-- Media3 MediaSessionService + 真实原生 ExoPlayer：全面适配 Android 10–16、vivo 原子岛、小米/OPPO/三星实况窗与锁屏居中进度卡片 -->
+        <!-- Media3 MediaSessionService + 真实原生 ExoPlayer：全面适配 Android 10–17、vivo 原子岛、小米/OPPO/三星实况窗与锁屏居中进度卡片 -->
         <service
             android:name=".CodaPlaybackService"
             android:exported="true"

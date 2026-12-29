@@ -39,6 +39,35 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     private volatile boolean activeStreaming = false;
     private long integratedSamples = 0L;
 
+    // AutoMix 2.0 · 轻量级实时 Biquad 低频高通避让滤波器（Bass Swap EQ）
+    // cutoff <= 25Hz 时 100% 字节级直通（0 计算、0 音染）；仅在交叉过渡期间扫频避免低音/鼓点打架
+    private static final int MAX_HPF_CH = 8;
+    private volatile float hpfCutoffHz = 0f;
+    private float appliedHpfCutoffHz = 0f;
+    private float hpfB0 = 1f, hpfB1 = 0f, hpfB2 = 0f, hpfA1 = 0f, hpfA2 = 0f;
+    private final float[] hpfX1 = new float[MAX_HPF_CH];
+    private final float[] hpfX2 = new float[MAX_HPF_CH];
+    private final float[] hpfY1 = new float[MAX_HPF_CH];
+    private final float[] hpfY2 = new float[MAX_HPF_CH];
+
+    // AutoMix 2.0 · 零分配轻量级实时 BPM / 节拍律动估计器（仅 AutoMix 开启时运行，平时 0% CPU）
+    private static final int ONSET_HIST_SIZE = 28;
+    private float bassLpfState = 0f;
+    private float prevBassEnv = 0f;
+    private float bassEnvAvg = 0.02f;
+    private float bassEnvPeak = 0.05f;
+    private long processedFramesTotal = 0L;
+    private long lastOnsetFrame = -1L;
+    private final float[] ioiBpmRing = new float[ONSET_HIST_SIZE];
+    private int ioiRingCount = 0;
+    private int ioiRingPos = 0;
+    private volatile float estimatedBpm = 0f;
+    private volatile float bpmConfidence = 0f;
+    private volatile float currentBassRatio = 0.5f;
+    private float lastMidRms = 0.01f;
+    private float lastBassRms = 0.01f;
+    private float vocalActivitySmooth = 0f;
+
     private final float[] ringMono = new float[FFT_SIZE];
     private int ringWritePos = 0;
     private int samplesSinceEmit = 0;
@@ -100,11 +129,113 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         return integratedRmsDb;
     }
 
+    /** AutoMix 2.0：设置实时高通截止频率（Hz）。<= 25Hz 自动直通零音染。 */
+    public void setHpfCutoffHz(float hz) {
+        float clamped = hz <= 25f ? 0f : Math.min(900f, hz);
+        this.hpfCutoffHz = clamped;
+    }
+
+    public float getEstimatedBpm() {
+        return estimatedBpm;
+    }
+
+    public float getBpmConfidence() {
+        return bpmConfidence;
+    }
+
+    public float getBassEnergyRatio() {
+        return currentBassRatio;
+    }
+
+    /** 0..1 近似当前乐段中高频人声/主旋律活跃度，用于「上一句收住，下一句再开口」 */
+    public float getVocalActivity() {
+        return vocalActivitySmooth;
+    }
+
+    private void updateHpfCoeffs(float cutoffHz) {
+        float sr = Math.max(8000, sampleRateHz);
+        double fc = Math.max(25.0, Math.min(sr * 0.42, cutoffHz));
+        double w0 = 2.0 * Math.PI * fc / sr;
+        double cosW = Math.cos(w0);
+        double sinW = Math.sin(w0);
+        double q = 0.70710678; // Butterworth maximally flat passband
+        double alpha = sinW / (2.0 * q);
+        double a0 = 1.0 + alpha;
+        hpfB0 = (float) (((1.0 + cosW) * 0.5) / a0);
+        hpfB1 = (float) ((-(1.0 + cosW)) / a0);
+        hpfB2 = (float) (((1.0 + cosW) * 0.5) / a0);
+        hpfA1 = (float) ((-2.0 * cosW) / a0);
+        hpfA2 = (float) ((1.0 - alpha) / a0);
+        appliedHpfCutoffHz = cutoffHz;
+    }
+
+    private void clearHpfState() {
+        appliedHpfCutoffHz = 0f;
+        for (int c = 0; c < MAX_HPF_CH; c++) {
+            hpfX1[c] = 0f;
+            hpfX2[c] = 0f;
+            hpfY1[c] = 0f;
+            hpfY2[c] = 0f;
+        }
+    }
+
+    private void recomputeBpmEstimate() {
+        if (ioiRingCount < 6) {
+            bpmConfidence = Math.min(0.25f, ioiRingCount * 0.04f);
+            return;
+        }
+        // 在 [70, 178] BPM 区间做轻量众数簇聚合（抗倍速/半速误判，零堆分配）
+        float bestBpm = 0f;
+        float bestScore = 0f;
+        for (int i = 0; i < ioiRingCount; i++) {
+            float cand = ioiBpmRing[i];
+            if (cand < 70f || cand > 178f) continue;
+            float sum = 0f;
+            float score = 0f;
+            for (int j = 0; j < ioiRingCount; j++) {
+                float other = ioiBpmRing[j];
+                float diff = Math.abs(other - cand);
+                if (diff <= 5.5f) {
+                    float w = 1f - (diff / 6.5f);
+                    sum += other * w;
+                    score += w;
+                }
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestBpm = sum / Math.max(0.01f, score);
+            }
+        }
+        if (bestBpm >= 70f && bestBpm <= 178f && bestScore >= 2.6f) {
+            float conf = Math.max(0f, Math.min(1f, bestScore / Math.max(6f, ioiRingCount * 0.72f)));
+            estimatedBpm = estimatedBpm > 10f ? (estimatedBpm * 0.75f + bestBpm * 0.25f) : bestBpm;
+            bpmConfidence = conf;
+        } else {
+            bpmConfidence = Math.max(0f, bpmConfidence * 0.90f);
+        }
+    }
+
     public void resetEnergy() {
         currentRmsDb = -60f;
         integratedRmsDb = -20f;
         integratedSamples = 0L;
         activeStreaming = false;
+        hpfCutoffHz = 0f;
+        clearHpfState();
+        bassLpfState = 0f;
+        prevBassEnv = 0f;
+        bassEnvAvg = 0.02f;
+        bassEnvPeak = 0.05f;
+        processedFramesTotal = 0L;
+        lastOnsetFrame = -1L;
+        ioiRingCount = 0;
+        ioiRingPos = 0;
+        estimatedBpm = 0f;
+        bpmConfidence = 0f;
+        currentBassRatio = 0.5f;
+        lastMidRms = 0.01f;
+        lastBassRms = 0.01f;
+        vocalActivitySmooth = 0f;
         for (int i = 0; i < BAND_COUNT; i++) {
             smoothedBands[i] = 0f;
         }
@@ -129,9 +260,14 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
 
         final boolean doFft = fftEnabled && listener != null;
         final boolean doRms = doFft || rmsEnabled;
+        final float targetHpf = hpfCutoffHz;
+        final boolean doHpf = targetHpf > 25f && channelCount <= MAX_HPF_CH;
 
-        // 后台听歌/游戏时：直通零计算（0% FFT/PCM 分析开销，手机彻底降温不抢游戏帧率！）
-        if (!doFft && !doRms) {
+        // 后台听歌/游戏时：直通零计算（0% FFT/PCM/EQ 分析开销，手机彻底降温不抢游戏帧率！）
+        if (!doFft && !doRms && !doHpf) {
+            if (appliedHpfCutoffHz > 0f) {
+                clearHpfState();
+            }
             ByteBuffer out = replaceOutputBuffer(remaining);
             out.put(inputBuffer);
             out.flip();
@@ -144,6 +280,9 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         int frameCount = remaining / frameBytes;
 
         double sumSq = 0.0;
+        double bassSq = 0.0;
+        double midSq = 0.0;
+        final float lpfAlpha = (float) Math.min(0.45, (2.0 * Math.PI * 190.0) / Math.max(8000, sampleRateHz));
         if (doFft) {
             for (int f = 0; f < frameCount; f++) {
                 int offset = startPos + f * frameBytes;
@@ -153,29 +292,80 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                 }
                 mono /= channelCount;
                 sumSq += mono * mono;
+                bassLpfState += lpfAlpha * (mono - bassLpfState);
+                float highResid = mono - bassLpfState;
+                bassSq += bassLpfState * bassLpfState;
+                midSq += highResid * highResid;
                 ringMono[ringWritePos] = mono;
                 ringWritePos = (ringWritePos + 1) & (FFT_SIZE - 1);
             }
             samplesSinceEmit += frameCount;
-        } else {
-            // 仅 AutoMix 需要 RMS 时按 4 帧步长轻量化采样，零环形写、零 FFT
+        } else if (doRms) {
+            // 仅 AutoMix 需要 RMS + BPM 节拍分析时按 4 帧步长轻量化采样，零环形写、零 FFT
             int sampled = 0;
+            final float lpfStepAlpha = Math.min(0.65f, lpfAlpha * 4f);
             for (int f = 0; f < frameCount; f += 4) {
                 int offset = startPos + f * frameBytes;
                 float mono = slice.getShort(offset) / 32768f;
                 sumSq += mono * mono;
+                bassLpfState += lpfStepAlpha * (mono - bassLpfState);
+                float highResid = mono - bassLpfState;
+                bassSq += bassLpfState * bassLpfState;
+                midSq += highResid * highResid;
                 sampled++;
             }
             if (sampled > 0) {
-                sumSq = sumSq * (frameCount / (double) sampled);
+                double scale = frameCount / (double) sampled;
+                sumSq *= scale;
+                bassSq *= scale;
+                midSq *= scale;
             }
         }
 
-        if (frameCount > 0) {
+        if (doRms && frameCount > 0) {
             double rms = Math.sqrt(sumSq / frameCount);
+            float bassRms = (float) Math.sqrt(bassSq / frameCount);
+            float midRms = (float) Math.sqrt(midSq / frameCount);
             float db = (float) (20.0 * Math.log10(Math.max(1e-5, rms)));
             currentRmsDb = activeStreaming ? (currentRmsDb * 0.72f + db * 0.28f) : db;
             activeStreaming = true;
+
+            lastBassRms = lastBassRms * 0.70f + bassRms * 0.30f;
+            lastMidRms = lastMidRms * 0.70f + midRms * 0.30f;
+            currentBassRatio = Math.max(0f, Math.min(1f, lastBassRms / Math.max(1e-4f, lastBassRms + lastMidRms)));
+            float midDb = (float) (20.0 * Math.log10(Math.max(1e-5f, lastMidRms)));
+            float vocalNorm = Math.max(0f, Math.min(1f, (midDb - (integratedRmsDb - 14f)) / 14f));
+            vocalActivitySmooth = vocalActivitySmooth * 0.76f + vocalNorm * 0.24f;
+
+            // 轻量级鼓点/低频起始检测 -> 实时 BPM 区间众数估计（AutoMix 开启期间始终更新，不再被频谱视图开关屏蔽）
+            if (rmsEnabled) {
+                processedFramesTotal += frameCount;
+                bassEnvAvg = bassEnvAvg * 0.94f + bassRms * 0.06f;
+                bassEnvPeak = Math.max(bassRms, bassEnvPeak * 0.992f);
+                float flux = bassRms - prevBassEnv;
+                prevBassEnv = bassRms;
+                float minSpacingFrames = sampleRateHz * 0.31f; // max ~193 BPM
+                float maxSpacingFrames = sampleRateHz * 0.92f; // min ~65 BPM
+                boolean strongBeat = bassRms > Math.max(0.055f, bassEnvAvg * 1.32f)
+                        && flux > Math.max(0.012f, bassEnvPeak * 0.08f);
+                if (strongBeat && (lastOnsetFrame < 0L || (processedFramesTotal - lastOnsetFrame) >= minSpacingFrames)) {
+                    if (lastOnsetFrame >= 0L) {
+                        long deltaFrames = processedFramesTotal - lastOnsetFrame;
+                        if (deltaFrames >= minSpacingFrames && deltaFrames <= maxSpacingFrames) {
+                            float instBpm = (60f * sampleRateHz) / deltaFrames;
+                            if (instBpm >= 70f && instBpm <= 178f) {
+                                ioiBpmRing[ioiRingPos] = instBpm;
+                                ioiRingPos = (ioiRingPos + 1) % ONSET_HIST_SIZE;
+                                if (ioiRingCount < ONSET_HIST_SIZE) ioiRingCount++;
+                                if (ioiRingCount >= 6) {
+                                    recomputeBpmEstimate();
+                                }
+                            }
+                        }
+                    }
+                    lastOnsetFrame = processedFramesTotal;
+                }
+            }
 
             // 长时积分：只统计非静音片段（> -50dB，类似 R128 的门限），时间常数约 20 秒
             if (db > -50f) {
@@ -197,8 +387,36 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         }
 
         ByteBuffer out = replaceOutputBuffer(remaining);
-        out.put(inputBuffer);
-        out.flip();
+        if (doHpf) {
+            if (Math.abs(targetHpf - appliedHpfCutoffHz) >= 4f || appliedHpfCutoffHz == 0f) {
+                updateHpfCoeffs(targetHpf);
+            }
+            out.order(ByteOrder.LITTLE_ENDIAN);
+            final float b0 = hpfB0, b1 = hpfB1, b2 = hpfB2, a1 = hpfA1, a2 = hpfA2;
+            for (int f = 0; f < frameCount; f++) {
+                int baseOff = startPos + f * frameBytes;
+                for (int c = 0; c < channelCount; c++) {
+                    float x0 = slice.getShort(baseOff + c * 2);
+                    float y0 = b0 * x0 + b1 * hpfX1[c] + b2 * hpfX2[c] - a1 * hpfY1[c] - a2 * hpfY2[c];
+                    hpfX2[c] = hpfX1[c];
+                    hpfX1[c] = x0;
+                    hpfY2[c] = hpfY1[c];
+                    hpfY1[c] = y0;
+                    int iv = (int) y0;
+                    if (iv > 32767) iv = 32767;
+                    else if (iv < -32768) iv = -32768;
+                    out.putShort((short) iv);
+                }
+            }
+            inputBuffer.position(inputBuffer.limit());
+            out.flip();
+        } else {
+            if (appliedHpfCutoffHz > 0f) {
+                clearHpfState();
+            }
+            out.put(inputBuffer);
+            out.flip();
+        }
     }
 
     private void computeAndDispatchFft() {

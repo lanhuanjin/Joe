@@ -16,6 +16,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -23,6 +24,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * 纯原生 Java 后台音源直链解析器（脱离 WebView 独立运行）：
@@ -44,7 +46,7 @@ public final class NativeStreamResolver {
     private static volatile List<String> sGdApiBases = Collections.singletonList(DEFAULT_GD_API_BASE);
     private static volatile List<String> sVkeysBases = Collections.singletonList(DEFAULT_VKEYS_BASE);
     private static volatile List<String> sMetingBases = Collections.singletonList(DEFAULT_METING_BASE);
-    private static volatile List<String> sProviderOrder = Arrays.asList("joox", "netease", "tencent", "kuwo", "bilibili", "audius");
+    private static volatile List<String> sProviderOrder = Arrays.asList("joox", "netease", "tencent", "kuwo", "kugou", "bilibili", "audius");
 
     private static boolean isGdTripped() {
         return System.currentTimeMillis() < sGdTrippedUntilMs;
@@ -154,6 +156,8 @@ public final class NativeStreamResolver {
         public String tencentId = "";
         public String tencentMid = "";
         public String kuwoId = "";
+        public String kugouId = "";
+        public String kugouMixId = "";
         public String bvid = "";
         public String audioUrl = "";
         public long audioUrlTs = 0L;
@@ -179,6 +183,8 @@ public final class NativeStreamResolver {
             t.tencentId = o.optString("tencentId", "");
             t.tencentMid = o.optString("tencentMid", "");
             t.kuwoId = o.optString("kuwoId", "");
+            t.kugouId = o.optString("kugouId", "");
+            t.kugouMixId = o.optString("kugouMixId", "");
             t.bvid = o.optString("bvid", "");
             t.audioUrl = o.optString("audioUrl", "");
             t.audioUrlTs = t.audioUrl.startsWith("http") ? System.currentTimeMillis() : 0L;
@@ -261,6 +267,9 @@ public final class NativeStreamResolver {
             ResolvedStream vkNetease = searchAndResolveVkeysNetease(q, track.title, track.artist, expDurSec, neteaseCookie, pref);
             if (vkNetease != null) return cacheAndReturn(track, vkNetease);
 
+            ResolvedStream kgMatch = searchAndResolveKugou(q, track.title, track.artist, expDurSec);
+            if (kgMatch != null) return cacheAndReturn(track, kgMatch);
+
             ResolvedStream biliMatch = searchAndResolveBilibili(q, track.title, track.artist);
             if (biliMatch != null) return cacheAndReturn(track, biliMatch);
         }
@@ -330,9 +339,12 @@ public final class NativeStreamResolver {
             return null;
         }
         if ("kugou".equals(prov)) {
-            String gid = "kugou".equals(track.provider) ? track.providerTrackId : "";
+            String gid = !track.kugouId.isEmpty() ? track.kugouId
+                    : ("kugou".equals(track.provider) ? track.providerTrackId : "");
             if (!gid.isEmpty()) {
-                return resolveGdUrl("kugou", gid, pref);
+                long expDurSec = track.durationMs > 1000L ? (track.durationMs / 1000L) : 0L;
+                ResolvedStream kgDirect = resolveKugouDirect(gid, track.kugouMixId, expDurSec);
+                if (kgDirect != null) return kgDirect;
             }
             return null;
         }
@@ -1016,6 +1028,163 @@ public final class NativeStreamResolver {
 
     private static final String TRAD_CHARS = "愛錯聽說説聲傷夢戀遺離開關飛雲風淚還沒這為與雙獨溫暖紅藍黃歲舊樂語華國體覺變轉遠精選單純紀念專輯臺馬龍區廣東粵會場動畫面電頭髮發願邊界際時間長樣閃陽陰隨難無過給裡裏總斷寫讀認識試謝誰該調談賣買輕載連遲達適錄鏡鎖鐘鐵鋼鑽寶貝煙塵霧橋樹葉島灣櫻蘭鈴銀萬學張強歸當徹恆悅惡驚懼慘慣應懷懸戲戶擴擔擁換據捲擇擋損採搶護擊數決淨滿激濃濤燈煉煩燒營燦環現產瘋療監盤眾確碼禮種穩窮競筆節範簡類緊級紙細絡經統絲絕維網編練緣縱繼續繩繪職腸臉臨舉艦裝補觀規視覽觸訂記設許評詳誇誌誤請論諾議譯負財責質貨貴費資賞賠賺賽贊贏躍蹤車軍軟輝輩輸辭辦農郵鄭鄰閒閱隊階閉隱靈靜頂項順須預領頻題額顏顯飄飾養館驅駛驕驗鮮鳥鳳鳴麗麥點黨齊齡龜藝億僅從儀們價優傳倫側偵倆個備劃劇創勁勞勢勵勸醫員啞喚喪喬嘗嚴壞堅塊報執墊墜墮墳牆處複夠獎奧奮妝媽姊婦娛嬌嬰爭習鄉亂虧壓厭厲參叢嘆啟吳吶孫陳周鄧蔡蘇楊羅劉趙蕭盧蔣韓韋譚鍾鄺許賴鄒竇顧伊傑澤凱瑋駿軒鵬榮偉穎韻潔瑩瑤珊薇蓮樺楓銘鈞鴻鶴鷹鷗嶼嶽巔峽淵溪淺遙迴覓晝曉惜憐恨哭笑悲祕擱謙憶後騰緯綠對團詠鋒兒樑聖彥";
     private static final String SIMP_CHARS = "爱错听说说声伤梦恋遗离开关飞云风泪还没这为与双独温暖红蓝黄岁旧乐语华国体觉变转远精选单纯纪念专辑台马龙区广东粤会场动画面电头发发愿边界际时间长样闪阳阴随难无过给里里总断写读认识试谢谁该调谈买卖轻载连迟达适录镜锁钟铁钢钻宝贝烟尘雾桥树叶岛湾樱兰铃银万学张强归当彻恒悦恶惊惧惨惯应怀悬戏户扩担拥换据卷择挡损采抢护击数决净满激浓涛灯炼烦烧营灿环现产疯疗监盘众确码礼种稳穷竞笔节范简类紧级纸细络经统丝绝维网编练缘纵继续绳绘职肠脸临举舰装补观规视览触订记设许评详夸志误请论诺议译负财责质货贵费资赏赔赚赛赞赢跃踪车军软辉辈输辞办农邮郑邻闲阅队阶闭隐灵静顶项顺须预领频题额颜显飘饰养馆驱驶骄验鲜鸟凤鸣丽麦点党齐龄龟艺亿仅从仪们价优传伦侧侦俩个备划剧创劲劳势励劝医员哑唤丧乔尝严坏坚块报执垫坠堕坟墙处复够奖奥奋妆妈姊妇娱娇婴争习乡乱亏压厌厉参丛叹启吴呐孙陈周邓蔡苏杨罗刘赵萧卢蒋韩韦谭钟邝许赖邹窦顾伊杰泽凯玮骏轩鹏荣伟颖韵洁莹瑶珊薇莲桦枫铭钧鸿鹤鹰鸥屿岳巅峡渊溪浅遥回觅昼晓惜怜恨哭笑悲秘搁谦忆后腾纬绿对团咏锋儿梁圣彦";
+
+    private static String md5Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("MD5");
+            byte[] dig = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(dig.length * 2);
+            for (byte b : dig) {
+                sb.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+            }
+            return sb.toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String kugouSignParams(TreeMap<String, String> sorted, String salt) {
+        StringBuilder sb = new StringBuilder(salt);
+        for (Map.Entry<String, String> e : sorted.entrySet()) {
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        sb.append(salt);
+        return md5Hex(sb.toString());
+    }
+
+    private static String kugouBuildQuery(Map<String, String> params) {
+        StringBuilder sb = new StringBuilder();
+        boolean first = true;
+        for (Map.Entry<String, String> e : params.entrySet()) {
+            if (!first) sb.append('&');
+            first = false;
+            try {
+                sb.append(URLEncoder.encode(e.getKey(), "UTF-8"))
+                        .append('=')
+                        .append(URLEncoder.encode(e.getValue() != null ? e.getValue() : "", "UTF-8"));
+            } catch (Throwable ignored) {
+            }
+        }
+        return sb.toString();
+    }
+
+    @Nullable
+    private static ResolvedStream resolveKugouDirect(String hash, @Nullable String mixSongId, long expDurSec) {
+        if (hash == null || hash.trim().length() < 24) return null;
+        try {
+            String hashLower = hash.trim().toLowerCase(Locale.ROOT);
+            String appid = "3116";
+            String clientver = "11440";
+            String userid = "0";
+            String mid = md5Hex("joefree-kg-device-v1");
+            String key = md5Hex(hashLower + "185672dd44712f60bb1736df5a377e82" + appid + mid + userid);
+            TreeMap<String, String> p = new TreeMap<>();
+            p.put("album_audio_id", (mixSongId != null && !mixSongId.trim().isEmpty()) ? mixSongId.trim() : "0");
+            p.put("appid", appid);
+            p.put("area_code", "1");
+            p.put("behavior", "play");
+            p.put("clienttime", String.valueOf(System.currentTimeMillis() / 1000L));
+            p.put("clientver", clientver);
+            p.put("cmd", "26");
+            p.put("dfid", "-");
+            p.put("hash", hashLower);
+            p.put("key", key);
+            p.put("mid", mid);
+            p.put("pid", "411");
+            p.put("pidversion", "3001");
+            p.put("quality", "128");
+            p.put("userid", userid);
+            p.put("version", clientver);
+            p.put("vipType", "0");
+            String sig = kugouSignParams(p, "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA");
+            p.put("signature", sig);
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put("User-Agent", "Android12-AndroidPhone-11440-201-0-playlist-wifi");
+            headers.put("x-router", "trackercdn.kugou.com");
+            headers.put("Referer", "https://www.kugou.com/");
+
+            String body = httpText("GET", "https://trackercdn.kugou.com/v5/url?" + kugouBuildQuery(p), null, headers, 6000);
+            if (body == null || body.isEmpty()) return null;
+            JSONObject obj = new JSONObject(body);
+            JSONArray urls = obj.optJSONArray("url");
+            if (urls == null || urls.length() == 0) return null;
+            String playUrl = urls.optString(0, "").trim();
+            if (!playUrl.startsWith("http")) return null;
+            long fileSize = obj.optLong("fileSize", 0L);
+            long durSec = obj.optLong("timeLength", 0L);
+            if (durSec <= 0L) durSec = obj.optLong("std_hash_time", 0L) / 1000L;
+            if (obj.optInt("is_free_part", 0) == 1) return null;
+            if (expDurSec > 90L && ((durSec > 0L && durSec < 45L) || (fileSize > 0L && fileSize < 1_100_000L))) {
+                return null;
+            }
+            if (playUrl.startsWith("http://")) {
+                playUrl = "https://" + playUrl.substring(7);
+            }
+            return new ResolvedStream(playUrl, "https://www.kugou.com/", MOBILE_UA, "kugou");
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static ResolvedStream searchAndResolveKugou(String query, String targetTitle, String targetArtist, long expDurSec) {
+        try {
+            String mid = md5Hex("joefree-kg-device-v1");
+            TreeMap<String, String> p = new TreeMap<>();
+            p.put("appid", "1014");
+            p.put("bitrate", "0");
+            p.put("clienttime", String.valueOf(System.currentTimeMillis()));
+            p.put("clientver", "1000");
+            p.put("dfid", "-");
+            p.put("filter", "10");
+            p.put("inputtype", "0");
+            p.put("iscorrection", "1");
+            p.put("isfuzzy", "0");
+            p.put("keyword", query);
+            p.put("mid", mid);
+            p.put("page", "1");
+            p.put("pagesize", "8");
+            p.put("platform", "WebFilter");
+            p.put("privilege_filter", "0");
+            p.put("srcappid", "2919");
+            p.put("token", "");
+            p.put("userid", "0");
+            p.put("uuid", mid);
+            String sig = kugouSignParams(p, "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt").toUpperCase(Locale.ROOT);
+            p.put("signature", sig);
+
+            Map<String, String> headers = new HashMap<>();
+            headers.put("Referer", "https://www.kugou.com/");
+            String body = httpText("GET", "https://complexsearch.kugou.com/v2/search/song?" + kugouBuildQuery(p), null, headers, 6000);
+            if (body == null || body.isEmpty()) return null;
+            JSONObject root = new JSONObject(body);
+            JSONObject data = root.optJSONObject("data");
+            JSONArray lists = data != null ? data.optJSONArray("lists") : null;
+            if (lists == null || lists.length() == 0) return null;
+
+            String targetT = normText(targetTitle);
+            String targetA = normText(primaryArtist(targetArtist));
+            for (int i = 0; i < Math.min(4, lists.length()); i++) {
+                JSONObject it = lists.optJSONObject(i);
+                if (it == null) continue;
+                String name = it.optString("SongName", "").replaceAll("<[^>]+>", "");
+                String singer = it.optString("SingerName", "").replaceAll("<[^>]+>", "");
+                String hash = it.optString("HQFileHash", "");
+                if (hash.isEmpty()) hash = it.optString("FileHash", "");
+                if (hash.isEmpty()) continue;
+                String nt = normText(name);
+                String na = normText(singer);
+                if (!targetT.isEmpty() && !nt.contains(targetT) && !targetT.contains(nt)) continue;
+                if (!targetA.isEmpty() && !na.contains(targetA) && !targetA.contains(na)) continue;
+                String mixId = it.optString("MixSongID", "");
+                ResolvedStream rs = resolveKugouDirect(hash, mixId, expDurSec);
+                if (rs != null) return rs;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
 
     private static String normText(String s) {
         if (s == null) return "";

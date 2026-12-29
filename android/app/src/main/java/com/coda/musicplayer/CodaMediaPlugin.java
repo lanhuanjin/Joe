@@ -126,9 +126,12 @@ public class CodaMediaPlugin extends Plugin {
                 ctx.startService(intent);
             }
         } catch (Throwable t) {
-            try {
-                ctx.startService(intent);
-            } catch (Throwable ignored) {
+            // Android 12–17 (API 31–37) 后台禁止拉起 FGS 时，仅在服务已运行或非强前台指令时安全回退，绝不崩进程
+            if (CodaPlaybackService.isServiceAlive() || !preferForeground) {
+                try {
+                    ctx.startService(intent);
+                } catch (Throwable ignored) {
+                }
             }
         }
     }

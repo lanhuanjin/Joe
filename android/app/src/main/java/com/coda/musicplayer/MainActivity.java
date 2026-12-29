@@ -143,7 +143,7 @@ public class MainActivity extends BridgeActivity {
             WindowManager.LayoutParams lp = window.getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             window.setAttributes(lp);
-            // Android 11–16 由 WindowInsetsCompat.Type.ime() 精确驱动 CSS --ime-bottom，禁止系统把 WebView 整体顶出状态栏或收键盘残留黑底！
+            // Android 11–17 由 WindowInsetsCompat.Type.ime() 精确驱动 CSS --ime-bottom，禁止系统把 WebView 整体顶出状态栏或收键盘残留黑底！
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             WindowManager.LayoutParams lp = window.getAttributes();
@@ -271,6 +271,27 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        applySystemBarAppearance(this, lastLightSystemBars);
+        applyDisplayRefreshRate(this, lastFpsMode);
+        View contentRoot = findViewById(android.R.id.content);
+        if (contentRoot != null) {
+            ViewCompat.requestApplyInsets(contentRoot);
+        }
+        if (this.bridge != null && this.bridge.getWebView() != null) {
+            WebView wv = this.bridge.getWebView();
+            wv.postDelayed(() -> {
+                refreshInsetsFromWindow();
+                applySafeInsetsToWebView(wv);
+            }, 120L);
+        }
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode, @NonNull Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        // Android 17 (API 37) 大屏/折叠屏强制可调整大小适配：多窗口/分屏切换后立即重算安全区与刷新率
+        applySystemBarAppearance(this, lastLightSystemBars);
+        applyDisplayRefreshRate(this, lastFpsMode);
         View contentRoot = findViewById(android.R.id.content);
         if (contentRoot != null) {
             ViewCompat.requestApplyInsets(contentRoot);

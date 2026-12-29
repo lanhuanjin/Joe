@@ -35,6 +35,7 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -71,6 +72,7 @@ public class OriginOsNativeIsland {
     private boolean hasPosted = false;
     private boolean forceRecreate = false;
     private Icon cachedAppLogoIcon = null;
+    private final HashMap<Long, Icon> cachedButtonIcons = new HashMap<>();
 
     public OriginOsNativeIsland(Context ctx) {
         this.appContext = ctx.getApplicationContext();
@@ -130,7 +132,7 @@ public class OriginOsNativeIsland {
     public static void registerViaShizuku(final Context ctx, final boolean enable, final ShizukuResultCallback cb) {
         final Context appCtx = ctx.getApplicationContext();
         if (!isSupportedOriginOsDevice()) {
-            cb.onResult(false, "仅支持 vivo / iQOO OriginOS (Android 15/16) 机型");
+            cb.onResult(false, "仅支持 vivo / iQOO OriginOS 5/6/7 (Android 15/16/17) 机型");
             return;
         }
         if (!isShizukuAvailable()) {
@@ -203,11 +205,19 @@ public class OriginOsNativeIsland {
                         settled[0] = true;
                         if (finalOk) {
                             setEnabledPref(appCtx, enable, true);
-                            cb.onResult(true, enable
-                                    ? "已通过 Shizuku 成功注册 vivo 系统原生原子岛 + 原子随身听（重启手机后持久有效）！"
-                                    : "已关闭 vivo 系统原生原子岛注册");
+                            String detailMsg;
+                            if (!enable) {
+                                detailMsg = "已关闭 vivo 系统原生原子岛注册";
+                            } else if (sceneOk && walkmanOk) {
+                                detailMsg = "已成功注册 vivo 系统原生原子岛 + 原子随身听白名单（重启持久有效）！";
+                            } else if (walkmanOk) {
+                                detailMsg = "已写入原子随身听白名单；OriginOS 7 请同时在「设置 → 通知与状态栏 → 原子岛」勾选允许 JoeFree";
+                            } else {
+                                detailMsg = "已注册原子岛场景；如控制中心未显示，请在「设置 → 通知与状态栏 → 原子岛/音源」手动勾选 JoeFree";
+                            }
+                            cb.onResult(true, detailMsg);
                         } else {
-                            cb.onResult(false, "系统拒绝写入 SuperX 场景，请确认系统「设置 → 通知与状态栏 → 原子岛」总开关已打开");
+                            cb.onResult(false, "系统拒绝写入 SuperX 场景：OriginOS 7 可直接在系统「设置 → 通知与状态栏 → 原子岛 / 音源白名单」中手动开启 JoeFree");
                         }
                     });
                 });
@@ -374,9 +384,11 @@ public class OriginOsNativeIsland {
         }
         boolean systemDark = isSystemNightMode();
         boolean nightChanged = hasPosted && (lastSystemDark != systemDark);
-        boolean shouldBumpNode = !hasPosted || forceRecreate || nightChanged || !trackId.equals(lastTrackId) || (!lastPlaying && isPlaying);
+        // 仅首次创建、强制重建、深浅切换或真正切新歌时递增 node (operation=0)；
+        // 暂停/播放切换一律走 operation=1 原地静默更新图标，彻底根除每次点播放都销毁重弹闪烁的问题！
+        boolean shouldBumpNode = !hasPosted || forceRecreate || nightChanged || !trackId.equals(lastTrackId);
         int nextNode = shouldBumpNode ? Math.max(1, node + 1) : Math.max(1, node);
-        int operation = shouldBumpNode ? 0 : 1; // 0 创建 / 1 原地静默更新进度与歌词（防每秒重弹闪烁）
+        int operation = shouldBumpNode ? 0 : 1; // 0 创建 / 1 原地静默更新进度、图标与歌词
         node = nextNode;
         lastTrackId = trackId;
         lastPlaying = isPlaying;
@@ -566,6 +578,9 @@ public class OriginOsNativeIsland {
     }
 
     private Icon renderIcon(@DrawableRes int resId, int color) {
+        long cacheKey = (((long) resId) << 32) | (color & 0xffffffffL);
+        Icon cached = cachedButtonIcons.get(cacheKey);
+        if (cached != null) return cached;
         Drawable d = ContextCompat.getDrawable(appContext, resId);
         if (d == null) return Icon.createWithResource(appContext, resId);
         Drawable mut = DrawableCompat.wrap(d).mutate();
@@ -575,6 +590,8 @@ public class OriginOsNativeIsland {
         Canvas c = new Canvas(bmp);
         mut.setBounds(0, 0, px, px);
         mut.draw(c);
-        return Icon.createWithBitmap(bmp);
+        Icon icon = Icon.createWithBitmap(bmp);
+        cachedButtonIcons.put(cacheKey, icon);
+        return icon;
     }
 }

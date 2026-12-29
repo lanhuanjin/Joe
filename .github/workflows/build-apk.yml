@@ -41,7 +41,7 @@ jobs:
           fi
           if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-35" "build-tools;35.0.0" || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-37" "build-tools;37.0.0" || "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-36" "build-tools;36.0.0" || true
           fi
 
       - name: Install dependencies
@@ -53,7 +53,14 @@ jobs:
           npm run verify
 
       - name: Sync Capacitor Android project
-        run: npx cap sync android
+        run: |
+          npx cap sync android
+          # AGP 8.9+ 兼容护栏：将 Capacitor 6 与插件遗留的 proguard-android.txt 替换为 proguard-android-optimize.txt
+          for f in node_modules/@capacitor/android/capacitor/build.gradle android/capacitor-cordova-android-plugins/build.gradle; do
+            if [ -f "$f" ]; then
+              sed -i "s/'proguard-android\.txt'/'proguard-android-optimize.txt'/g" "$f"
+            fi
+          done
 
       - name: Prepare Gradle wrapper
         run: |

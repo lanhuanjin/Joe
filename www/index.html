@@ -32,12 +32,16 @@
       <!-- 专辑主色氛围光 -->
       <div class="ambient-glow"></div>
 
-      <!-- 真实光学折射引擎：程序化 Snell 定律进度条透镜 SVG 位移滤镜（由弹簧物理实时驱动 scale 0→26） -->
+      <!-- 真实光学折射与液态融合引擎：进度条透镜 + Apple 底栏元球粘连桥（静止时零激活零耗电） -->
       <svg id="lgOpticalSvgDefs" width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;" aria-hidden="true">
         <defs>
           <filter id="lgSeekLensFilter" x="-15%" y="-40%" width="130%" height="180%" color-interpolation-filters="sRGB">
             <feImage id="lgSeekLensMapImg" result="lensMap" preserveAspectRatio="none" />
             <feDisplacementMap id="lgSeekDispMap" in="SourceGraphic" in2="lensMap" scale="0" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+          <filter id="lgDockGooeyFilter" x="-12%" y="-30%" width="124%" height="160%" color-interpolation-filters="sRGB">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="11" result="gooBlur" />
+            <feColorMatrix in="gooBlur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 26 -10" result="goo" />
           </filter>
         </defs>
       </svg>
@@ -504,122 +508,27 @@
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mine-chevron shrink-0"><polyline points="9 18 15 12 9 6"></polyline></svg>
           </button>
 
-          <!-- 全球音源引擎折叠卡（统一 16px 圆角 / 20px 内边距 / 单色极简） -->
-          <div class="mine-card mine-sources-card">
-            <button
-              type="button"
-              onclick="toggleMineSourcesFold()"
-              class="mine-list-row mine-sources-trigger w-full flex items-center justify-between text-left"
-            >
-              <div class="flex items-center gap-3 min-w-0 pr-2">
-                <span class="mine-mono-icon" aria-hidden="true">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9"></circle>
-                    <line x1="3" y1="12" x2="21" y2="12"></line>
-                    <path d="M12 3a13.5 13.5 0 0 1 3.6 9A13.5 13.5 0 0 1 12 21a13.5 13.5 0 0 1-3.6-9A13.5 13.5 0 0 1 12 3z"></path>
-                  </svg>
-                </span>
-                <div class="min-w-0">
-                  <div class="text-[15px] font-semibold leading-snug">全球音源引擎</div>
-                  <div class="mine-caption text-[11.5px] mt-0.5 truncate"><span id="topPluginBadge">6 音源在线</span><span id="mineSourcesExtSummary"></span> · 点击管理开关或安装自定义源</div>
-                </div>
-              </div>
-              <svg id="mineSourcesArrow" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mine-chevron transition-transform duration-200 shrink-0">
-                <polyline points="6 9 12 15 18 9"></polyline>
-              </svg>
-            </button>
-            <div id="mineSourcesBody" class="accordion-body">
-              <div class="accordion-inner">
-                <div class="mine-sources-actions pt-3 pb-2.5 flex items-center justify-between gap-2">
-                  <button
-                    id="probeSourcesBtn"
-                    type="button"
-                    onclick="refreshLiveSourceHealth()"
-                    class="text-[11.5px] font-medium active:opacity-70 flex items-center gap-1"
-                    style="color: var(--text-sub);"
-                  >
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
-                    <span>检测最新音源状态</span>
-                  </button>
-                  <button
-                    type="button"
-                    onclick="openPluginInstallDrawer()"
-                    class="text-[12px] font-semibold active:opacity-70"
-                    style="color: #38bdf8;"
-                  >
-                    + 安装第三方音源插件
-                  </button>
-                </div>
-                <div id="pluginListContainer"></div>
-
-                <!-- 扩展音源与节点（远端热更新 / YouTube Music / MusicFree 订阅源） -->
-                <div class="mine-sources-ext-section">
-                  <div class="mine-sources-ext-heading">扩展音源与节点</div>
-
-                  <!-- 1. 音源清单热更新 -->
-                  <div class="mine-sources-ext-row flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                      <div class="text-[13.5px] font-medium leading-snug">音源清单热更新</div>
-                      <div id="sourceManifestStatus" class="text-[11px] truncate mt-0.5" style="color: var(--text-muted);">内置默认节点</div>
-                    </div>
-                    <button
-                      type="button"
-                      onclick="refreshRemoteSourceManifest(true)"
-                      class="settings-mini-pill shrink-0 active:scale-95 transition-transform"
-                    >
-                      刷新节点
-                    </button>
-                  </div>
-
-                  <!-- 2. YouTube Music 源 -->
-                  <div class="mine-sources-ext-row flex items-center justify-between gap-3">
-                    <div class="min-w-0">
-                      <div class="text-[13.5px] font-medium leading-snug">YouTube Music 源</div>
-                      <div class="text-[11px] mt-0.5" style="color: var(--text-muted);">欧美/小众曲库 · 需海外网络</div>
-                    </div>
-                    <button
-                      id="ytMusicToggleBtn"
-                      type="button"
-                      onclick="toggleYtMusicSource()"
-                      aria-label="切换 YouTube Music 源"
-                      class="ios-switch shrink-0"
-                    >
-                      <span class="ios-switch-thumb"></span>
-                    </button>
-                  </div>
-
-                  <!-- 3. MusicFree 订阅源批量导入 -->
-                  <div class="mine-sources-ext-row space-y-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <div class="text-[13.5px] font-medium leading-snug">MusicFree 订阅源批量导入</div>
-                      <button
-                        type="button"
-                        onclick="syncOfficialMusicFreePlugins(true)"
-                        class="mine-sync-official-btn shrink-0 active:scale-95 transition-transform"
-                      >
-                        同步官方源
-                      </button>
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <input
-                        id="mfSubUrlInput"
-                        type="url"
-                        placeholder="粘贴 MusicFree plugins.json 订阅链接"
-                        class="coda-input flex-1 min-w-0 h-8 px-3 rounded-xl text-[12px] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onclick="importMusicFreeSubscriptionUrl()"
-                        class="settings-mini-pill shrink-0 active:scale-95 transition-transform"
-                      >
-                        导入
-                      </button>
-                    </div>
-                  </div>
-                </div>
+          <!-- 全球音源引擎独立抽屉入口（与「导入歌单」完全统一的极简单行卡片） -->
+          <button
+            type="button"
+            onclick="openSourcesManagerDrawer()"
+            class="mine-card mine-list-row w-full flex items-center justify-between text-left"
+          >
+            <div class="flex items-center gap-3 min-w-0 pr-2">
+              <span class="mine-mono-icon" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"></circle>
+                  <line x1="3" y1="12" x2="21" y2="12"></line>
+                  <path d="M12 3a13.5 13.5 0 0 1 3.6 9A13.5 13.5 0 0 1 12 21a13.5 13.5 0 0 1-3.6-9A13.5 13.5 0 0 1 12 3z"></path>
+                </svg>
+              </span>
+              <div class="min-w-0">
+                <div class="text-[15px] font-semibold leading-snug">全球音源引擎</div>
+                <div class="mine-caption text-[11.5px] mt-0.5 truncate"><span id="topPluginBadge">8 内置 · 5 插件</span><span id="mineSourcesExtSummary"></span></div>
               </div>
             </div>
-          </div>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="mine-chevron shrink-0"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </button>
         </section>
       </main>
 
@@ -725,8 +634,8 @@
                   aria-label="播放艺人热门歌曲"
                   class="artist-hero-play-circle rounded-full flex items-center justify-center active:scale-95 transition-transform"
                 >
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M7.6 4.8c0-1.08 1.18-1.76 2.12-1.22l10.6 6.2c.92.54.92 1.90 0 2.44l-10.6 6.2c-.94.54-2.12-.14-2.12-1.22V4.8z"></path>
+                  <svg width="25" height="25" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M6.4 4.55c0-1.08 1.18-1.74 2.1-1.18l10.6 6.44c.9.55.9 1.83 0 2.38L8.5 18.63c-.92.56-2.1-.1-2.1-1.18V4.55z"></path>
                   </svg>
                 </button>
                 <button
@@ -980,8 +889,15 @@
       <!-- Apple Music iOS 26 液态玻璃底栏（120fps 纯合成层通透玻璃 + 静息克制、触控提亮滑块） -->
       <div id="floatingNavWrap" class="floating-nav-wrap">
         <nav id="iosTabBar" class="ios-tab-bar" aria-label="底部主导航">
+          <span id="iosNavGliderHalo" class="ios-nav-glider-halo" aria-hidden="true"></span>
           <div id="iosNavGlider" class="ios-nav-glider">
-            <div class="ios-nav-glider-lens" aria-hidden="true"></div>
+            <div class="ios-nav-glider-lens" aria-hidden="true">
+              <span class="ios-nav-glider-rest" aria-hidden="true"></span>
+              <span class="ios-nav-glider-glow" aria-hidden="true"></span>
+              <span class="ios-nav-glider-sheen-clip" aria-hidden="true">
+                <span class="ios-nav-glider-sheen" aria-hidden="true"></span>
+              </span>
+            </div>
           </div>
 
           <button type="button" onclick="handleNavTabTap(0)" class="ios-tab-btn active" data-tab-idx="0">
@@ -1024,9 +940,9 @@
                 <circle cx="13.8" cy="15.8" r="1.15" fill="currentColor" stroke="none"></circle>
               </g>
               <g class="icon-filled" fill="currentColor">
-                <rect x="6.5" y="3.2" width="11" height="1.7" rx="0.85" opacity="0.55"></rect>
-                <rect x="5" y="6.1" width="14" height="1.9" rx="0.95" opacity="0.8"></rect>
-                <path fill-rule="evenodd" d="M7 9.3h10a3.2 3.2 0 0 1 3.2 3.2v5a3.2 3.2 0 0 1-3.2 3.2H7a3.2 3.2 0 0 1-3.2-3.2v-5A3.2 3.2 0 0 1 7 9.3zm7.9 2.4a.65.65 0 0 0-.82-.62l-3.4.9a.65.65 0 0 0-.48.63v3.26a1.48 1.48 0 1 0 1.15 1.44V13.4l2.4-.63v1.83a1.48 1.48 0 1 0 1.15 1.44v-4.34z"></path>
+                <rect class="lib-stack-top" x="6.5" y="3.2" width="11" height="1.7" rx="0.85" opacity="0.55"></rect>
+                <rect class="lib-stack-mid" x="5" y="6.1" width="14" height="1.9" rx="0.95" opacity="0.8"></rect>
+                <path class="lib-stack-front" fill-rule="evenodd" d="M7 9.3h10a3.2 3.2 0 0 1 3.2 3.2v5a3.2 3.2 0 0 1-3.2 3.2H7a3.2 3.2 0 0 1-3.2-3.2v-5A3.2 3.2 0 0 1 7 9.3zm7.9 2.4a.65.65 0 0 0-.82-.62l-3.4.9a.65.65 0 0 0-.48.63v3.26a1.48 1.48 0 1 0 1.15 1.44V13.4l2.4-.63v1.83a1.48 1.48 0 1 0 1.15 1.44v-4.34z"></path>
               </g>
             </svg>
             <span class="text-[10px] font-medium">音乐库</span>
@@ -1107,24 +1023,26 @@
 
         <div
           id="collapsedMiniPill"
-          onclick="openFullPlayerFromCollapsed()"
           role="button"
           tabindex="0"
-          aria-label="展开全屏播放页"
+          aria-label="展开全屏播放页（左右滑动切歌）"
           class="apple-collapsed-pill"
         >
-          <div id="collapsedVinylDisc" class="vinyl-disc-shell collapsed-disc-shell w-[34px] h-[34px] p-[4.5px]">
-            <div id="collapsedVinylRotor" class="w-full h-full rounded-full overflow-hidden">
-              <img id="collapsedCoverImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" onerror="if(window.handleActiveCoverError)handleActiveCoverError(this, 'current')" alt="封面" class="w-full h-full object-cover rounded-full" />
+          <div id="collapsedSwipeTrack" class="collapsed-swipe-track flex items-center flex-1 min-w-0">
+            <div id="collapsedVinylDisc" class="vinyl-disc-shell collapsed-disc-shell w-[34px] h-[34px] p-[4.5px] shrink-0">
+              <div id="collapsedVinylRotor" class="w-full h-full rounded-full overflow-hidden">
+                <img id="collapsedCoverImg" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" referrerpolicy="no-referrer" onerror="if(window.handleActiveCoverError)handleActiveCoverError(this, 'current')" alt="封面" class="w-full h-full object-cover rounded-full" />
+              </div>
             </div>
-          </div>
-          <div class="flex-1 min-w-0 px-2.5 leading-tight">
-            <div id="collapsedTitleText" class="text-[12.5px] font-semibold truncate">Black</div>
-            <div id="collapsedArtistText" class="text-[10.5px] truncate opacity-65">G-DRAGON/JENNIE</div>
+            <div class="collapsed-meta flex-1 min-w-0 px-2.5 leading-tight">
+              <div id="collapsedTitleText" class="text-[12.5px] font-semibold truncate">Black</div>
+              <div id="collapsedArtistText" class="text-[10.5px] truncate opacity-65">G-DRAGON/JENNIE</div>
+            </div>
           </div>
           <button
             id="collapsedPlayBtn"
             type="button"
+            data-no-swipe="true"
             onclick="event.stopPropagation(); togglePlayPause()"
             aria-label="播放或暂停"
             class="apple-collapsed-play-btn w-8 h-8 shrink-0 flex items-center justify-center relative"
@@ -1603,6 +1521,138 @@
           </div>
         </div>
         <div id="queueListContainer" class="flex-1 overflow-y-auto no-scrollbar"></div>
+      </div>
+
+      <!-- 底部抽屉 1B：极简细线液态玻璃「全球音源引擎」分段胶囊管理抽屉 -->
+      <div id="sourcesManagerDrawer" class="bottom-sheet-drawer hairline-sheet sources-manager-sheet flex flex-col">
+        <div class="pt-3 pb-1.5 flex justify-center shrink-0">
+          <div class="queue-drag-handle"></div>
+        </div>
+        <div class="px-5 pt-1 pb-3 flex items-center justify-between gap-2 shrink-0">
+          <div class="flex items-baseline gap-2 min-w-0">
+            <h3 class="text-[16px] font-bold tracking-tight shrink-0">音源引擎</h3>
+            <span id="sourcesDrawerSummary" class="text-[11.5px] truncate" style="color: var(--text-muted);">8 内置 · 5 插件</span>
+          </div>
+          <button type="button" onclick="closeAllDrawers()" aria-label="关闭音源引擎" class="sheet-close-circle flex items-center justify-center shrink-0">
+            <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <!-- 3 段可拖拽液态玻璃胶囊滑块（内置音源 / 扩展插件 / 高级节点） -->
+        <div class="px-5 pb-2.5 shrink-0">
+          <div id="sourcesSegBar" class="src-seg-bar" role="tablist" aria-label="音源分类">
+            <div id="sourcesSegGlider" class="src-seg-glider" aria-hidden="true"></div>
+            <button type="button" role="tab" data-src-tab="0" onclick="switchSourcesDrawerTab(0, true)" class="src-seg-btn is-active">
+              <span>内置音源</span>
+              <span id="srcTabCount0" class="src-seg-count">8</span>
+            </button>
+            <button type="button" role="tab" data-src-tab="1" onclick="switchSourcesDrawerTab(1, true)" class="src-seg-btn">
+              <span>扩展插件</span>
+              <span id="srcTabCount1" class="src-seg-count">5</span>
+            </button>
+            <button type="button" role="tab" data-src-tab="2" onclick="switchSourcesDrawerTab(2, true)" class="src-seg-btn">
+              <span>高级节点</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 极简工具条（按需手动探活 / 安装插件，零后台自动轮询） -->
+        <div class="sources-toolbar px-5 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+          <button
+            id="probeSourcesBtn"
+            type="button"
+            onclick="refreshLiveSourceHealth()"
+            class="src-tool-pill flex items-center gap-1.5"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path><path d="M16 16h5v5"></path></svg>
+            <span id="probeSourcesBtnText">检测状态</span>
+          </button>
+          <button
+            type="button"
+            onclick="openPluginInstallDrawer()"
+            class="src-tool-pill src-tool-pill-accent flex items-center gap-1"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            <span>安装插件</span>
+          </button>
+        </div>
+
+        <!-- 抽屉内容滚动区（3 面板平滑切换，切换完毕即释放动画，零常驻 GPU 消耗） -->
+        <div id="sourcesTabScroll" class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pb-3">
+          <div id="sourcesPane-0" class="sources-tab-pane is-active">
+            <div id="builtinSourceListContainer" class="sources-clean-list"></div>
+          </div>
+          <div id="sourcesPane-1" class="sources-tab-pane">
+            <div id="pluginListContainer" class="sources-clean-list"></div>
+          </div>
+          <div id="sourcesPane-2" class="sources-tab-pane">
+            <div class="sources-clean-list">
+              <!-- 1. 音源清单热更新 -->
+              <div class="src-clean-row">
+                <div class="min-w-0 flex-1 pr-3">
+                  <div class="text-[14px] font-semibold leading-snug">音源清单热更新</div>
+                  <div id="sourceManifestStatus" class="text-[11.5px] truncate mt-0.5" style="color: var(--text-muted);">内置默认节点</div>
+                </div>
+                <button
+                  type="button"
+                  onclick="refreshRemoteSourceManifest(true)"
+                  class="src-tool-pill src-tool-pill-tinted shrink-0"
+                >
+                  刷新节点
+                </button>
+              </div>
+
+              <!-- 2. YouTube Music 源 -->
+              <div class="src-clean-row">
+                <div class="min-w-0 flex-1 pr-3">
+                  <div class="text-[14px] font-semibold leading-snug">YouTube Music 源</div>
+                  <div class="text-[11.5px] mt-0.5 truncate" style="color: var(--text-muted);">欧美/小众曲库 · 需海外网络</div>
+                </div>
+                <button
+                  id="ytMusicToggleBtn"
+                  type="button"
+                  onclick="toggleYtMusicSource()"
+                  aria-label="切换 YouTube Music 源"
+                  class="ios-switch src-emerald-switch shrink-0"
+                >
+                  <span class="ios-switch-thumb"></span>
+                </button>
+              </div>
+
+              <!-- 3. MusicFree 订阅源批量导入 -->
+              <div class="src-clean-row src-clean-row-stack">
+                <div class="flex items-center justify-between gap-2 w-full">
+                  <div class="min-w-0">
+                    <div class="text-[14px] font-semibold leading-snug">MusicFree 订阅源</div>
+                    <div class="text-[11.5px] mt-0.5" style="color: var(--text-muted);">粘贴 plugins.json 链接或同步内置源</div>
+                  </div>
+                  <button
+                    type="button"
+                    onclick="syncOfficialMusicFreePlugins(true)"
+                    class="src-tool-pill shrink-0"
+                  >
+                    同步官方源
+                  </button>
+                </div>
+                <div class="flex items-center gap-2 w-full mt-2.5">
+                  <input
+                    id="mfSubUrlInput"
+                    type="url"
+                    placeholder="粘贴 MusicFree plugins.json 订阅链接"
+                    class="sheet-recessed-input flex-1 min-w-0 h-9 px-3 rounded-xl text-[12px]"
+                  />
+                  <button
+                    type="button"
+                    onclick="importMusicFreeSubscriptionUrl()"
+                    class="src-tool-pill src-tool-pill-accent h-9 px-3.5 shrink-0"
+                  >
+                    导入
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- 底部抽屉 2：通用第三方音源插件中心（兼容 MusicFree / 洛雪 LX Music / 自定义 JSON API / 本地文件与脚本粘贴） -->
@@ -2557,6 +2607,13 @@
                     <span class="source-check"></span>
                   </span>
                 </button>
+                <button type="button" data-src-prov="kugou" onclick="switchCurrentTrackProvider('kugou')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">酷狗</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="kugou"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
                 <button type="button" data-src-prov="joox" onclick="switchCurrentTrackProvider('joox')" class="source-channel-btn src-glass-pill">
                   <span class="src-pill-name">JOOX</span>
                   <span class="flex items-center gap-1.5 shrink-0">
@@ -2568,6 +2625,13 @@
                   <span class="src-pill-name">B站</span>
                   <span class="flex items-center gap-1.5 shrink-0">
                     <span class="source-probe-badge" data-probe-prov="bilibili"></span>
+                    <span class="source-check"></span>
+                  </span>
+                </button>
+                <button type="button" data-src-prov="audius" onclick="switchCurrentTrackProvider('audius')" class="source-channel-btn src-glass-pill">
+                  <span class="src-pill-name">Audius</span>
+                  <span class="flex items-center gap-1.5 shrink-0">
+                    <span class="source-probe-badge" data-probe-prov="audius"></span>
                     <span class="source-check"></span>
                   </span>
                 </button>
