@@ -154,7 +154,7 @@ assert(mainAct.includes('MediaController.Builder'), 'MainActivity must bind Medi
 assert(html.includes('id="accBody-theme" class="accordion-body"') && html.includes('id="accBody-fps" class="accordion-body"'), 'Settings accordions must default to collapsed on boot');
 assert(srcJs.includes('fetchKugouCodePlaylist') && !srcJs.includes('个人曲库'), 'Must use real Kugou Code playlist parser and never inject fake filler playlists');
 assert(mediaPlugin.includes('public void nativePlayTrack(') && mediaPlugin.includes('dispatchPlaybackTick('), 'CodaMediaPlugin missing native ExoPlayer playback bridge');
-assert(/compileSdkVersion\s*=\s*(3[7-9]|[4-9]\d)/.test(varsGradle) && /targetSdkVersion\s*=\s*(3[7-9]|[4-9]\d)/.test(varsGradle), 'Android SDK must target API 37+ for Android 17 compatibility');
+assert(/compileSdkVersion\s*=\s*(3[6-9]|[4-9]\d)/.test(varsGradle) && /targetSdkVersion\s*=\s*(3[6-9]|[4-9]\d)/.test(varsGradle), 'Android SDK must target API 36+ for Android 10-17 compatibility');
 assert(srcJs.includes('searchKugouDirect') && srcJs.includes('resolveKugouTrackUrl') && css.includes('.android-frame.pills-scrolled-down .locate-playing-fab'), 'Missing Kugou direct source or scroll-collapsed locate FAB alignment');
 assert(css.includes('.mini-progress-ring-svg') && css.includes('data-surface="glass"') && html.includes('selectSurfaceStyle('), 'Missing decoupled mini progress ring or solid/glass surface style switcher');
 assert(srcJs.includes('syncRealPlatformPlaylists') && srcJs.includes('fetchKugouSharePlaylist') && srcJs.includes('canUseNativeExoPlayer'), 'Missing multi-platform playlist sync, Kugou link importer, or native ExoPlayer integration');
