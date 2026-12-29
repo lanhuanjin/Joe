@@ -457,6 +457,28 @@ public class CodaMediaPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setTransitionLyricHints(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            if (serviceStarted) {
+                Intent i = new Intent(ctx, CodaPlaybackService.class);
+                i.setAction(CodaPlaybackService.ACTION_SET_TRANSITION_LYRIC_HINTS);
+                String tId = call.getString("trackId", "");
+                String nId = call.getString("nextTrackId", "");
+                Integer lastEnd = call.getInt("lastLyricEndMs", 0);
+                Integer nextStart = call.getInt("nextFirstLyricStartMs", 0);
+                if (tId != null && !tId.isEmpty()) i.putExtra("trackId", tId);
+                if (lastEnd != null && lastEnd > 0) i.putExtra("lastLyricEndMs", (long) lastEnd);
+                if (nId != null && !nId.isEmpty()) i.putExtra("nextTrackId", nId);
+                if (nextStart != null && nextStart >= 0) i.putExtra("nextFirstLyricStartMs", (long) nextStart);
+                ctx.startService(i);
+            }
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void nativeSetPlaying(PluginCall call) {
         JSObject ret = new JSObject();
         try {

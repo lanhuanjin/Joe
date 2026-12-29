@@ -36,40 +36,119 @@ public final class AutoMixPreScanner {
     private static final long DEQUEUE_TIMEOUT_US = 12_000L;
     private static final int MAX_WALL_MS = 6500;
 
+    private static final float[] CHROMA_FREQS_C4 = new float[]{
+            261.63f, 277.18f, 293.66f, 311.13f, 329.63f, 349.23f,
+            369.99f, 392.00f, 415.30f, 440.00f, 466.16f, 493.88f
+    };
+
     public static final class ScanResult {
         public final float bpm;
         public final float confidence;
         public final long introSilenceMs;
         public final long firstBeatMs;
+        public final long introVocalStartMs;
+        public final float introRmsDb;
+        public final float[] introChroma;
 
         public ScanResult(float bpm, float confidence, long introSilenceMs) {
-            this(bpm, confidence, introSilenceMs, 0L);
+            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, null);
         }
 
         public ScanResult(float bpm, float confidence, long introSilenceMs, long firstBeatMs) {
+            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, null);
+        }
+
+        public ScanResult(
+                float bpm,
+                float confidence,
+                long introSilenceMs,
+                long firstBeatMs,
+                long introVocalStartMs,
+                float introRmsDb,
+                float[] introChroma
+        ) {
             this.bpm = bpm;
             this.confidence = confidence;
             this.introSilenceMs = introSilenceMs;
             this.firstBeatMs = firstBeatMs;
+            this.introVocalStartMs = introVocalStartMs;
+            this.introRmsDb = introRmsDb;
+            this.introChroma = introChroma;
         }
 
         public static ScanResult empty() {
-            return new ScanResult(0f, 0f, 0L, 0L);
+            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, null);
         }
     }
 
     public static final class OutroResult {
         public final long vocalEndMs;
         public final long tailSilenceStartMs;
+        public final float outroRmsDb;
+        public final float[] outroChroma;
 
         public OutroResult(long vocalEndMs, long tailSilenceStartMs) {
+            this(vocalEndMs, tailSilenceStartMs, -60f, null);
+        }
+
+        public OutroResult(long vocalEndMs, long tailSilenceStartMs, float outroRmsDb, float[] outroChroma) {
             this.vocalEndMs = vocalEndMs;
             this.tailSilenceStartMs = tailSilenceStartMs;
+            this.outroRmsDb = outroRmsDb;
+            this.outroChroma = outroChroma;
         }
 
         public static OutroResult empty() {
-            return new OutroResult(0L, 0L);
+            return new OutroResult(0L, 0L, -60f, null);
         }
+    }
+
+    /** 12 音色度向量余弦相似度（[0..1]，缺任一向量返回 -1f）。 */
+    public static float chromaSimilarity(float[] a, float[] b) {
+        if (a == null || b == null || a.length != 12 || b.length != 12) return -1f;
+        double dot = 0.0;
+        double na = 0.0;
+        double nb = 0.0;
+        for (int i = 0; i < 12; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        if (na < 1e-6 || nb < 1e-6) return -1f;
+        return (float) Math.max(0.0, Math.min(1.0, dot / (Math.sqrt(na) * Math.sqrt(nb))));
+    }
+
+    private static void accumulateChromaBlock(float[] block, int len, float effSampleRate, float[] chromaAcc) {
+        if (len < 128 || effSampleRate < 4000f) return;
+        for (int pc = 0; pc < 12; pc++) {
+            float f4 = CHROMA_FREQS_C4[pc];
+            float f3 = f4 * 0.5f;
+            float e = goertzelPower(block, len, f4, effSampleRate) + goertzelPower(block, len, f3, effSampleRate);
+            chromaAcc[pc] += e;
+        }
+    }
+
+    private static float goertzelPower(float[] buf, int len, float freq, float sr) {
+        float w = (float) (2.0 * Math.PI * freq / sr);
+        float coeff = (float) (2.0 * Math.cos(w));
+        float s0 = 0f, s1 = 0f, s2 = 0f;
+        for (int i = 0; i < len; i++) {
+            s0 = buf[i] + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        float p = s1 * s1 + s2 * s2 - coeff * s1 * s2;
+        return p > 0f ? p : 0f;
+    }
+
+    private static float[] normalizeChroma(float[] acc) {
+        double sumSq = 0.0;
+        for (int i = 0; i < 12; i++) sumSq += acc[i] * acc[i];
+        if (sumSq < 1e-6) return null;
+        float inv = (float) (1.0 / Math.sqrt(sumSq));
+        float[] out = new float[12];
+        for (int i = 0; i < 12; i++) out[i] = acc[i] * inv;
+        return out;
     }
 
     private AutoMixPreScanner() {
@@ -153,6 +232,17 @@ public final class AutoMixPreScanner {
             long introCandidateStartMs = 0L;
             long introSilenceMs = 0L;
             long firstBeatMs = 0L;
+            long introVocalStartMs = 0L;
+            long introVocalAccumMs = 0L;
+            long introVocalCandMs = 0L;
+            float lpVocLow = 0f;
+            float lpVocMid = 0f;
+            double activeRmsSqSum = 0.0;
+            int activeRmsCount = 0;
+            final float[] introChromaAcc = new float[12];
+            final float[] chromaBlock = new float[512];
+            int chromaPos = 0;
+            int chromaSkip = 0;
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
@@ -210,8 +300,11 @@ public final class AutoMixPreScanner {
                         if (frameCount > 0) {
                             lastPtsUs = Math.max(lastPtsUs, info.presentationTimeUs);
                             final float lpfAlpha = (float) Math.min(0.65, ((2.0 * Math.PI * 190.0) / sampleRateHz) * 4.0);
+                            final float vocLowAlpha = (float) Math.min(0.65, ((2.0 * Math.PI * 260.0) / sampleRateHz) * 4.0);
+                            final float vocMidAlpha = (float) Math.min(0.85, ((2.0 * Math.PI * 3000.0) / sampleRateHz) * 4.0);
                             double sumSq = 0.0;
                             double bassSq = 0.0;
+                            double midSq = 0.0;
                             int sampled = 0;
                             for (int f = 0; f < frameCount; f += 4) {
                                 int byteOff = f * frameBytes;
@@ -220,11 +313,28 @@ public final class AutoMixPreScanner {
                                 sumSq += mono * mono;
                                 bassLpfState += lpfAlpha * (mono - bassLpfState);
                                 bassSq += bassLpfState * bassLpfState;
+                                lpVocLow += vocLowAlpha * (mono - lpVocLow);
+                                lpVocMid += vocMidAlpha * (mono - lpVocMid);
+                                float mid = lpVocMid - lpVocLow;
+                                midSq += mid * mid;
+                                chromaBlock[chromaPos++] = lpVocMid;
+                                if (chromaPos >= chromaBlock.length) {
+                                    if (chromaSkip == 0) {
+                                        accumulateChromaBlock(chromaBlock, chromaBlock.length, sampleRateHz * 0.25f, introChromaAcc);
+                                    }
+                                    chromaSkip = (chromaSkip + 1) % 3;
+                                    chromaPos = 0;
+                                }
                                 sampled++;
                             }
                             if (sampled > 0) {
                                 float rms = (float) Math.sqrt(sumSq / sampled);
                                 float bassRms = (float) Math.sqrt(bassSq / sampled);
+                                float midRms = (float) Math.sqrt(midSq / sampled);
+                                if (rms >= INTRO_ACTIVE_RMS) {
+                                    activeRmsSqSum += rms * rms;
+                                    activeRmsCount++;
+                                }
 
                                 if (!introFound) {
                                     long curMs = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
@@ -242,6 +352,22 @@ public final class AutoMixPreScanner {
                                     } else {
                                         introFound = true;
                                         introSilenceMs = 0L;
+                                    }
+                                }
+
+                                if (introVocalStartMs == 0L) {
+                                    long curMs = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
+                                    long chunkMs = Math.max(1L, (frameCount * 1000L) / sampleRateHz);
+                                    if (curMs >= introSilenceMs && curMs <= 20000L) {
+                                        if (midRms >= 0.024f && (midRms / Math.max(0.005f, rms)) >= 0.42f) {
+                                            if (introVocalAccumMs == 0L) introVocalCandMs = curMs;
+                                            introVocalAccumMs += chunkMs;
+                                            if (introVocalAccumMs >= 160L) {
+                                                introVocalStartMs = introVocalCandMs;
+                                            }
+                                        } else {
+                                            introVocalAccumMs = 0L;
+                                        }
                                     }
                                 }
 
@@ -292,7 +418,18 @@ public final class AutoMixPreScanner {
                 }
             }
 
-            return new ScanResult(estimatedBpm, bpmConfidence, introFound ? introSilenceMs : 0L, firstBeatMs);
+            float introRmsDb = activeRmsCount > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(activeRmsSqSum / activeRmsCount))))
+                    : -60f;
+            return new ScanResult(
+                    estimatedBpm,
+                    bpmConfidence,
+                    introFound ? introSilenceMs : 0L,
+                    firstBeatMs,
+                    introVocalStartMs,
+                    introRmsDb,
+                    normalizeChroma(introChromaAcc)
+            );
         } catch (Throwable ignored) {
             return ScanResult.empty();
         } finally {
@@ -427,6 +564,10 @@ public final class AutoMixPreScanner {
             int accSamples = 0;
             long accFrames = 0L;
             long curBucketStartMs = -1L;
+            final float[] outroChromaAcc = new float[12];
+            final float[] outroChromaBlock = new float[512];
+            int outroChromaPos = 0;
+            int outroChromaSkip = 0;
 
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             boolean inputDone = false;
@@ -492,6 +633,14 @@ public final class AutoMixPreScanner {
                                 float mid = lpMid - lpLow;
                                 accSq += mono * mono;
                                 accMidSq += mid * mid;
+                                outroChromaBlock[outroChromaPos++] = lpMid;
+                                if (outroChromaPos >= outroChromaBlock.length) {
+                                    if (outroChromaSkip == 0) {
+                                        accumulateChromaBlock(outroChromaBlock, outroChromaBlock.length, sampleRateHz * 0.25f, outroChromaAcc);
+                                    }
+                                    outroChromaSkip = (outroChromaSkip + 1) % 3;
+                                    outroChromaPos = 0;
+                                }
                                 accSamples++;
                             }
                             accFrames += frameCount;
@@ -558,7 +707,18 @@ public final class AutoMixPreScanner {
                     vocalEndMs = cand;
                 }
             }
-            return new OutroResult(vocalEndMs, tailSilenceStartMs);
+            double tailSqSum = 0.0;
+            int tailSqCnt = 0;
+            for (int i = 0; i < bucketCount; i++) {
+                if (bucketRms[i] > silenceThresh) {
+                    tailSqSum += bucketRms[i] * bucketRms[i];
+                    tailSqCnt++;
+                }
+            }
+            float outroRmsDb = tailSqCnt > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(tailSqSum / tailSqCnt))))
+                    : -60f;
+            return new OutroResult(vocalEndMs, tailSilenceStartMs, outroRmsDb, normalizeChroma(outroChromaAcc));
         } catch (Throwable ignored) {
             return OutroResult.empty();
         } finally {

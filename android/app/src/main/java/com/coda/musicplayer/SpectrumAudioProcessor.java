@@ -57,6 +57,15 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     private final float[] lpfX2 = new float[MAX_HPF_CH];
     private final float[] lpfY1 = new float[MAX_HPF_CH];
     private final float[] lpfY2 = new float[MAX_HPF_CH];
+
+    // AutoMix 3.0 · 1.65kHz 中频人声动态避让（Peaking Notch EQ，0dB 字节级直通）
+    private volatile float midDuckDb = 0f;
+    private float appliedMidDuckDb = 0f;
+    private float mdB0 = 1f, mdB1 = 0f, mdB2 = 0f, mdA1 = 0f, mdA2 = 0f;
+    private final float[] mdX1 = new float[MAX_HPF_CH];
+    private final float[] mdX2 = new float[MAX_HPF_CH];
+    private final float[] mdY1 = new float[MAX_HPF_CH];
+    private final float[] mdY2 = new float[MAX_HPF_CH];
     private volatile long lastBeatWallMs = 0L;
     private volatile long beatCounter = 0L;
     private final float[] beatPhaseEnergy = new float[4];
@@ -153,6 +162,12 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         this.lpfCutoffHz = clamped;
     }
 
+    /** AutoMix 3.0：设置 1.65kHz 中频人声动态避让（-5.5dB..0dB，>= -0.1dB 自动直通零音染）。 */
+    public void setMidDuckDb(float db) {
+        float clamped = db >= -0.1f ? 0f : Math.max(-5.5f, db);
+        this.midDuckDb = clamped;
+    }
+
     /** 最近一次侦测到强鼓点起拍的墙上时钟（ms），供相位对齐踩拍切入 */
     public long getLastBeatWallMs() {
         return lastBeatWallMs;
@@ -241,6 +256,34 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         }
     }
 
+    private void updateMidDuckCoeffs(float gainDb) {
+        float sr = Math.max(8000, sampleRateHz);
+        double fc = Math.min(sr * 0.35, 1650.0);
+        double a = Math.pow(10.0, gainDb / 40.0);
+        double w0 = 2.0 * Math.PI * fc / sr;
+        double cosW = Math.cos(w0);
+        double sinW = Math.sin(w0);
+        double q = 1.15;
+        double alpha = sinW / (2.0 * q);
+        double a0 = 1.0 + alpha / a;
+        mdB0 = (float) ((1.0 + alpha * a) / a0);
+        mdB1 = (float) ((-2.0 * cosW) / a0);
+        mdB2 = (float) ((1.0 - alpha * a) / a0);
+        mdA1 = (float) ((-2.0 * cosW) / a0);
+        mdA2 = (float) ((1.0 - alpha / a) / a0);
+        appliedMidDuckDb = gainDb;
+    }
+
+    private void clearMidDuckState() {
+        appliedMidDuckDb = 0f;
+        for (int c = 0; c < MAX_HPF_CH; c++) {
+            mdX1[c] = 0f;
+            mdX2[c] = 0f;
+            mdY1[c] = 0f;
+            mdY2[c] = 0f;
+        }
+    }
+
     private void recomputeBpmEstimate() {
         if (ioiRingCount < 6) {
             bpmConfidence = Math.min(0.25f, ioiRingCount * 0.04f);
@@ -284,8 +327,10 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         activeStreaming = false;
         hpfCutoffHz = 0f;
         lpfCutoffHz = 0f;
+        midDuckDb = 0f;
         clearHpfState();
         clearLpfState();
+        clearMidDuckState();
         lastBeatWallMs = 0L;
         beatCounter = 0L;
         downbeatPhase = 0;
@@ -332,16 +377,21 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         final boolean doRms = doFft || rmsEnabled;
         final float targetHpf = hpfCutoffHz;
         final float targetLpf = lpfCutoffHz;
+        final float targetDuck = midDuckDb;
         final boolean doHpf = targetHpf > 25f && channelCount <= MAX_HPF_CH;
         final boolean doLpf = targetLpf > 0f && targetLpf < 18000f && channelCount <= MAX_HPF_CH;
+        final boolean doDuck = targetDuck < -0.1f && channelCount <= MAX_HPF_CH;
 
         // 后台听歌/游戏时：直通零计算（0% FFT/PCM/EQ 分析开销，手机彻底降温不抢游戏帧率！）
-        if (!doFft && !doRms && !doHpf && !doLpf) {
+        if (!doFft && !doRms && !doHpf && !doLpf && !doDuck) {
             if (appliedHpfCutoffHz > 0f) {
                 clearHpfState();
             }
             if (appliedLpfCutoffHz > 0f) {
                 clearLpfState();
+            }
+            if (appliedMidDuckDb < 0f) {
+                clearMidDuckState();
             }
             ByteBuffer out = replaceOutputBuffer(remaining);
             out.put(inputBuffer);
@@ -477,7 +527,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         }
 
         ByteBuffer out = replaceOutputBuffer(remaining);
-        if (doHpf || doLpf) {
+        if (doHpf || doLpf || doDuck) {
             if (doHpf && (Math.abs(targetHpf - appliedHpfCutoffHz) >= 4f || appliedHpfCutoffHz == 0f)) {
                 updateHpfCoeffs(targetHpf);
             } else if (!doHpf && appliedHpfCutoffHz > 0f) {
@@ -488,9 +538,15 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             } else if (!doLpf && appliedLpfCutoffHz > 0f) {
                 clearLpfState();
             }
+            if (doDuck && (Math.abs(targetDuck - appliedMidDuckDb) >= 0.15f || appliedMidDuckDb == 0f)) {
+                updateMidDuckCoeffs(targetDuck);
+            } else if (!doDuck && appliedMidDuckDb < 0f) {
+                clearMidDuckState();
+            }
             out.order(ByteOrder.LITTLE_ENDIAN);
             final float b0 = hpfB0, b1 = hpfB1, b2 = hpfB2, a1 = hpfA1, a2 = hpfA2;
             final float lb0 = lpfB0, lb1 = lpfB1, lb2 = lpfB2, la1 = lpfA1, la2 = lpfA2;
+            final float db0 = mdB0, db1 = mdB1, db2 = mdB2, da1 = mdA1, da2 = mdA2;
             for (int f = 0; f < frameCount; f++) {
                 int baseOff = startPos + f * frameBytes;
                 for (int c = 0; c < channelCount; c++) {
@@ -511,6 +567,20 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                         lpfY1[c] = ly0;
                         sig = ly0;
                     }
+                    if (doDuck) {
+                        float dy0 = db0 * sig + db1 * mdX1[c] + db2 * mdX2[c] - da1 * mdY1[c] - da2 * mdY2[c];
+                        mdX2[c] = mdX1[c];
+                        mdX1[c] = sig;
+                        mdY2[c] = mdY1[c];
+                        mdY1[c] = dy0;
+                        sig = dy0;
+                    }
+                    // 轻量软限幅（仅在过渡滤波激活期介入，超过 0.92 满度温柔压缩防叠音削波）
+                    if (sig > 30146f) {
+                        sig = 30146f + 2621f * (float) Math.tanh((sig - 30146f) / 2621f);
+                    } else if (sig < -30146f) {
+                        sig = -30146f + 2621f * (float) Math.tanh((sig + 30146f) / 2621f);
+                    }
                     int iv = (int) sig;
                     if (iv > 32767) iv = 32767;
                     else if (iv < -32768) iv = -32768;
@@ -522,6 +592,12 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         } else {
             if (appliedHpfCutoffHz > 0f) {
                 clearHpfState();
+            }
+            if (appliedLpfCutoffHz > 0f) {
+                clearLpfState();
+            }
+            if (appliedMidDuckDb < 0f) {
+                clearMidDuckState();
             }
             if (appliedLpfCutoffHz > 0f) {
                 clearLpfState();

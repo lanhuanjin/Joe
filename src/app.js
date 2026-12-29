@@ -361,6 +361,14 @@ const nativeBridge = {
     } catch (_) {}
   },
 
+  async setTransitionLyricHints(payload) {
+    const plugin = this.getPlugin();
+    if (!plugin || typeof plugin.setTransitionLyricHints !== 'function' || !payload) return;
+    try {
+      await plugin.setTransitionLyricHints(payload);
+    } catch (_) {}
+  },
+
   async preloadNextNativeTrack(track, url) {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.nativePreloadNextTrack !== 'function' || !track || !url) return;
@@ -11788,6 +11796,9 @@ function renderLyricsStage() {
     );
   }).join('');
   updateActiveLyricHighlight(true);
+  if (state.nativeExoActive && state.smartTransitionSec === -1) {
+    pushTransitionLyricHints(track, null);
+  }
 }
 
 function getTrackLyricOffsetKey(track) {
@@ -18212,7 +18223,7 @@ let sleepTimerInterval = null;
 
 let crossfadePreloadedForTrackId = '';
 
-const ST_SEG_ORDER = [0, -1, 6, 8, 10];
+const ST_SEG_ORDER = [0, -1, 4, 6, 8];
 function updateSmartTransitionUI() {
   const label = document.getElementById('smartTransitionStatusLabel');
   const thumb = document.getElementById('smartTransitionThumb');
@@ -18267,8 +18278,51 @@ function getPredictedNextTrackIndex() {
   return (state.currentIndex + 1) % state.queue.length;
 }
 
+function getTrackLyricEndMs(track) {
+  if (!track || !Array.isArray(track.lyrics) || track.lyrics.length < 3) return 0;
+  const last = track.lyrics[track.lyrics.length - 1];
+  if (!last) return 0;
+  if (Array.isArray(last.words) && last.words.length > 0) {
+    const lw = last.words[last.words.length - 1];
+    const endSec = Number(lw.time || last.time || 0) + Math.max(0.2, Number(lw.duration || 0.8));
+    return endSec > 5 ? Math.round(endSec * 1000) : 0;
+  }
+  const endSec = Number(last.time || 0) + Math.max(1.2, Number(last.duration || 2.8));
+  return endSec > 5 ? Math.round(endSec * 1000) : 0;
+}
+
+function getTrackLyricFirstStartMs(track) {
+  if (!track || !Array.isArray(track.lyrics) || track.lyrics.length < 1) return -1;
+  const first = track.lyrics[0];
+  if (!first) return -1;
+  const startSec = Number(first.time || 0);
+  return isFinite(startSec) && startSec >= 0 ? Math.round(startSec * 1000) : -1;
+}
+
+function pushTransitionLyricHints(curTrack, nextTrack) {
+  if (!state.nativeExoActive) return;
+  const payload = {};
+  if (curTrack && curTrack.id) {
+    const endMs = getTrackLyricEndMs(curTrack);
+    if (endMs > 0) {
+      payload.trackId = String(curTrack.id);
+      payload.lastLyricEndMs = endMs;
+    }
+  }
+  if (nextTrack && nextTrack.id) {
+    const startMs = getTrackLyricFirstStartMs(nextTrack);
+    if (startMs >= 0) {
+      payload.nextTrackId = String(nextTrack.id);
+      payload.nextFirstLyricStartMs = startMs;
+    }
+  }
+  if (payload.trackId || payload.nextTrackId) {
+    nativeBridge.setTransitionLyricHints(payload);
+  }
+}
+
 async function preloadNextTrackForCrossfade() {
-  if (!state.nativeExoActive || state.sleepTimerStopAfterTrack || state.playMode === 'one') return;
+  if (!state.nativeExoActive || !state.isPlaying || state.sleepTimerStopAfterTrack || state.playMode === 'one') return;
   const cur = state.queue[state.currentIndex];
   if (!cur || crossfadePreloadedForTrackId === cur.id) return;
   const nextIdx = getPredictedNextTrackIndex();
@@ -18281,6 +18335,12 @@ async function preloadNextTrackForCrossfade() {
     const nextUrl = await hydrateTrackAudioIfNeeded(nextTrack, false);
     if (nextUrl && /^https?:\/\//i.test(nextUrl) && state.queue[state.currentIndex] === cur) {
       await nativeBridge.preloadNextNativeTrack(nextTrack, nextUrl);
+      if (!nextTrack.lyricsFetched) {
+        fetchRealLyricsIfNeeded(nextTrack).then(function () {
+          pushTransitionLyricHints(cur, nextTrack);
+        }).catch(function () {});
+      }
+      pushTransitionLyricHints(cur, nextTrack);
     }
   } catch (_) {}
 }
@@ -27706,7 +27766,14 @@ function bootCodaApp() {
     const savedLang = localStorage.getItem('joefree_lyric_trans_lang_v1');
     if (savedLang && LYRIC_LANG_META[savedLang]) state.lyricTransLang = savedLang;
     const savedSt = Number(localStorage.getItem('joefree_smart_transition_v1') || 0);
-    if (isFinite(savedSt) && savedSt >= -1 && savedSt <= 12) state.smartTransitionSec = savedSt;
+    if (savedSt === 10) {
+      state.smartTransitionSec = 8;
+      try { localStorage.setItem('joefree_smart_transition_v1', '8'); } catch (_) {}
+    } else if (savedSt === -1 || savedSt === 0 || savedSt === 4 || savedSt === 6 || savedSt === 8) {
+      state.smartTransitionSec = savedSt;
+    } else if (isFinite(savedSt) && savedSt > 0 && savedSt <= 12) {
+      state.smartTransitionSec = savedSt <= 5 ? 4 : (savedSt <= 7 ? 6 : 8);
+    }
     const savedSweep = localStorage.getItem('joefree_lyric_sweep_mode_v1');
     if (savedSweep === 'solid' || savedSweep === 'vocal') state.lyricSweepMode = savedSweep;
     state.lyricsSpectrumEnabled = localStorage.getItem('joefree_lyrics_spectrum_v1') !== '0';
