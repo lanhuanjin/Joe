@@ -8767,39 +8767,61 @@ function _openPlaylistDetail() {
   return _openPlaylistDetail.apply(this, arguments);
 }
 function extractPlaylistCoverTint(imgUrl, fallbackTint) {
-  var img = new Image();
-  img.crossOrigin = 'Anonymous';
-  img.onload = function () {
-    var targetEl = document.getElementById('playlistDetailPage');
-    if (!targetEl) return;
-    try {
-      var c = document.createElement('canvas');
-      c.width = 16;
-      c.height = 16;
-      var ctx = c.getContext('2d');
-      ctx.drawImage(img, 0, 0, 16, 16);
-      var data = ctx.getImageData(0, 0, 16, 16).data;
-      var r = 0,
-        g = 0,
-        b = 0,
-        count = 0;
-      for (var i = 0; i < data.length; i += 16) {
-        r += data[i];
-        g += data[i + 1];
-        b += data[i + 2];
-        count++;
+  var isLocalDev = typeof window !== 'undefined' && window.location && (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.protocol === 'http:';
+  var canProxy = isLocalDev && /^https?:\/\//i.test(imgUrl || '') && String(imgUrl).indexOf('/__dev_proxy') === -1;
+  var targetEl = document.getElementById('playlistDetailPage');
+  if (!imgUrl || isPlaceholderCover(imgUrl)) {
+    if (targetEl) targetEl.style.setProperty('--pl-tint', fallbackTint || '#2563eb');
+    return;
+  }
+  var _sample = function sample(srcUrl, triedProxy) {
+    var img = new Image();
+    img.crossOrigin = 'Anonymous';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = function () {
+      var el = document.getElementById('playlistDetailPage');
+      if (!el) return;
+      try {
+        var c = document.createElement('canvas');
+        c.width = 16;
+        c.height = 16;
+        var ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, 16, 16);
+        var data = ctx.getImageData(0, 0, 16, 16).data;
+        var r = 0,
+          g = 0,
+          b = 0,
+          count = 0;
+        for (var i = 0; i < data.length; i += 16) {
+          r += data[i];
+          g += data[i + 1];
+          b += data[i + 2];
+          count++;
+        }
+        if (count > 0) {
+          r = Math.min(220, Math.max(45, Math.round(r / count)));
+          g = Math.min(200, Math.max(35, Math.round(g / count)));
+          b = Math.min(220, Math.max(45, Math.round(b / count)));
+          el.style.setProperty('--pl-tint', 'rgb(' + r + ',' + g + ',' + b + ')');
+        }
+      } catch (_) {
+        if (!triedProxy && canProxy) {
+          _sample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+        } else {
+          el.style.setProperty('--pl-tint', fallbackTint || '#2563eb');
+        }
       }
-      if (count > 0) {
-        r = Math.min(220, Math.max(45, Math.round(r / count)));
-        g = Math.min(200, Math.max(35, Math.round(g / count)));
-        b = Math.min(220, Math.max(45, Math.round(b / count)));
-        targetEl.style.setProperty('--pl-tint', 'rgb(' + r + ',' + g + ',' + b + ')');
+    };
+    img.onerror = function () {
+      if (!triedProxy && canProxy) {
+        _sample('/__dev_proxy?url=' + encodeURIComponent(imgUrl), true);
+      } else if (targetEl) {
+        targetEl.style.setProperty('--pl-tint', fallbackTint || '#2563eb');
       }
-    } catch (_) {
-      targetEl.style.setProperty('--pl-tint', fallbackTint || '#2563eb');
-    }
+    };
+    img.src = srcUrl;
   };
-  img.src = imgUrl;
+  _sample(imgUrl, false);
 }
 
 /* M3：歌单排序 + 大列表分块窗口化渲染（>120首零卡顿）+ 左右滑动快捷操作 */
@@ -8827,7 +8849,7 @@ function getTrackPlayCountMap() {
   return counts;
 }
 function applyEditorialSortToTracks(tracks, detail) {
-  if (!Array.isArray(tracks) || !isEditorialPlaylistDetail(detail)) return tracks;
+  if (!Array.isArray(tracks) || !isEditorialPlaylistDetail(detail) || detail && detail.mode === 'album') return tracks;
   var order = state.editorialSortOrder || 'default';
   if (order === 'default') return tracks;
   var copy = tracks.slice();
@@ -9722,8 +9744,8 @@ function extractEditorialAmbientFromCover(imgUrl, detailRef) {
 function isEditorialPlaylistDetail(detail) {
   if (!detail) return false;
   var mode = detail.mode || 'playlist';
-  if (mode === 'artist' || mode === 'artist-all-songs' || mode === 'album') return false;
-  if (mode === 'editorial') return true;
+  if (mode === 'artist' || mode === 'artist-all-songs') return false;
+  if (mode === 'editorial' || mode === 'album') return true;
   var id = String(detail.id || '');
   return id === 'liked' || id === 'recent' || id.indexOf('custom-') === 0 || id.indexOf('imported-') === 0 || id.indexOf('synced-') === 0;
 }
@@ -9758,8 +9780,8 @@ function resolvePlaylistPreferredCover(cardId, tracks, ownCover) {
   var firstReal = list.find(function (t) {
     return t && t.cover && !isPlaceholderCover(t.cover) && !trackNeedsRealCover(t);
   });
-  // 外部导入 / 平台同步歌单（网易云/QQ/酷狗等）：严格优先保留导入歌单原封面，仅原封面缺失时兜底首曲专辑
-  if (isExternalImportedPlaylistId(cardId)) {
+  // 外部导入 / 平台同步歌单（网易云/QQ/酷狗等）与专辑详情：严格优先保留自身原封面，仅缺失时兜底首曲专辑
+  if (isExternalImportedPlaylistId(cardId) || String(cardId || '').indexOf('album-') === 0) {
     if (validOwnCover) return validOwnCover;
     if (firstReal && firstReal.cover) return firstReal.cover;
     return '';
@@ -9801,16 +9823,38 @@ function upgradeCoverUrlForDisplay(url, targetPx) {
 }
 function syncEditorialHeroDisplay(detail) {
   if (!isEditorialPlaylistDetail(detail)) return;
+  var isAlbum = detail.mode === 'album';
   var edImg = document.getElementById('editorialHeroCoverImg');
   var edHeart = document.getElementById('editorialHeroHeartArt');
   var edTitle = document.getElementById('editorialHeroTitle');
+  var edArtistLink = document.getElementById('editorialHeroArtistLink');
   var edSub = document.getElementById('editorialHeroSub');
   if (edTitle) edTitle.textContent = detail.title || (detail.id === 'liked' ? '我喜欢的音乐' : '最近播放');
+  if (edArtistLink) {
+    if (isAlbum && detail.artistName) {
+      edArtistLink.textContent = detail.artistName + ' ›';
+      edArtistLink.classList.remove('hidden');
+    } else {
+      edArtistLink.textContent = '';
+      edArtistLink.classList.add('hidden');
+    }
+  }
   if (edSub) {
-    edSub.textContent = detail.loading ? '正在拉取歌单曲目…' : formatPlaylistDurationMeta(detail.tracks);
+    if (isAlbum) {
+      var albParts = [detail.badge || '专辑'];
+      if (detail.year) albParts.push(String(detail.year));
+      if (detail.loading && !(detail.tracks && detail.tracks.length)) {
+        albParts.push('正在加载曲目…');
+      } else if (detail.tracks && detail.tracks.length) {
+        albParts.push(formatPlaylistDurationMeta(detail.tracks));
+      }
+      edSub.textContent = albParts.join(' · ');
+    } else {
+      edSub.textContent = detail.loading ? '正在拉取歌单曲目…' : formatPlaylistDurationMeta(detail.tracks);
+    }
   }
 
-  // 封面优先级：导入/同步歌单保留原歌单封面；自创/喜欢/最近优先第 1 首真专辑封面（用户裁剪照片始终最高优先）
+  // 封面优先级：导入/同步歌单与专辑优先保留原封面，缺失时兜底第 1 首真专辑封面；自创/喜欢/最近优先第 1 首真专辑封面
   var rawHeroCoverUrl = resolvePlaylistPreferredCover(detail.id, detail.tracks, detail.cover);
   var heroCoverUrl = rawHeroCoverUrl ? upgradeCoverUrlForDisplay(rawHeroCoverUrl, 800) : '';
   var edHero = document.getElementById('editorialListHero');
@@ -9880,6 +9924,11 @@ function applyDetailPageModeUI(detail) {
       artistLink.textContent = '';
       artistLink.classList.add('hidden');
     }
+  }
+  var edArtistLinkReset = document.getElementById('editorialHeroArtistLink');
+  if (edArtistLinkReset && !isAlbum) {
+    edArtistLinkReset.textContent = '';
+    edArtistLinkReset.classList.add('hidden');
   }
   if (isEditorial && detail) {
     syncEditorialHeroDisplay(detail);
@@ -11156,7 +11205,7 @@ function openAlbumDetailPage(_x21, _x22) {
 }
 function _openAlbumDetailPage() {
   _openAlbumDetailPage = _asyncToGenerator(/*#__PURE__*/_regenerator().m(function _callee63(albumInfo, pushCurrent) {
-    var sc, cacheKey, cached, metaParts, detail, sw, si, albumPageEl, myToken, loaded;
+    var sc, cacheKey, cached, metaParts, cachedTracks, firstCachedReal, initialAlbumCover, detail, sw, si, albumPageEl, albumTintSource, myToken, loaded, firstLoadedReal, bestCover;
     return _regenerator().w(function (_context63) {
       while (1) switch (_context63.n) {
         case 0:
@@ -11182,18 +11231,24 @@ function _openAlbumDetailPage() {
           if (albumInfo.typeLabel) metaParts.push(albumInfo.typeLabel);
           if (albumInfo.year) metaParts.push(albumInfo.year);
           if (albumInfo.company) metaParts.push(albumInfo.company);
+          cachedTracks = cached && Array.isArray(cached.tracks) ? cached.tracks : [];
+          firstCachedReal = cachedTracks.find(function (t) {
+            return t && t.cover && !isPlaceholderCover(t.cover);
+          });
+          initialAlbumCover = cached && cached.cover && !isPlaceholderCover(cached.cover) ? cached.cover : albumInfo.cover && !isPlaceholderCover(albumInfo.cover) ? albumInfo.cover : firstCachedReal && firstCachedReal.cover || '';
           detail = {
             id: 'album-' + cacheKey,
             mode: 'album',
             title: albumInfo.title,
             artistName: albumInfo.artistName || '',
+            year: cached && cached.year || albumInfo.year || '',
             desc: cached && cached.desc || metaParts.join(' · ') || '官方专辑曲目列表',
             badge: albumInfo.typeLabel || '专辑',
-            cover: cached && cached.cover || albumInfo.cover || DEFAULT_TRACKS[0].cover,
-            tint: '#fa233b',
-            secondary: '#1c1926',
+            cover: initialAlbumCover,
+            tint: '#3b4252',
+            secondary: '#121318',
             loading: !(cached && cached.tracks && cached.tracks.length > 0),
-            tracks: cached && cached.tracks ? cached.tracks.slice() : []
+            tracks: cachedTracks.slice()
           };
           plDetailSearchKeyword = '';
           sw = document.getElementById('plDetailSearchWrap');
@@ -11206,10 +11261,10 @@ function _openAlbumDetailPage() {
             albumPageEl.style.setProperty('--pl-tint', detail.tint);
             albumPageEl.style.setProperty('--pl-secondary', detail.secondary);
           }
-          extractPlaylistCoverTint(detail.cover, detail.tint);
-          extractArtistAmbientFromPortrait(detail.heroCover || detail.cover, detail.tint, detail);
+          albumTintSource = detail.cover ? upgradeCoverUrlForDisplay(detail.cover, 800) : '';
+          extractPlaylistCoverTint(albumTintSource, detail.tint);
           document.getElementById('plDetailTopTitle').textContent = detail.title;
-          document.getElementById('plDetailCover').src = detail.cover;
+          document.getElementById('plDetailCover').src = detail.cover || DEFAULT_TRACKS[0].cover;
           document.getElementById('plDetailBadge').textContent = detail.badge;
           document.getElementById('plDetailTitle').textContent = detail.title;
           document.getElementById('plDetailDesc').textContent = detail.desc;
@@ -11244,8 +11299,20 @@ function _openAlbumDetailPage() {
         case 4:
           if (state.activePlaylistDetail && state.activePlaylistDetail.id === detail.id) {
             state.activePlaylistDetail.loading = false;
+            if (loaded && loaded.year && !state.activePlaylistDetail.year) {
+              state.activePlaylistDetail.year = loaded.year;
+            }
             if (loaded && loaded.tracks && loaded.tracks.length) {
               state.activePlaylistDetail.tracks = loaded.tracks;
+              firstLoadedReal = loaded.tracks.find(function (t) {
+                return t && t.cover && !isPlaceholderCover(t.cover);
+              });
+              bestCover = loaded.cover && !isPlaceholderCover(loaded.cover) ? loaded.cover : firstLoadedReal && firstLoadedReal.cover || state.activePlaylistDetail.cover;
+              if (bestCover && bestCover !== state.activePlaylistDetail.cover) {
+                state.activePlaylistDetail.cover = bestCover;
+                document.getElementById('plDetailCover').src = bestCover;
+                extractPlaylistCoverTint(upgradeCoverUrlForDisplay(bestCover, 800), state.activePlaylistDetail.tint);
+              }
               if (loaded.desc) {
                 state.activePlaylistDetail.desc = loaded.desc;
                 document.getElementById('plDetailDesc').textContent = loaded.desc;

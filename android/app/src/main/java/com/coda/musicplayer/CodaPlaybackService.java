@@ -395,9 +395,26 @@ public class CodaPlaybackService extends MediaSessionService {
     private volatile long currentOutroTailSilenceMs = 0L;
     private volatile float currentOutroRmsDb = -60f;
     private volatile float[] currentOutroChroma = null;
+    private volatile boolean currentOutroContinuous = false;
+    private volatile long currentOutroFadeStartMs = 0L;
+    private volatile long currentOutroCriticalFadeMs = 0L;
+    private volatile float currentOutroRefDb = -60f;
+    private volatile float currentOutroLast2sDb = -60f;
+    private volatile boolean outroScanCompleted = false;
+    private volatile boolean preloadedScanCompleted = false;
     private volatile String outroScanTrackId = "";
     private volatile long outroScanGeneration = 0L;
     private volatile AtomicBoolean activeOutroScanCancel = new AtomicBoolean(false);
+    // AutoMix 4.0：母带级 Gapless 队列直连快照（独立于 preloaded*，避免相互覆盖）
+    private volatile String gaplessEnqueuedTrackId = "";
+    private String gaplessTitle = "";
+    private String gaplessArtist = "";
+    private String gaplessAlbum = "";
+    private String gaplessAudioUrl = "";
+    private String gaplessReferer = "";
+    private String gaplessUserAgent = "";
+    private String gaplessArtworkUrl = "";
+    private long gaplessDurationMs = 210000L;
     private volatile String currentLyricLastEndTrackId = "";
     private volatile long currentLyricLastEndMs = 0L;
     private volatile String preloadedLyricFirstStartTrackId = "";
@@ -663,7 +680,7 @@ public class CodaPlaybackService extends MediaSessionService {
         outroScanGeneration++;
         AtomicBoolean oldOut = activeOutroScanCancel;
         if (oldOut != null) oldOut.set(true);
-        if (currentOutroVocalEndMs == 0L && currentOutroTailSilenceMs == 0L) {
+        if (!outroScanCompleted && currentOutroVocalEndMs == 0L && currentOutroTailSilenceMs == 0L && !currentOutroContinuous) {
             outroScanTrackId = "";
         }
     }
@@ -879,7 +896,7 @@ public class CodaPlaybackService extends MediaSessionService {
         if (nextIdx < 0 || nextIdx >= nativeQueue.size()) return;
         final NativeStreamResolver.NativeTrackInfo target = nativeQueue.get(nextIdx);
         if (target == null || target.isLocal || target.id.isEmpty()) return;
-        if (target.id.equals(preloadedTrackId) && (preloadedReady || nextDeckPlayer != null)) return;
+        if (target.id.equals(gaplessEnqueuedTrackId) || (target.id.equals(preloadedTrackId) && (preloadedReady || nextDeckPlayer != null))) return;
 
         final long gen = ++nativePreloadGeneration;
         final String anchorId = currentTrackId;
@@ -994,6 +1011,7 @@ public class CodaPlaybackService extends MediaSessionService {
         preloadedIntroRmsDb = -60f;
         preloadedIntroChroma = null;
         preloadedParkedPosMs = -1L;
+        preloadedScanCompleted = false;
         if (pendingBeatLaunchRunnable != null) {
             mainHandler.removeCallbacks(pendingBeatLaunchRunnable);
             pendingBeatLaunchRunnable = null;
@@ -1008,7 +1026,201 @@ public class CodaPlaybackService extends MediaSessionService {
         currentOutroTailSilenceMs = 0L;
         currentOutroRmsDb = -60f;
         currentOutroChroma = null;
+        currentOutroContinuous = false;
+        currentOutroFadeStartMs = 0L;
+        currentOutroCriticalFadeMs = 0L;
+        currentOutroRefDb = -60f;
+        currentOutroLast2sDb = -60f;
+        outroScanCompleted = false;
         outroScanTrackId = "";
+    }
+
+    private void clearGaplessMetadataOnly() {
+        gaplessEnqueuedTrackId = "";
+        gaplessTitle = "";
+        gaplessArtist = "";
+        gaplessAlbum = "";
+        gaplessAudioUrl = "";
+        gaplessReferer = "";
+        gaplessUserAgent = "";
+        gaplessArtworkUrl = "";
+        gaplessDurationMs = 210000L;
+    }
+
+    private void clearGaplessQueuedItem() {
+        clearGaplessMetadataOnly();
+        if (exoPlayer != null) {
+            try {
+                int curIdx = exoPlayer.getCurrentMediaItemIndex();
+                int count = exoPlayer.getMediaItemCount();
+                if (count > curIdx + 1) {
+                    exoPlayer.removeMediaItems(curIdx + 1, count);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static String normalizeAlbumKey(@Nullable String raw) {
+        if (raw == null) return "";
+        String s = raw.toLowerCase(Locale.ROOT).trim();
+        s = s.replaceAll("\\s*[\\(\\[（【][^\\)\\]）】]*(deluxe|explicit|clean|remaster|bonus|edition|version|live|专辑|典藏|豪华)[^\\)\\]）】]*[\\)\\]）】]\\s*", " ");
+        s = s.replaceAll("\\s+", " ").trim();
+        if (s.isEmpty() || "joefree music".equals(s) || "unknown".equals(s) || "未知专辑".equals(s)) {
+            return "";
+        }
+        return s;
+    }
+
+    private static String normalizePrimaryArtistKey(@Nullable String raw) {
+        if (raw == null) return "";
+        String s = raw.toLowerCase(Locale.ROOT).trim();
+        String[] parts = s.split("(?:\\s*(?:/|&|,|，|、)\\s*|\\s+(?:feat\\.?|ft\\.?|x)\\s+)");
+        String first = parts.length > 0 ? parts[0].trim() : s;
+        if (first.isEmpty() || "unknown".equals(first) || "未知歌手".equals(first)) {
+            return "";
+        }
+        return first;
+    }
+
+    private boolean tryEnqueueGaplessIfReady() {
+        if (smartTransitionSec != -1 || repeatOneMode || crossfading) return false;
+        if (!gaplessEnqueuedTrackId.isEmpty() || exoPlayer == null || !isPlayerEffectivelyPlaying(exoPlayer)) return false;
+        if (!outroScanCompleted || !currentTrackId.equals(outroScanTrackId) || !currentOutroContinuous) return false;
+        if (!preloadedScanCompleted || preloadedTrackId.isEmpty() || preloadedTrackId.equals(currentTrackId)) return false;
+        if (!preloadedAudioUrl.startsWith("http")) return false;
+
+        String curAlb = normalizeAlbumKey(currentAlbum);
+        String nextAlb = normalizeAlbumKey(preloadedAlbum);
+        boolean sameAlbum = !curAlb.isEmpty() && curAlb.equals(nextAlb);
+        String curArt = normalizePrimaryArtistKey(currentArtist);
+        String nextArt = normalizePrimaryArtistKey(preloadedArtist);
+        boolean sameArtist = !curArt.isEmpty() && curArt.equals(nextArt);
+        boolean nextStartsImmediately = preloadedIntroOffsetMs <= 450L && preloadedIntroRmsDb >= -34f;
+        if (!sameAlbum && !sameArtist && !nextStartsImmediately) {
+            return false;
+        }
+
+        // AutoMix 4.0：尾奏直到最后一毫秒仍稳态连响 -> 禁用 Crossfade 和跳过前奏，追加到同一 ExoPlayer 做 0ms 采样级无缝直连！
+        try {
+            String nextId = preloadedTrackId;
+            MediaMetadata.Builder mb = new MediaMetadata.Builder()
+                    .setTitle(preloadedTitle)
+                    .setArtist(preloadedArtist)
+                    .setAlbumTitle(preloadedAlbum)
+                    .setDisplayTitle(preloadedTitle);
+            if (preloadedArtworkUrl.startsWith("http")) {
+                mb.setArtworkUri(Uri.parse(preloadedArtworkUrl));
+            }
+            MediaItem nextItem = new MediaItem.Builder()
+                    .setMediaId(nextId)
+                    .setUri(Uri.parse(preloadedAudioUrl))
+                    .setMediaMetadata(mb.build())
+                    .build();
+            int curIdx = exoPlayer.getCurrentMediaItemIndex();
+            int count = exoPlayer.getMediaItemCount();
+            if (count > curIdx + 1) {
+                exoPlayer.removeMediaItems(curIdx + 1, count);
+            }
+            exoPlayer.addMediaSource(buildHeaderedMediaSource(nextItem, preloadedReferer, preloadedUserAgent));
+
+            gaplessEnqueuedTrackId = nextId;
+            gaplessTitle = preloadedTitle;
+            gaplessArtist = preloadedArtist;
+            gaplessAlbum = preloadedAlbum;
+            gaplessAudioUrl = preloadedAudioUrl;
+            gaplessReferer = preloadedReferer;
+            gaplessUserAgent = preloadedUserAgent;
+            gaplessArtworkUrl = preloadedArtworkUrl;
+            gaplessDurationMs = preloadedDurationMs > 1000L ? preloadedDurationMs : 210000L;
+            releaseNextDeck();
+            return true;
+        } catch (Exception ignored) {
+            clearGaplessMetadataOnly();
+            return false;
+        }
+    }
+
+    private void promoteGaplessTransition(String swappedId) {
+        if (exoPlayer == null) return;
+        String nextTitle = gaplessTitle;
+        String nextArtist = gaplessArtist;
+        String nextAlbum = gaplessAlbum;
+        String nextUrl = gaplessAudioUrl;
+        String nextReferer = gaplessReferer;
+        String nextUa = gaplessUserAgent;
+        String nextArt = gaplessArtworkUrl;
+        long nextDur = gaplessDurationMs;
+        clearGaplessMetadataOnly();
+        try {
+            int curIdx = exoPlayer.getCurrentMediaItemIndex();
+            if (curIdx > 0) {
+                exoPlayer.removeMediaItems(0, curIdx);
+            }
+        } catch (Exception ignored) {
+        }
+
+        crossfading = false;
+        crossfadeAwaitNextReady = false;
+        quietOutroSinceMs = 0L;
+        silenceTailSinceMs = 0L;
+        cancelActivePreScan();
+        cancelActiveOutroScan();
+        if (mainSpectrumProcessor != null) {
+            mainSpectrumProcessor.resetEnergy();
+            mainSpectrumProcessor.setHpfCutoffHz(0f);
+            mainSpectrumProcessor.setLpfCutoffHz(0f);
+            mainSpectrumProcessor.setMidDuckDb(0f);
+        }
+        syncSpectrumProcessorState();
+
+        currentTrackId = swappedId;
+        realignNativeQueueIndexById(swappedId);
+        plannedNativeNextIndex = -1;
+        currentTitle = safeStr(nextTitle, "JoeFree");
+        currentArtist = safeStr(nextArtist, "");
+        currentAlbum = safeStr(nextAlbum, "JoeFree Music");
+        currentAudioUrl = nextUrl;
+        currentReferer = nextReferer;
+        currentUserAgent = nextUa;
+        currentArtworkUrl = safeStr(nextArt, "");
+        currentLiveLyric = "";
+        currentTrackLiked = (nativeQueueIndex >= 0 && nativeQueueIndex < nativeQueue.size()) && nativeQueue.get(nativeQueueIndex).liked;
+        expectedDurationMs = nextDur > 1000L ? nextDur : 210000L;
+        lastKnownPosMs = 0L;
+        lastAdvancingPosMs = 0L;
+        lastAdvanceWallMs = System.currentTimeMillis();
+        currentUrlErrored = false;
+        currentUrlRetriedOnce = false;
+        playbackStalled = false;
+        stallRehydrateSent = false;
+        nativeSeq++;
+
+        loadArtworkAsync(currentArtworkUrl);
+        if (originOsNativeIsland != null) originOsNativeIsland.cancelLegacyNotification();
+        promoteToForegroundSafely();
+        acquireWakeLockSafely();
+        updateSnapshotState();
+        CodaMediaPlugin.dispatchPlaybackTick(
+                currentTrackId,
+                true,
+                false,
+                Math.max(0L, exoPlayer.getCurrentPosition()),
+                getEffectiveDurationMs(),
+                false,
+                "",
+                0,
+                0,
+                "",
+                swappedId,
+                ackClientSeq,
+                nativeSeq,
+                false,
+                false
+        );
+        pushNotifUpdateDeduped(true);
+        ensureTickRunning();
+        scheduleNativePreloadNext(1600L);
     }
 
     private void scheduleCurrentOutroScan(
@@ -1020,7 +1232,7 @@ public class CodaPlaybackService extends MediaSessionService {
     ) {
         if (exoPlayer == null || !isPlayerEffectivelyPlaying(exoPlayer)) return;
         if (trackId == null || trackId.isEmpty() || url == null || !url.startsWith("http")) return;
-        if (durMs < 35000L || trackId.equals(outroScanTrackId)) return;
+        if (durMs < 18000L || trackId.equals(outroScanTrackId)) return;
         cancelActiveOutroScan();
         outroScanTrackId = trackId;
         final long gen = outroScanGeneration;
@@ -1037,6 +1249,13 @@ public class CodaPlaybackService extends MediaSessionService {
                 currentOutroTailSilenceMs = res.tailSilenceStartMs;
                 currentOutroRmsDb = res.outroRmsDb;
                 currentOutroChroma = res.outroChroma;
+                currentOutroContinuous = res.continuousTail;
+                currentOutroFadeStartMs = res.fadeStartMs;
+                currentOutroCriticalFadeMs = res.criticalFadeMs;
+                currentOutroRefDb = res.outroRefDb;
+                currentOutroLast2sDb = res.last2sDb;
+                outroScanCompleted = true;
+                tryEnqueueGaplessIfReady();
             });
         });
     }
@@ -1068,6 +1287,11 @@ public class CodaPlaybackService extends MediaSessionService {
                 preloadedVocalStartMs = res.introVocalStartMs;
                 preloadedIntroRmsDb = res.introRmsDb;
                 preloadedIntroChroma = res.introChroma;
+                preloadedScanCompleted = true;
+                // 若当前曲目已被识别为母带级连续尾奏，立即走单 ExoPlayer 0ms 无缝直连，不再做副 Deck 偏移预停靠
+                if (tryEnqueueGaplessIfReady()) {
+                    return;
+                }
                 // AutoMix 3.1：提前在预扫描完成时就把副 Deck 停靠到目标起播点（避免淡出瞬间再 seekTo 触发 HTTP 重缓冲断档！）
                 if (nextDeckPlayer != null && !crossfading && preloadedDurationMs > 25000L) {
                     long parkMs = (res.introSilenceMs >= 300L && res.introSilenceMs <= 3500L) ? res.introSilenceMs : 0L;
@@ -1300,6 +1524,7 @@ public class CodaPlaybackService extends MediaSessionService {
             // Android 17 (API 37) Background Audio Hardening：重连前确保前台服务在线再 prepare
             promoteToForegroundSafely();
             acquireWakeLockSafely();
+            clearGaplessMetadataOnly();
             MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
                     .setTitle(currentTitle)
                     .setArtist(currentArtist)
@@ -1501,6 +1726,7 @@ public class CodaPlaybackService extends MediaSessionService {
         outTargetSpeed = 1.0f;
         inStartSpeed = 1.0f;
         if (releaseNext) {
+            clearGaplessQueuedItem();
             releaseNextDeck();
         }
     }
@@ -1619,7 +1845,7 @@ public class CodaPlaybackService extends MediaSessionService {
                     ? Math.min(customFadeMs, 2800L)
                     : (tempoDivergedHard ? Math.min(customFadeMs, 3400L) : customFadeMs))
                 : (smartTransitionSec > 0 ? smartTransitionSec * 1000L : autoWanted);
-        crossfadeDurationMs = Math.min(rem - 180L, Math.max(1500L, wanted));
+        crossfadeDurationMs = Math.min(rem - 120L, Math.max(smartTransitionSec == -1 ? 900L : 1500L, wanted));
         // AutoMix 3.1：不再在淡出瞬间强制 seekTo 几秒外的新歌（会打断预缓冲造成静音断档），直接沿用预停靠位置起播
         long startSeekMs = (preloadedParkedPosMs >= 0L) ? preloadedParkedPosMs : introTrimMs;
         long phaseDelayMs = 0L;
@@ -1704,6 +1930,7 @@ public class CodaPlaybackService extends MediaSessionService {
         crossfadeAwaitNextReady = false;
         quietOutroSinceMs = 0L;
         silenceTailSinceMs = 0L;
+        clearGaplessMetadataOnly();
         mainHandler.removeCallbacks(crossfadeStepRunnable);
 
         ExoPlayer oldDeck = exoPlayer;
@@ -1854,63 +2081,80 @@ public class CodaPlaybackService extends MediaSessionService {
             }
 
             long remForInterval = 999999L;
-            // 智能过渡触发检测：
-            // 1) AutoMix 模式 (smartTransitionSec == -1)：曲尾 14s 内实时侦测 PCM 弱尾奏 (RMS < -28dB 持续 380ms) 自动提前无缝衔接，消灭尾部空白；强能量收尾则在 5.5s 等功率平滑衔接
-            // 2) 固定秒数模式 (4/6/8/10s)：临近曲尾等功率交叉淡化
-            if (smartTransitionSec != 0 && !crossfading && preloadedReady && nextDeckPlayer != null && exoPlayer.isPlaying()) {
+            // 智能过渡触发检测（AutoMix 4.0）：
+            // 1) AutoMix 模式 (smartTransitionSec == -1)：
+            //    - 分流 A（母带级连续尾奏 / Gapless）：无静音、无衰落、末尾持续满能量 -> 绝不提前强切，走单 ExoPlayer 0ms 采样级无隙直连
+            //    - 分流 B（渐弱尾奏临界点）：仅在不可逆持续衰减跌破临界点（criticalFadeMs）后，按真实剩余衰减长度轻柔淡入
+            //    - 分流 C（真空白尾）：仅在真正死寂（tailSilenceStartMs）开始后柔接，不再提前 -200ms 截尾
+            //    - 彻底删除无条件死秒数强切（旧版 finalTrigger 5.6s/4.8s 与忽视 outroFading 的 vocalFinished 9s）
+            // 2) 固定秒数模式 (4/6/8s)：临近曲尾按用户手动秒数等功率交叉淡化
+            if (smartTransitionSec != 0 && !crossfading && gaplessEnqueuedTrackId.isEmpty() && exoPlayer.isPlaying()) {
                 long dur = getEffectiveDurationMs();
                 long pos = Math.max(0L, exoPlayer.getCurrentPosition());
                 long rem = dur - pos;
                 remForInterval = rem;
-                if (dur > 25000L && rem > 1200L) {
+                if (dur > 18000L && rem > 1200L) {
                     if (smartTransitionSec == -1) {
-                        // AutoMix 2.2：临近曲尾 42s 预扫当前歌尾奏收声点与死寂尾起点（每首歌仅一次）
-                        if (dur > 35000L && rem <= 42000L && !currentTrackId.equals(outroScanTrackId)) {
+                        // AutoMix 4.0：临近曲尾 42s 预扫当前歌尾奏能量包络（仅当有下一首目标时运行，每首歌仅一次）
+                        if (rem <= 42000L && !currentTrackId.equals(outroScanTrackId) && (preloadedReady || nextDeckPlayer != null)) {
                             scheduleCurrentOutroScan(currentTrackId, currentAudioUrl, currentReferer, currentUserAgent, dur);
                         }
-                        float rmsDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -12f;
-                        float refDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getIntegratedRmsDb() : -20f;
-                        float vocalAct = mainSpectrumProcessor != null ? mainSpectrumProcessor.getVocalActivity() : 0.6f;
-                        float bpmConf = mainSpectrumProcessor != null ? mainSpectrumProcessor.getBpmConfidence() : 0f;
-                        float estBpm = mainSpectrumProcessor != null ? mainSpectrumProcessor.getEstimatedBpm() : 0f;
-                        boolean isBeatTrack = bpmConf >= 0.38f && estBpm >= 84f;
-                        boolean deadSilence = rmsDb < -44f;
-                        long preTailSil = currentOutroTailSilenceMs;
-                        long preVocalEnd = currentOutroVocalEndMs;
-                        // AutoMix 3.1：保守精准触发，绝不提前冲进未唱完的副歌或高能量尾奏！
-                        long lyricEnd = (currentTrackId.equals(currentLyricLastEndTrackId) && currentLyricLastEndMs >= (dur - 26000L) && currentLyricLastEndMs <= (dur - 800L))
-                                ? currentLyricLastEndMs : 0L;
-                        long effectiveVocalEnd = lyricEnd > 0L ? lyricEnd : preVocalEnd;
-                        boolean vocalFinished = effectiveVocalEnd > 0L && pos >= (effectiveVocalEnd + 350L);
-                        boolean outroFading = (rmsDb < (refDb - 7.5f) && vocalAct < 0.48f) || rmsDb < -40f;
-                        if (preTailSil > 0L && pos >= (preTailSil - 200L) && rem <= 18000L) {
-                            startCrossfadeToPreloaded(2200L, "silence_trim");
-                        } else if (rem <= 18000L && deadSilence) {
-                            quietOutroSinceMs = 0L;
-                            if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
-                            if ((System.currentTimeMillis() - silenceTailSinceMs) >= 300L) {
-                                startCrossfadeToPreloaded(2200L, "silence_trim");
-                            }
-                        } else if (vocalFinished && (rem <= 9000L || outroFading) && rem <= 14000L) {
-                            silenceTailSinceMs = 0L;
-                            long overlapDur = Math.max(3000L, Math.min(rem - 200L, isBeatTrack ? 5200L : 4400L));
-                            startCrossfadeToPreloaded(overlapDur, isBeatTrack ? "beat_match" : "vocal_handoff");
-                        } else if (rem <= 10000L && outroFading) {
-                            silenceTailSinceMs = 0L;
-                            if (quietOutroSinceMs == 0L) quietOutroSinceMs = System.currentTimeMillis();
-                            if ((System.currentTimeMillis() - quietOutroSinceMs) >= 360L) {
-                                long overlapDur = Math.max(3000L, Math.min(rem - 200L, isBeatTrack ? 4800L : 4000L));
-                                startCrossfadeToPreloaded(overlapDur, isBeatTrack ? "beat_match" : "vocal_handoff");
-                            }
-                        } else {
-                            quietOutroSinceMs = 0L;
-                            silenceTailSinceMs = 0L;
-                            long finalTrigger = isBeatTrack ? 5600L : 4800L;
-                            if (rem <= finalTrigger) {
-                                startCrossfadeToPreloaded(Math.max(2600L, rem - 200L), isBeatTrack ? "beat_match" : "vocal_handoff");
+                        if (tryEnqueueGaplessIfReady()) {
+                            // 已切换为单 ExoPlayer 原生 0ms 无隙直连，后续不再介入淡化
+                        } else if (preloadedReady && nextDeckPlayer != null) {
+                            float rmsDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getCurrentRmsDb() : -12f;
+                            float refDb = mainSpectrumProcessor != null ? mainSpectrumProcessor.getIntegratedRmsDb() : -20f;
+                            float bpmConf = mainSpectrumProcessor != null ? mainSpectrumProcessor.getBpmConfidence() : 0f;
+                            float estBpm = mainSpectrumProcessor != null ? mainSpectrumProcessor.getEstimatedBpm() : 0f;
+                            boolean isBeatTrack = bpmConf >= 0.38f && estBpm >= 84f;
+
+                            if (outroScanCompleted && currentTrackId.equals(outroScanTrackId)) {
+                                if (currentOutroContinuous) {
+                                    // 分流 A：母带级连续尾奏仍在稳态演奏 -> 100% 保留尾奏直到最后一毫秒，绝不提前叠音！
+                                    quietOutroSinceMs = 0L;
+                                    silenceTailSinceMs = 0L;
+                                } else if (currentOutroCriticalFadeMs > 0L && pos >= currentOutroCriticalFadeMs) {
+                                    // 分流 B：尾奏已不可逆衰减过临界点，跟随真实剩余尾奏长度轻柔滑入下一首
+                                    quietOutroSinceMs = 0L;
+                                    silenceTailSinceMs = 0L;
+                                    long overlapDur = Math.max(900L, Math.min(rem - 120L, 6500L));
+                                    String strat = (isBeatTrack && overlapDur >= 3200L) ? "beat_match" : "vocal_handoff";
+                                    startCrossfadeToPreloaded(overlapDur, strat);
+                                } else if (currentOutroTailSilenceMs > 0L && pos >= currentOutroTailSilenceMs) {
+                                    // 分流 C：真正死寂尾（< -42dBFS）已开始，零抢跑收掉空白冷场
+                                    quietOutroSinceMs = 0L;
+                                    silenceTailSinceMs = 0L;
+                                    long overlapDur = Math.max(900L, Math.min(1800L, rem - 100L));
+                                    startCrossfadeToPreloaded(overlapDur, "silence_trim");
+                                } else {
+                                    quietOutroSinceMs = 0L;
+                                    silenceTailSinceMs = 0L;
+                                }
+                            } else {
+                                // 预扫尚未完成/失败/流媒体不支持 MediaExtractor 时：仅依据实时连续能量衰落，绝不盲按剩几秒抢切！
+                                boolean deadSilence = rmsDb < -42f;
+                                boolean sustainedDecay = (rmsDb <= (refDb - 9.5f) && rmsDb < -22f) || rmsDb < -38f;
+                                if (deadSilence) {
+                                    quietOutroSinceMs = 0L;
+                                    if (silenceTailSinceMs == 0L) silenceTailSinceMs = System.currentTimeMillis();
+                                    if ((System.currentTimeMillis() - silenceTailSinceMs) >= 500L) {
+                                        startCrossfadeToPreloaded(Math.max(900L, Math.min(1600L, rem - 100L)), "silence_trim");
+                                    }
+                                } else if (sustainedDecay) {
+                                    silenceTailSinceMs = 0L;
+                                    if (quietOutroSinceMs == 0L) quietOutroSinceMs = System.currentTimeMillis();
+                                    if ((System.currentTimeMillis() - quietOutroSinceMs) >= 950L) {
+                                        long overlapDur = Math.max(900L, Math.min(rem - 120L, (isBeatTrack && rem >= 3400L) ? 4200L : 3200L));
+                                        String strat = (isBeatTrack && overlapDur >= 3200L) ? "beat_match" : "vocal_handoff";
+                                        startCrossfadeToPreloaded(overlapDur, strat);
+                                    }
+                                } else {
+                                    quietOutroSinceMs = 0L;
+                                    silenceTailSinceMs = 0L;
+                                }
                             }
                         }
-                    } else if (rem <= (smartTransitionSec * 1000L)) {
+                    } else if (preloadedReady && nextDeckPlayer != null && rem <= (smartTransitionSec * 1000L)) {
                         startCrossfadeToPreloaded(smartTransitionSec * 1000L, "fixed");
                     }
                 }
@@ -2365,6 +2609,17 @@ public class CodaPlaybackService extends MediaSessionService {
     private void attachMainPlayerListener(final ExoPlayer targetPlayer) {
         targetPlayer.addListener(new Player.Listener() {
             @Override
+            public void onMediaItemTransition(@Nullable MediaItem mediaItem, int reason) {
+                if (targetPlayer != exoPlayer || mediaItem == null) return;
+                String newId = mediaItem.mediaId;
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                        && newId != null && !newId.isEmpty()
+                        && newId.equals(gaplessEnqueuedTrackId)) {
+                    promoteGaplessTransition(newId);
+                }
+            }
+
+            @Override
             public void onAudioSessionIdChanged(int audioSessionId) {
                 if (targetPlayer != exoPlayer) return;
                 applyLoudnessNormalizationState();
@@ -2387,9 +2642,9 @@ public class CodaPlaybackService extends MediaSessionService {
                     syncSpectrumProcessorState();
                     ensureTickRunning();
                     applyLoudnessNormalizationState();
-                    if (!repeatOneMode && nativeQueue.size() > 1 && nextDeckPlayer == null) {
+                    if (!repeatOneMode && nativeQueue.size() > 1 && nextDeckPlayer == null && gaplessEnqueuedTrackId.isEmpty()) {
                         scheduleNativePreloadNext(1400L);
-                    } else if (smartTransitionSec == -1 && nextDeckPlayer != null && !preloadedAudioUrl.isEmpty() && preloadedBpm <= 0f) {
+                    } else if (smartTransitionSec == -1 && gaplessEnqueuedTrackId.isEmpty() && nextDeckPlayer != null && !preloadedAudioUrl.isEmpty() && !preloadedScanCompleted) {
                         scheduleNextDeckBeatScan(preloadedTrackId, preloadedAudioUrl, preloadedReferer, preloadedUserAgent, preloadedDurationMs);
                     }
                 } else {
@@ -2897,7 +3152,9 @@ public class CodaPlaybackService extends MediaSessionService {
                 nativePlayMode = mode;
                 repeatOneMode = "one".equals(mode);
                 plannedNativeNextIndex = -1;
-                if (!repeatOneMode && isPlayerEffectivelyPlaying(exoPlayer)) {
+                if (repeatOneMode) {
+                    clearGaplessQueuedItem();
+                } else if (isPlayerEffectivelyPlaying(exoPlayer)) {
                     scheduleNativePreloadNext(1000L);
                 }
             } else if (ACTION_CLEAR_PRELOAD.equals(action)) {
@@ -2906,7 +3163,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 String nextUrl = intent.getStringExtra("url");
                 String nextId = safeStr(intent.getStringExtra("id"), "");
                 // 仅在活跃播放时才预加载下一首并启动 AutoMix 预扫描，暂停/未播期间 0 后台消耗
-                if (exoPlayer != null && isPlayerEffectivelyPlaying(exoPlayer) && nextUrl != null && nextUrl.startsWith("http") && !nextId.isEmpty() && !nextId.equals(preloadedTrackId)) {
+                if (exoPlayer != null && isPlayerEffectivelyPlaying(exoPlayer) && nextUrl != null && nextUrl.startsWith("http") && !nextId.isEmpty() && !nextId.equals(preloadedTrackId) && !nextId.equals(gaplessEnqueuedTrackId)) {
                     preparePreloadedDeckInternal(
                             nextId,
                             safeStr(intent.getStringExtra("title"), "JoeFree"),
@@ -2938,11 +3195,24 @@ public class CodaPlaybackService extends MediaSessionService {
                 quietOutroSinceMs = 0L;
                 silenceTailSinceMs = 0L;
                 if (smartTransitionSec == 0) {
-                    // 关掉交叉淡化时只终止正在进行的淡化，保留已预缓冲的下一首用于后台无缝连播
+                    // 关掉交叉淡化时清理已入队 Gapless 项与在途淡化，保留副 Deck 用于普通后台无缝续播
+                    boolean hadGapless = !gaplessEnqueuedTrackId.isEmpty();
+                    clearGaplessQueuedItem();
                     cancelCrossfade(false);
                     cancelActivePreScan();
                     cancelActiveOutroScan();
-                } else if (smartTransitionSec == -1 && nextDeckPlayer != null && !preloadedAudioUrl.isEmpty() && preloadedBpm <= 0f && isPlayerEffectivelyPlaying(exoPlayer)) {
+                    if (hadGapless && isPlayerEffectivelyPlaying(exoPlayer)) {
+                        scheduleNativePreloadNext(400L);
+                    }
+                } else if (smartTransitionSec > 0) {
+                    boolean hadGapless = !gaplessEnqueuedTrackId.isEmpty();
+                    clearGaplessQueuedItem();
+                    cancelActivePreScan();
+                    cancelActiveOutroScan();
+                    if (hadGapless && isPlayerEffectivelyPlaying(exoPlayer)) {
+                        scheduleNativePreloadNext(400L);
+                    }
+                } else if (smartTransitionSec == -1 && gaplessEnqueuedTrackId.isEmpty() && nextDeckPlayer != null && !preloadedAudioUrl.isEmpty() && !preloadedScanCompleted && isPlayerEffectivelyPlaying(exoPlayer)) {
                     scheduleNextDeckBeatScan(preloadedTrackId, preloadedAudioUrl, preloadedReferer, preloadedUserAgent, preloadedDurationMs);
                 }
             } else if (ACTION_SET_TRANSITION_LYRIC_HINTS.equals(action)) {
@@ -2994,6 +3264,8 @@ public class CodaPlaybackService extends MediaSessionService {
                 pushNotifUpdateDeduped(true);
             } else if (ACTION_SEEK_TO.equals(action)) {
                 long posMs = intent.getLongExtra("positionMs", 0L);
+                quietOutroSinceMs = 0L;
+                silenceTailSinceMs = 0L;
                 exoPlayer.seekTo(Math.max(0L, posMs));
                 pushTickToFrontend(false, "");
                 if (shouldUseCenteredCustomNotification()) {

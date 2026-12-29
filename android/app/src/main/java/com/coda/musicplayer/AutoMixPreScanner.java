@@ -8,6 +8,7 @@ import android.os.Build;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -86,20 +87,49 @@ public final class AutoMixPreScanner {
         public final long tailSilenceStartMs;
         public final float outroRmsDb;
         public final float[] outroChroma;
+        /** AutoMix 4.0：尾奏直到末尾仍保持稳态能量、无衰减无死寂（典型如 Dawn FM 等母带级无缝连播专辑） */
+        public final boolean continuousTail;
+        /** 尾奏能量真正开始持续跌落的起点（ms，0 表示无明显渐弱） */
+        public final long fadeStartMs;
+        /** 尾奏持续衰减并跌破临界点且不回弹的触发点（ms，0 表示未检测到可靠衰减临界点） */
+        public final long criticalFadeMs;
+        /** 尾奏有效乐段参考响度（75 分位 dBFS） */
+        public final float outroRefDb;
+        /** 最后 2 秒平均响度（dBFS） */
+        public final float last2sDb;
 
         public OutroResult(long vocalEndMs, long tailSilenceStartMs) {
-            this(vocalEndMs, tailSilenceStartMs, -60f, null);
+            this(vocalEndMs, tailSilenceStartMs, -60f, null, false, 0L, 0L, -60f, -60f);
         }
 
         public OutroResult(long vocalEndMs, long tailSilenceStartMs, float outroRmsDb, float[] outroChroma) {
+            this(vocalEndMs, tailSilenceStartMs, outroRmsDb, outroChroma, false, 0L, 0L, outroRmsDb, outroRmsDb);
+        }
+
+        public OutroResult(
+                long vocalEndMs,
+                long tailSilenceStartMs,
+                float outroRmsDb,
+                float[] outroChroma,
+                boolean continuousTail,
+                long fadeStartMs,
+                long criticalFadeMs,
+                float outroRefDb,
+                float last2sDb
+        ) {
             this.vocalEndMs = vocalEndMs;
             this.tailSilenceStartMs = tailSilenceStartMs;
             this.outroRmsDb = outroRmsDb;
             this.outroChroma = outroChroma;
+            this.continuousTail = continuousTail;
+            this.fadeStartMs = fadeStartMs;
+            this.criticalFadeMs = criticalFadeMs;
+            this.outroRefDb = outroRefDb;
+            this.last2sDb = last2sDb;
         }
 
         public static OutroResult empty() {
-            return new OutroResult(0L, 0L, -60f, null);
+            return new OutroResult(0L, 0L, -60f, null, false, 0L, 0L, -60f, -60f);
         }
     }
 
@@ -494,7 +524,7 @@ public final class AutoMixPreScanner {
             AtomicBoolean cancelled
     ) {
         if (url == null || !url.startsWith("http")) return OutroResult.empty();
-        if (durationMs < 35_000L || durationMs > MAX_TRACK_DURATION_MS) return OutroResult.empty();
+        if (durationMs < 18_000L || durationMs > MAX_TRACK_DURATION_MS) return OutroResult.empty();
         String lower = url.toLowerCase(Locale.ROOT);
         if (lower.contains(".m3u8") || lower.contains(".mpd")) return OutroResult.empty();
         if (cancelled != null && cancelled.get()) return OutroResult.empty();
@@ -502,7 +532,7 @@ public final class AutoMixPreScanner {
         final long wallStartMs = System.currentTimeMillis();
         final long tailWindowStartMs = Math.max(0L, durationMs - 26_000L);
         final long clampMinMs = Math.max(0L, durationMs - 22_000L);
-        final long clampMaxMs = Math.max(clampMinMs, durationMs - 1_000L);
+        final long clampMaxMs = Math.max(clampMinMs, durationMs - 750L);
         final int maxBuckets = 160; // 250ms/桶，覆盖最多 40s
         final float[] bucketRms = new float[maxBuckets];
         final float[] bucketMid = new float[maxBuckets];
@@ -672,7 +702,7 @@ public final class AutoMixPreScanner {
             }
             if (peakRms < 0.02f) return OutroResult.empty();
 
-            // 1) 从末尾往前找连续死寂尾（< -42 dBFS ≈ 0.0079）
+            // 1) 从末尾往前找连续死寂尾（< -42 dBFS ≈ 0.0079，至少 3 桶 = 750ms）
             final float silenceThresh = 0.0079f;
             int firstSilentIdx = bucketCount;
             for (int i = bucketCount - 1; i >= 0; i--) {
@@ -682,15 +712,137 @@ public final class AutoMixPreScanner {
                     break;
                 }
             }
+            boolean hasTrailingSilence = firstSilentIdx < bucketCount && (bucketCount - firstSilentIdx) >= 3;
             long tailSilenceStartMs = 0L;
-            if (firstSilentIdx < bucketCount && (bucketCount - firstSilentIdx) >= 3) {
+            if (hasTrailingSilence) {
                 long cand = bucketTsMs[firstSilentIdx];
                 if (cand >= clampMinMs && cand <= clampMaxMs) {
                     tailSilenceStartMs = cand;
                 }
             }
+            int bodyEndIdx = hasTrailingSilence ? firstSilentIdx : bucketCount;
 
-            // 2) 从末尾往前找最后一个明显人声/主旋律活跃桶，作为平滑收声切入点
+            // 2) 计算尾奏稳态参考响度（活跃桶 75 分位，不受短暂空拍干扰）与最后 2.0s / 0.75s 实测响度
+            float[] activeSorted = new float[Math.max(1, bodyEndIdx)];
+            int activeCnt = 0;
+            double tailSqSum = 0.0;
+            int tailSqCnt = 0;
+            for (int i = 0; i < bodyEndIdx; i++) {
+                float r = bucketRms[i];
+                if (r > silenceThresh) {
+                    activeSorted[activeCnt++] = r;
+                    tailSqSum += r * r;
+                    tailSqCnt++;
+                }
+            }
+            float outroRmsDb = tailSqCnt > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(tailSqSum / tailSqCnt))))
+                    : -60f;
+            float tailRefRms = peakRms;
+            if (activeCnt > 0) {
+                Arrays.sort(activeSorted, 0, activeCnt);
+                int p75Idx = Math.min(activeCnt - 1, (int) Math.floor(activeCnt * 0.75));
+                tailRefRms = Math.max(0.01f, activeSorted[p75Idx]);
+            }
+            float tailRefDb = (float) (20.0 * Math.log10(Math.max(1e-5, tailRefRms)));
+
+            double last2Sq = 0.0;
+            int last2Cnt = 0;
+            for (int i = Math.max(0, bucketCount - 8); i < bucketCount; i++) {
+                last2Sq += bucketRms[i] * bucketRms[i];
+                last2Cnt++;
+            }
+            float last2sDb = last2Cnt > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(last2Sq / last2Cnt))))
+                    : -60f;
+
+            double last750Sq = 0.0;
+            int last750Cnt = 0;
+            for (int i = Math.max(0, bucketCount - 3); i < bucketCount; i++) {
+                last750Sq += bucketRms[i] * bucketRms[i];
+                last750Cnt++;
+            }
+            float last750msDb = last750Cnt > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(last750Sq / last750Cnt))))
+                    : -60f;
+
+            // 3) AutoMix 4.0：判断是否为「母带级连续尾奏」（无静音、无衰落、末尾 2s 与 0.75s 均稳在正常响度）
+            boolean continuousTail = !hasTrailingSilence
+                    && bodyEndIdx >= 6
+                    && tailRefDb >= -28f
+                    && last2sDb >= -28f
+                    && last750msDb >= -28f
+                    && (tailRefDb - last2sDb) <= 4.5f
+                    && (tailRefDb - last750msDb) <= 5.5f;
+
+            // 4) 查找真正不可逆的「持续衰减临界点」(fadeStartMs / criticalFadeMs)
+            long fadeStartMs = 0L;
+            long criticalFadeMs = 0L;
+            if (!continuousTail && bodyEndIdx >= 6 && tailRefRms >= 0.025f) {
+                float fullThresh = tailRefRms * 0.62f; // ~ -4.2 dB
+                int lastFullIdx = -1;
+                for (int i = bodyEndIdx - 1; i >= 0; i--) {
+                    if (bucketRms[i] >= fullThresh) {
+                        lastFullIdx = i;
+                        break;
+                    }
+                }
+                if (lastFullIdx >= 0 && lastFullIdx < bodyEndIdx - 3) {
+                    int critIdx = -1;
+                    // 主门槛：平滑能量跌破稳态 -9.0 dB 且后续直到结尾不再反弹超过 -7.0 dB
+                    float critThresh = tailRefRms * 0.355f;
+                    float reboundMax = tailRefRms * 0.450f;
+                    for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
+                        float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
+                        float smooth = (bucketRms[i] + nextRms) * 0.5f;
+                        if (smooth <= critThresh && (bucketCount - i) >= 3) {
+                            boolean rebounded = false;
+                            for (int j = i + 1; j < bodyEndIdx; j++) {
+                                if (bucketRms[j] > reboundMax) {
+                                    rebounded = true;
+                                    break;
+                                }
+                            }
+                            if (!rebounded) {
+                                critIdx = i;
+                                break;
+                            }
+                        }
+                    }
+                    // 次门槛（轻柔渐弱）：至少衰减 1.0s 且结尾跌破 -6.0 dB，找首次跌破 -6.5 dB 且不回弹超过 -5.0 dB 的点
+                    if (critIdx < 0 && last750msDb <= (tailRefDb - 6.0f) && (bodyEndIdx - lastFullIdx - 1) >= 4) {
+                        float softCrit = tailRefRms * 0.473f;
+                        float softRebound = tailRefRms * 0.562f;
+                        for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
+                            float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
+                            float smooth = (bucketRms[i] + nextRms) * 0.5f;
+                            if (smooth <= softCrit && (bucketCount - i) >= 3) {
+                                boolean rebounded = false;
+                                for (int j = i + 1; j < bodyEndIdx; j++) {
+                                    if (bucketRms[j] > softRebound) {
+                                        rebounded = true;
+                                        break;
+                                    }
+                                }
+                                if (!rebounded) {
+                                    critIdx = i;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if (critIdx >= 0) {
+                        long fsCand = bucketTsMs[lastFullIdx] + 250L;
+                        long cfCand = bucketTsMs[critIdx];
+                        if (cfCand >= clampMinMs && cfCand <= clampMaxMs) {
+                            fadeStartMs = fsCand;
+                            criticalFadeMs = cfCand;
+                        }
+                    }
+                }
+            }
+
+            // 5) 从末尾往前找最后一个明显人声/主旋律活跃桶（保留兼容字段供诊断）
             final float activeRmsThresh = Math.max(0.032f, peakRms * 0.34f);
             final float activeMidThresh = Math.max(0.018f, peakMid * 0.36f);
             int lastActiveIdx = -1;
@@ -707,18 +859,17 @@ public final class AutoMixPreScanner {
                     vocalEndMs = cand;
                 }
             }
-            double tailSqSum = 0.0;
-            int tailSqCnt = 0;
-            for (int i = 0; i < bucketCount; i++) {
-                if (bucketRms[i] > silenceThresh) {
-                    tailSqSum += bucketRms[i] * bucketRms[i];
-                    tailSqCnt++;
-                }
-            }
-            float outroRmsDb = tailSqCnt > 0
-                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(tailSqSum / tailSqCnt))))
-                    : -60f;
-            return new OutroResult(vocalEndMs, tailSilenceStartMs, outroRmsDb, normalizeChroma(outroChromaAcc));
+            return new OutroResult(
+                    vocalEndMs,
+                    tailSilenceStartMs,
+                    outroRmsDb,
+                    normalizeChroma(outroChromaAcc),
+                    continuousTail,
+                    fadeStartMs,
+                    criticalFadeMs,
+                    tailRefDb,
+                    last2sDb
+            );
         } catch (Throwable ignored) {
             return OutroResult.empty();
         } finally {

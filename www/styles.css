@@ -4191,6 +4191,29 @@ html.ime-open .locate-playing-fab,
   line-height: 1.2;
   color: var(--text-main);
 }
+#playlistDetailPage.is-album-mode .editorial-hero-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  padding: 0 8px;
+}
+.editorial-hero-artist-link {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  margin: 4px auto 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--accent-blue);
+  max-width: 90%;
+}
+#playlistDetailPage.is-album-mode .editorial-hero-artist-link:not(.hidden) {
+  display: inline-flex;
+}
 .editorial-hero-sub {
   font-size: 12.5px;
   font-weight: 500;
