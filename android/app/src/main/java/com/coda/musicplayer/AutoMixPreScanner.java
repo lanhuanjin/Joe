@@ -55,14 +55,18 @@ public final class AutoMixPreScanner {
         public final float introOpenRmsDb;
         /** AutoMix 4.9：首个达到 -42dBFS（连续 24ms）的可听音符位置（ms，诊断区分数字零 vs 极轻底噪空档） */
         public final long introAudibleMs;
+        /** AutoMix 5.2：跳过数字零后真正第 1 秒（0–1.0s）的立体声均方根响度，用于精准区分“爆发型前奏”与“渐进轻柔前奏” */
+        public final float introFirst1sDb;
+        /** AutoMix 5.2：从首个非零音符起爬升至 -22dBFS 主体电平所需时长（ms），用于联合计算最佳衔接提前量 */
+        public final long introRiseMs;
         public final float[] introChroma;
 
         public ScanResult(float bpm, float confidence, long introSilenceMs) {
-            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, -60f, 0L, null);
+            this(bpm, confidence, introSilenceMs, 0L, 0L, -60f, -60f, 0L, -60f, 0L, null);
         }
 
         public ScanResult(float bpm, float confidence, long introSilenceMs, long firstBeatMs) {
-            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, -60f, 0L, null);
+            this(bpm, confidence, introSilenceMs, firstBeatMs, 0L, -60f, -60f, 0L, -60f, 0L, null);
         }
 
         public ScanResult(
@@ -74,7 +78,7 @@ public final class AutoMixPreScanner {
                 float introRmsDb,
                 float[] introChroma
         ) {
-            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introRmsDb, 0L, introChroma);
+            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introRmsDb, 0L, introRmsDb, 0L, introChroma);
         }
 
         public ScanResult(
@@ -87,7 +91,7 @@ public final class AutoMixPreScanner {
                 float introOpenRmsDb,
                 float[] introChroma
         ) {
-            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introOpenRmsDb, 0L, introChroma);
+            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introOpenRmsDb, 0L, introOpenRmsDb, 0L, introChroma);
         }
 
         public ScanResult(
@@ -101,6 +105,22 @@ public final class AutoMixPreScanner {
                 long introAudibleMs,
                 float[] introChroma
         ) {
+            this(bpm, confidence, introSilenceMs, firstBeatMs, introVocalStartMs, introRmsDb, introOpenRmsDb, introAudibleMs, introOpenRmsDb, 0L, introChroma);
+        }
+
+        public ScanResult(
+                float bpm,
+                float confidence,
+                long introSilenceMs,
+                long firstBeatMs,
+                long introVocalStartMs,
+                float introRmsDb,
+                float introOpenRmsDb,
+                long introAudibleMs,
+                float introFirst1sDb,
+                long introRiseMs,
+                float[] introChroma
+        ) {
             this.bpm = bpm;
             this.confidence = confidence;
             this.introSilenceMs = introSilenceMs;
@@ -109,11 +129,13 @@ public final class AutoMixPreScanner {
             this.introRmsDb = introRmsDb;
             this.introOpenRmsDb = introOpenRmsDb;
             this.introAudibleMs = introAudibleMs;
+            this.introFirst1sDb = introFirst1sDb;
+            this.introRiseMs = introRiseMs;
             this.introChroma = introChroma;
         }
 
         public static ScanResult empty() {
-            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, -60f, 0L, null);
+            return new ScanResult(0f, 0f, 0L, 0L, 0L, -60f, -60f, 0L, -60f, 0L, null);
         }
     }
 
@@ -333,6 +355,12 @@ public final class AutoMixPreScanner {
             int activeRmsCount = 0;
             double openRmsSqSum = 0.0;
             int openRmsCount = 0;
+            double first1sSqSum = 0.0;
+            int first1sCount = 0;
+            boolean riseFound = false;
+            long riseAccumFrames = 0L;
+            long riseCandMs = 0L;
+            long introRiseMs = 0L;
             final float[] introChromaAcc = new float[12];
             final float[] chromaBlock = new float[512];
             int chromaPos = 0;
@@ -442,12 +470,6 @@ public final class AutoMixPreScanner {
                                     activeRmsSqSum += rms * rms;
                                     activeRmsCount++;
                                 }
-                                long curMsOpen = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
-                                if (rms >= DIGITAL_DEAD_RMS && curMsOpen >= introSilenceMs && curMsOpen <= (introSilenceMs + 4500L)) {
-                                    openRmsSqSum += rms * rms;
-                                    openRmsCount++;
-                                }
-
                                 if (!deadFound) {
                                     long curMsDead = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
                                     if (curMsDead <= MAX_INTRO_TRIM_MS) {
@@ -466,6 +488,35 @@ public final class AutoMixPreScanner {
                                     } else {
                                         deadFound = true;
                                         digitalDeadTrimMs = 0L;
+                                    }
+                                }
+
+                                long curMsOpen = Math.max(0L, (processedFramesTotal * 1000L) / sampleRateHz);
+                                if (deadFound && rms >= DIGITAL_DEAD_RMS && curMsOpen >= introSilenceMs) {
+                                    if (curMsOpen <= (introSilenceMs + 4500L)) {
+                                        openRmsSqSum += rms * rms;
+                                        openRmsCount++;
+                                    }
+                                    if (curMsOpen <= (introSilenceMs + 1000L)) {
+                                        first1sSqSum += rms * rms;
+                                        first1sCount++;
+                                    }
+                                    if (!riseFound) {
+                                        if (curMsOpen <= (introSilenceMs + 3000L)) {
+                                            if (rms >= 0.0794f) { // ~ -22 dBFS 达到饱满前奏主体
+                                                if (riseAccumFrames == 0L) riseCandMs = curMsOpen;
+                                                riseAccumFrames += frameCount;
+                                                if (((riseAccumFrames * 1000L) / sampleRateHz) >= INTRO_ACTIVE_HOLD_MS) {
+                                                    introRiseMs = Math.max(0L, riseCandMs - introSilenceMs);
+                                                    riseFound = true;
+                                                }
+                                            } else {
+                                                riseAccumFrames = 0L;
+                                            }
+                                        } else {
+                                            introRiseMs = 2200L;
+                                            riseFound = true;
+                                        }
                                     }
                                 }
 
@@ -578,6 +629,10 @@ public final class AutoMixPreScanner {
             float introOpenRmsDb = openRmsCount > 0
                     ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(openRmsSqSum / openRmsCount))))
                     : introRmsDb;
+            float introFirst1sDb = first1sCount > 0
+                    ? (float) (20.0 * Math.log10(Math.max(1e-5, Math.sqrt(first1sSqSum / first1sCount))))
+                    : introOpenRmsDb;
+            long finalRiseMs = riseFound ? introRiseMs : (introFirst1sDb <= -22f ? 1800L : 0L);
             return new ScanResult(
                     estimatedBpm,
                     bpmConfidence,
@@ -587,6 +642,8 @@ public final class AutoMixPreScanner {
                     introRmsDb,
                     introOpenRmsDb,
                     audibleFound ? introAudibleMs : 0L,
+                    introFirst1sDb,
+                    finalRiseMs,
                     normalizeChroma(introChromaAcc)
             );
         } catch (Throwable ignored) {
@@ -662,7 +719,7 @@ public final class AutoMixPreScanner {
         final long tailWindowStartMs = Math.max(0L, durationMs - 26_000L);
         final long clampMinMs = Math.max(0L, durationMs - 22_000L);
         final long clampMaxMs = Math.max(clampMinMs, durationMs - 300L);
-        final int maxBuckets = 160; // 250ms/桶，覆盖最多 40s
+        final int maxBuckets = 340; // AutoMix 5.2：100ms 精细桶，覆盖最多 34s（精度较旧版 250ms 提升 2.5 倍）
         final float[] bucketRms = new float[maxBuckets];
         final float[] bucketMid = new float[maxBuckets];
         final long[] bucketTsMs = new long[maxBuckets];
@@ -812,7 +869,7 @@ public final class AutoMixPreScanner {
                             accFrames += frameCount;
                             long bufDurMs = (frameCount * 1000L) / Math.max(8000, sampleRateHz);
                             long bucketDurMs = (accFrames * 1000L) / Math.max(8000, sampleRateHz);
-                            if (bucketDurMs >= 250L && accSamples > 0 && bucketCount < maxBuckets) {
+                            if (bucketDurMs >= 100L && accSamples > 0 && bucketCount < maxBuckets) {
                                 bucketRms[bucketCount] = (float) Math.sqrt(accSq / accSamples);
                                 bucketMid[bucketCount] = (float) Math.sqrt(accMidSq / accSamples);
                                 bucketTsMs[bucketCount] = curBucketStartMs;
@@ -821,7 +878,7 @@ public final class AutoMixPreScanner {
                                 accMidSq = 0.0;
                                 accSamples = 0;
                                 accFrames = 0L;
-                                // 修复双重累加：ptsMs 已接近当前桶末尾，下一桶起点必须取当前帧末尾而非 ptsMs + bucketDurMs（否则每桶漂移 ~+230ms）！
+                                // 修复双重累加：ptsMs 已接近当前桶末尾，下一桶起点必须取当前帧末尾而非 ptsMs + bucketDurMs！
                                 curBucketStartMs = ptsMs + Math.max(1L, bufDurMs);
                             }
                         }
@@ -830,7 +887,7 @@ public final class AutoMixPreScanner {
                 }
             }
 
-            if (bucketCount < 6) return OutroResult.empty();
+            if (bucketCount < 15) return OutroResult.empty();
 
             float peakRms = 0f;
             float peakMid = 0f;
@@ -840,10 +897,10 @@ public final class AutoMixPreScanner {
             }
             if (peakRms < 0.02f) return OutroResult.empty();
 
-            // 1) 从末尾往前找连续死寂尾（使用实测最后解码帧时间戳校准边界，防元数据 durationMs 与真实音频长度差 0.5–2s 导致漏检！）
-            final long actualEndMs = Math.max(bucketTsMs[bucketCount - 1] + 250L, 1000L);
+            // 1) 从末尾往前找连续死寂尾（100ms 精细桶：>=400ms <=-42dB 或 >=200ms <=-60dB 即识别为死寂尾）
+            final long actualEndMs = Math.max(bucketTsMs[bucketCount - 1] + 100L, 1000L);
             final long effClampMinMs = Math.max(0L, actualEndMs - 22_000L);
-            final long effClampMaxMs = Math.max(effClampMinMs, actualEndMs - 300L);
+            final long effClampMaxMs = Math.max(effClampMinMs, actualEndMs - 200L);
             final float silenceThresh = 0.0079f;
             final float digitalZeroThresh = 0.0010f;
             int firstSilentIdx = bucketCount;
@@ -859,7 +916,7 @@ public final class AutoMixPreScanner {
                 }
             }
             boolean hasTrailingSilence = firstSilentIdx < bucketCount
-                    && ((bucketCount - firstSilentIdx) >= 3 || digitalZeroTailCount >= 2);
+                    && ((bucketCount - firstSilentIdx) >= 4 || digitalZeroTailCount >= 2);
             long tailSilenceStartMs = 0L;
             if (hasTrailingSilence) {
                 long cand = bucketTsMs[firstSilentIdx];
@@ -869,7 +926,7 @@ public final class AutoMixPreScanner {
             }
             int bodyEndIdx = hasTrailingSilence ? firstSilentIdx : bucketCount;
 
-            // 2) 计算尾奏稳态参考响度（活跃桶 75 分位，不受短暂空拍干扰）与最后 2.0s / 0.75s 实测响度
+            // 2) 计算尾奏稳态参考响度（活跃桶 75 分位，不受短暂空拍干扰）与最后 2.0s / 0.8s 实测响度
             float[] activeSorted = new float[Math.max(1, bodyEndIdx)];
             int activeCnt = 0;
             double tailSqSum = 0.0;
@@ -895,7 +952,7 @@ public final class AutoMixPreScanner {
 
             double last2Sq = 0.0;
             int last2Cnt = 0;
-            for (int i = Math.max(0, bucketCount - 8); i < bucketCount; i++) {
+            for (int i = Math.max(0, bucketCount - 20); i < bucketCount; i++) {
                 last2Sq += bucketRms[i] * bucketRms[i];
                 last2Cnt++;
             }
@@ -905,7 +962,7 @@ public final class AutoMixPreScanner {
 
             double last750Sq = 0.0;
             int last750Cnt = 0;
-            for (int i = Math.max(0, bucketCount - 3); i < bucketCount; i++) {
+            for (int i = Math.max(0, bucketCount - 8); i < bucketCount; i++) {
                 last750Sq += bucketRms[i] * bucketRms[i];
                 last750Cnt++;
             }
@@ -915,20 +972,17 @@ public final class AutoMixPreScanner {
 
             // 3) AutoMix 4.4：判断是否为「母带级连续尾奏」（放宽相对副歌落差，确保 -8dB 副歌后的 -14dB 稳态尾奏也走 0ms Gapless 直连）
             boolean continuousTail = !hasTrailingSilence
-                    && bodyEndIdx >= 6
+                    && bodyEndIdx >= 15
                     && tailRefDb >= -28f
                     && last2sDb >= -28f
                     && last750msDb >= -28f
                     && (tailRefDb - last2sDb) <= 7.0f
                     && (tailRefDb - last750msDb) <= 8.0f;
 
-            // 4) AutoMix 5.0：查找真正不可逆的「听感尾音将尽临界点」(fadeStartMs / criticalFadeMs)
-            //    - 仅当歌曲末尾确实走向死寂（hasTrailingSilence 或末尾 0.75s <= -35dBFS）时，才在尾音衰减进入最后 2.5s 内且跌破听感临界点
-            //      （-25.5 dBFS 与 0.38*tailRefRms 取较小值，保底 -32 dBFS，且零回弹）时无缝切入，彻底消除 -25..-42dB 漫长余音造成的 1.5s 空档期！
-            //    - 若末尾无死寂（稳态轻柔收尾），维持严格的 -32/-30dBFS 保守门限，绝不提前切掉正常尾奏。
+            // 4) AutoMix 5.2：100ms 精细桶定位不可逆的「听感尾音将尽临界点」(fadeStartMs / criticalFadeMs)
             long fadeStartMs = 0L;
             long criticalFadeMs = 0L;
-            if (!continuousTail && bodyEndIdx >= 5 && tailRefRms >= 0.025f) {
+            if (!continuousTail && bodyEndIdx >= 12 && tailRefRms >= 0.025f) {
                 boolean provenDyingEnd = hasTrailingSilence || last750msDb <= -35.0f;
                 float fullThresh = provenDyingEnd
                         ? Math.min(0.0891f, Math.max(0.0501f, tailRefRms * 0.50f))
@@ -940,17 +994,17 @@ public final class AutoMixPreScanner {
                         break;
                     }
                 }
-                int minDecayBuckets = provenDyingEnd ? 2 : 4;
+                int minDecayBuckets = provenDyingEnd ? 4 : 8;
                 if (lastFullIdx >= 0 && lastFullIdx <= bodyEndIdx - minDecayBuckets) {
                     int critIdx = -1;
                     if (provenDyingEnd) {
                         float critThresh = Math.min(0.0531f, Math.max(0.0251f, tailRefRms * 0.38f));
                         float reboundMax = Math.max(0.0668f, critThresh * 1.35f);
-                        int searchStart = Math.max(lastFullIdx + 1, bodyEndIdx - 10);
+                        int searchStart = Math.max(lastFullIdx + 1, bodyEndIdx - 25);
                         for (int i = searchStart; i < bodyEndIdx; i++) {
                             float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
                             float smooth = (bucketRms[i] + nextRms) * 0.5f;
-                            if (smooth <= critThresh && (bucketCount - i) >= 2) {
+                            if (smooth <= critThresh && (bucketCount - i) >= 4) {
                                 boolean rebounded = false;
                                 for (int j = i + 1; j < bodyEndIdx; j++) {
                                     if (bucketRms[j] > reboundMax) {
@@ -970,7 +1024,7 @@ public final class AutoMixPreScanner {
                         for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
                             float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
                             float smooth = (bucketRms[i] + nextRms) * 0.5f;
-                            if (smooth <= critThresh && (bucketCount - i) >= 3) {
+                            if (smooth <= critThresh && (bucketCount - i) >= 6) {
                                 boolean rebounded = false;
                                 for (int j = i + 1; j < bodyEndIdx; j++) {
                                     if (bucketRms[j] > reboundMax) {
@@ -984,13 +1038,13 @@ public final class AutoMixPreScanner {
                                 }
                             }
                         }
-                        if (critIdx < 0 && last750msDb <= -34.0f && (bodyEndIdx - lastFullIdx - 1) >= 4) {
+                        if (critIdx < 0 && last750msDb <= -34.0f && (bodyEndIdx - lastFullIdx - 1) >= 10) {
                             float softCrit = 0.0316f;
                             float softRebound = 0.0422f;
                             for (int i = lastFullIdx + 1; i < bodyEndIdx; i++) {
                                 float nextRms = bucketRms[Math.min(bodyEndIdx - 1, i + 1)];
                                 float smooth = (bucketRms[i] + nextRms) * 0.5f;
-                                if (smooth <= softCrit && (bucketCount - i) >= 3) {
+                                if (smooth <= softCrit && (bucketCount - i) >= 6) {
                                     boolean rebounded = false;
                                     for (int j = i + 1; j < bodyEndIdx; j++) {
                                         if (bucketRms[j] > softRebound) {
@@ -1007,7 +1061,7 @@ public final class AutoMixPreScanner {
                         }
                     }
                     if (critIdx >= 0) {
-                        long fsCand = bucketTsMs[lastFullIdx] + 250L;
+                        long fsCand = bucketTsMs[lastFullIdx] + 100L;
                         long cfCand = bucketTsMs[critIdx];
                         if (cfCand >= effClampMinMs && cfCand <= effClampMaxMs) {
                             fadeStartMs = fsCand;
@@ -1028,8 +1082,8 @@ public final class AutoMixPreScanner {
                 }
             }
             long vocalEndMs = 0L;
-            if (lastActiveIdx >= 0 && lastActiveIdx < bucketCount - 2) {
-                long cand = bucketTsMs[lastActiveIdx] + 250L;
+            if (lastActiveIdx >= 0 && lastActiveIdx < bucketCount - 4) {
+                long cand = bucketTsMs[lastActiveIdx] + 100L;
                 if (cand >= effClampMinMs && cand <= effClampMaxMs) {
                     vocalEndMs = cand;
                 }

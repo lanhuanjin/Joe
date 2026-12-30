@@ -145,6 +145,11 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         return currentRmsDb;
     }
 
+    /** 是否已实际解码过 PCM16 音频帧（未支持格式如 24-bit/float 时返回 false，避免 -60dB 默认值被误判死寂抢切） */
+    public boolean isActiveStreaming() {
+        return activeStreaming;
+    }
+
     /** 整曲长期响度（约 20s 指数积分），AutoMix 的相对阈值基准 */
     public float getIntegratedRmsDb() {
         return integratedRmsDb;
