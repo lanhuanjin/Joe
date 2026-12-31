@@ -6682,6 +6682,7 @@ html.ime-open .locate-playing-fab,
   mask-image: linear-gradient(to bottom, transparent 0%, #000 3.8%, #000 80%, transparent 98%);
   -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 3.8%, #000 80%, transparent 98%);
   z-index: 5;
+  contain: layout style;
 }
 .full-player-overlay.lyrics-mode .lyrics-scroll-stage {
   opacity: 1;
@@ -6704,11 +6705,9 @@ html.ime-open .locate-playing-fab,
   transform: translate3d(0, var(--line-y), 0) scale(var(--line-scale));
   filter: none;
   opacity: var(--line-opacity);
-  transition: color 0.24s ease;
 }
 .lyric-line.active,
-.lyric-line.near,
-.lyric-line.dist-2 {
+.lyric-line.near {
   will-change: transform, opacity;
 }
 @media (max-height: 680px) {
@@ -6743,7 +6742,6 @@ html.ime-open .locate-playing-fab,
   text-shadow: none !important;
   transform-origin: center 68%;
   transform: translate3d(0, var(--lw-y, 0px), 0) scale(var(--lw-s, 1));
-  will-change: transform;
   transition: none;
 }
 .android-frame[data-theme="light"] .lyric-line-text .lw {
@@ -6755,7 +6753,7 @@ html.ime-open .locate-playing-fab,
     rgba(var(--lyric-word-rgb, 15, 23, 42), 0.28) 100%
   );
 }
-/* 仅长音字（dur >= 0.42s）发声时点亮零重绘 opacity 延音柔光副本（全局同时最多 1–2 个字，锁住 120fps） */
+/* 仅长音字（dur >= 0.42s）发声时点亮零 blur 静态 text-shadow 延音柔光副本（全局同时最多 1–2 个字，杜绝离屏高斯模糊） */
 .lyric-line-text .lw.is-sustain::after {
   content: attr(data-g);
   position: absolute;
@@ -6763,14 +6761,13 @@ html.ime-open .locate-playing-fab,
   pointer-events: none;
   color: rgba(var(--lyric-word-rgb, 255, 255, 255), 0.85);
   -webkit-text-fill-color: rgba(var(--lyric-word-rgb, 255, 255, 255), 0.85);
-  filter: blur(5px);
+  text-shadow: 0 0 10px rgba(var(--lyric-word-rgb, 255, 255, 255), 0.70);
   opacity: var(--lw-glow, 0);
-  will-change: opacity;
 }
 .android-frame[data-theme="light"] .lyric-line-text .lw.is-sustain::after {
   color: rgba(var(--lyric-word-rgb, 15, 23, 42), 0.28);
   -webkit-text-fill-color: rgba(var(--lyric-word-rgb, 15, 23, 42), 0.28);
-  filter: blur(4px);
+  text-shadow: 0 0 8px rgba(var(--lyric-word-rgb, 15, 23, 42), 0.26);
 }
 .android-frame[data-fps="30"] .lyric-line-text .lw.is-sustain::after,
 .lyric-line.active.solid-highlight .lw.is-sustain::after {

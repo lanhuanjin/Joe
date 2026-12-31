@@ -321,6 +321,13 @@ public class CodaPlaybackService extends MediaSessionService {
     private LoudnessEnhancer loudnessEnhancer;
     private int loudnessSessionId = C.AUDIO_SESSION_ID_UNSET;
     private boolean loudnessNormEnabled = false;
+    private boolean currentTrackIsBilibili = false;
+    private float currentSourceGainDb = 0f;
+    private long lastLoudnessCheckMs = 0L;
+    private static final float SOURCE_LOUDNESS_TARGET_DB = -13.5f;
+    private static final float SOURCE_BILI_INIT_GAIN_DB = 3.0f;
+    private static final float SOURCE_GAIN_MIN_DB = -4.5f;
+    private static final float SOURCE_GAIN_MAX_DB = 7.5f;
     private PowerManager.WakeLock playbackWakeLock;
     private WifiManager.WifiLock playbackWifiLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -803,10 +810,58 @@ public class CodaPlaybackService extends MediaSessionService {
         return delay;
     }
 
+    private static boolean isBilibiliStreamUrl(@Nullable String url, @Nullable String referer) {
+        String u = url != null ? url.toLowerCase() : "";
+        String r = referer != null ? referer.toLowerCase() : "";
+        return u.contains("bilivideo.") || u.contains("hdslb.com") || u.contains("biliapi.")
+                || u.contains("bilibili.com") || r.contains("bilibili.com");
+    }
+
+    /** 切歌瞬间按音源类型重置温和响度补偿：B 站音轨默认给 +3.0dB 柔起并开启实时自适应对齐，避免从商业流媒体切过去突然变轻一半。 */
+    private void applyInitialSourceLoudness(@Nullable String url, @Nullable String referer) {
+        currentTrackIsBilibili = isBilibiliStreamUrl(url, referer);
+        currentSourceGainDb = currentTrackIsBilibili ? SOURCE_BILI_INIT_GAIN_DB : 0f;
+        lastLoudnessCheckMs = 0L;
+        if (mainSpectrumProcessor != null) {
+            mainSpectrumProcessor.resetSourceGain(currentSourceGainDb);
+        }
+    }
+
+    /** 基于真 PCM 长期积分响度（~EBU R128 近似）动态微调跨音源响度均衡（软限幅保护，零爆音）。 */
+    private void updateAdaptiveSourceLoudness() {
+        if (mainSpectrumProcessor == null) return;
+        if (!loudnessNormEnabled && !currentTrackIsBilibili) {
+            if (Math.abs(currentSourceGainDb) > 0.08f) {
+                currentSourceGainDb = 0f;
+                mainSpectrumProcessor.setSourceGainDb(0f);
+            }
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (now - lastLoudnessCheckMs < 550L) return;
+        lastLoudnessCheckMs = now;
+        if (!mainSpectrumProcessor.isActiveStreaming()) return;
+        if (mainSpectrumProcessor.getIntegratedSeconds() < 1.5f) return;
+        // PCM16 已由 SpectrumAudioProcessor 精确均衡，关掉固定 +2.2dB 的系统 LoudnessEnhancer 避免双重叠加！
+        if (loudnessEnhancer != null) {
+            releaseLoudnessEnhancer();
+        }
+        float integratedDb = mainSpectrumProcessor.getIntegratedRmsDb();
+        if (integratedDb <= -48f) return;
+        float desiredDb = SOURCE_LOUDNESS_TARGET_DB - integratedDb;
+        float minDb = loudnessNormEnabled ? SOURCE_GAIN_MIN_DB : 0f;
+        desiredDb = Math.max(minDb, Math.min(SOURCE_GAIN_MAX_DB, desiredDb));
+        float blended = currentSourceGainDb * 0.65f + desiredDb * 0.35f;
+        if (Math.abs(blended - currentSourceGainDb) >= 0.22f) {
+            currentSourceGainDb = blended;
+            mainSpectrumProcessor.setSourceGainDb(currentSourceGainDb);
+        }
+    }
+
     private void syncSpectrumProcessorState() {
         boolean isPlayingNow = exoPlayer != null && isPlayerEffectivelyPlaying(exoPlayer);
         boolean fftOn = isPlayingNow && appInForeground && visualizerRequested;
-        boolean rmsOn = isPlayingNow && (fftOn || (smartTransitionSec == -1));
+        boolean rmsOn = isPlayingNow && (fftOn || (smartTransitionSec == -1) || loudnessNormEnabled || currentTrackIsBilibili);
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.setFftEnabled(fftOn);
             mainSpectrumProcessor.setRmsEnabled(rmsOn);
@@ -1362,6 +1417,7 @@ public class CodaPlaybackService extends MediaSessionService {
             }
         }
         recordTransitionDiag(prevTitle, nextTitle, "gapless", 0L, snapTailDb, snapTailDb, snapIntroDb, snapIntroDb, liftDb, 0L, 0L);
+        applyInitialSourceLoudness(nextUrl, nextReferer);
         syncSpectrumProcessorState();
 
         currentTrackId = swappedId;
@@ -1605,6 +1661,8 @@ public class CodaPlaybackService extends MediaSessionService {
         silenceTailSinceMs = 0L;
         nativeSeq++;
         if (mainSpectrumProcessor != null) mainSpectrumProcessor.resetEnergy();
+        applyInitialSourceLoudness(currentAudioUrl, currentReferer);
+        syncSpectrumProcessorState();
 
         loadArtworkAsync(currentArtworkUrl);
         MediaMetadata.Builder metaBuilder = new MediaMetadata.Builder()
@@ -1694,6 +1752,8 @@ public class CodaPlaybackService extends MediaSessionService {
                     currentAudioUrl = rs.url;
                     currentReferer = rs.referer;
                     currentUserAgent = rs.userAgent;
+                    applyInitialSourceLoudness(currentAudioUrl, currentReferer);
+                    syncSpectrumProcessorState();
                     currentUrlErrored = false;
                     playbackStalled = false;
                     stallRehydrateSent = false;
@@ -2190,6 +2250,7 @@ public class CodaPlaybackService extends MediaSessionService {
             mainSpectrumProcessor.setListener((bands, rmsDb) ->
                     CodaMediaPlugin.dispatchSpectrumFrame(bands, rmsDb, estimateAudioOutputDelayMs()));
         }
+        applyInitialSourceLoudness(preloadedAudioUrl, preloadedReferer);
         syncSpectrumProcessorState();
 
         // AutoMix 4.1 无断焦点交接顺序（修复 Android 15–17 / OriginOS 前奏响一下就没声）：
@@ -2340,6 +2401,9 @@ public class CodaPlaybackService extends MediaSessionService {
                 pushTickToFrontend(false, "", false, playbackStalled);
             } else {
                 updateSnapshotState();
+            }
+            if (isPlayerEffectivelyPlaying(exoPlayer)) {
+                updateAdaptiveSourceLoudness();
             }
 
             long remForInterval = 999999L;
@@ -2894,6 +2958,12 @@ public class CodaPlaybackService extends MediaSessionService {
             releaseLoudnessEnhancer();
             return;
         }
+        // PCM16 流优先交由 SpectrumAudioProcessor 基于真实长期响度动态均衡，避免固定 +2.2dB 系统增益叠加爆音；
+        // 仅在 24-bit/float 等未经过 PCM16 分析器的流上回退使用系统 LoudnessEnhancer。
+        if (mainSpectrumProcessor != null && mainSpectrumProcessor.isActiveStreaming()) {
+            releaseLoudnessEnhancer();
+            return;
+        }
         if (exoPlayer == null) return;
         try {
             int sid = exoPlayer.getAudioSessionId();
@@ -3437,6 +3507,8 @@ public class CodaPlaybackService extends MediaSessionService {
                     quietOutroSinceMs = 0L;
                     silenceTailSinceMs = 0L;
                     if (mainSpectrumProcessor != null) mainSpectrumProcessor.resetEnergy();
+                    applyInitialSourceLoudness(url, currentReferer);
+                    syncSpectrumProcessorState();
 
                     loadArtworkAsync(currentArtworkUrl);
 
@@ -3534,6 +3606,11 @@ public class CodaPlaybackService extends MediaSessionService {
                 boolean enabled = intent.getBooleanExtra("enabled", false);
                 loudnessNormEnabled = enabled;
                 setLoudnessNormPref(this, enabled);
+                if (!enabled && !currentTrackIsBilibili) {
+                    currentSourceGainDb = 0f;
+                    if (mainSpectrumProcessor != null) mainSpectrumProcessor.setSourceGainDb(0f);
+                }
+                syncSpectrumProcessorState();
                 applyLoudnessNormalizationState();
             } else if (ACTION_SET_SMART_TRANSITION.equals(action)) {
                 smartTransitionSec = Math.max(-1, Math.min(12, intent.getIntExtra("durationSec", 0)));

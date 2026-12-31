@@ -23,7 +23,7 @@ import java.nio.ByteOrder;
 public class SpectrumAudioProcessor extends BaseAudioProcessor {
     public static final int BAND_COUNT = 32;
     private static final int FFT_SIZE = 1024;
-    private static final long MIN_EMIT_INTERVAL_MS = 20L; // ~50Hz 高瞬态采集（配合前端延迟对齐环形缓冲）
+    private static final long MIN_EMIT_INTERVAL_MS = 33L; // ~30Hz 稳定桥接（前端环形缓冲线性插值至 60/120Hz，显著降低 WebView JSON 压力）
     private static final float MIN_FREQ = 40f;
     private static final float MAX_FREQ = 15000f;
 
@@ -169,6 +169,9 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
 
     // AutoMix 4.4 · 前奏专有动态托举（PCM 软限幅预增益 0..+4.5dB，<=0.05dB 字节级直通零音染）
     private volatile float extraGainLin = 1.0f;
+    // 跨音源温和响度均衡（如 B 站视频/MV 音轨补偿 + Sound Check 实测响度对齐，与 AutoMix 前奏托举独立叠加且平滑斜坡无爆音）
+    private volatile float targetSourceGainLin = 1.0f;
+    private volatile float appliedSourceGainLin = 1.0f;
 
     /** AutoMix 3.0：设置 1.65kHz 中频人声动态避让（-5.5dB..0dB，>= -0.1dB 自动直通零音染）。 */
     public void setMidDuckDb(float db) {
@@ -184,6 +187,27 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         }
         float clamped = Math.min(5.5f, db);
         this.extraGainLin = (float) Math.pow(10.0, clamped / 20.0);
+    }
+
+    /** 设置跨音源响度均衡增益（-6.0..+7.5dB），与前奏托举独立叠加并逐采样平滑过渡防咔哒声。 */
+    public void setSourceGainDb(float db) {
+        if (Math.abs(db) <= 0.08f) {
+            this.targetSourceGainLin = 1.0f;
+            return;
+        }
+        float clamped = Math.max(-6.0f, Math.min(7.5f, db));
+        this.targetSourceGainLin = (float) Math.pow(10.0, clamped / 20.0);
+    }
+
+    /** 立即重置跨音源响度均衡增益（切歌/释放时调用，避免上一首 B 站增益瞬时带到下一首商业母带）。 */
+    public void resetSourceGain(float initialDb) {
+        setSourceGainDb(initialDb);
+        this.appliedSourceGainLin = this.targetSourceGainLin;
+    }
+
+    /** 已参与长期响度积分的有效音频秒数（供自适应响度补偿门控）。 */
+    public float getIntegratedSeconds() {
+        return sampleRateHz > 0 ? (float) (integratedSamples / (double) sampleRateHz) : 0f;
     }
 
     /** 最近一次侦测到强鼓点起拍的墙上时钟（ms），供相位对齐踩拍切入 */
@@ -397,11 +421,14 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         final float targetHpf = hpfCutoffHz;
         final float targetLpf = lpfCutoffHz;
         final float targetDuck = midDuckDb;
-        final float targetGain = extraGainLin;
+        final float targetExtraGain = extraGainLin;
+        final float targetSrcGain = targetSourceGainLin;
         final boolean doHpf = targetHpf > 25f && channelCount <= MAX_HPF_CH;
         final boolean doLpf = targetLpf > 0f && targetLpf < 18000f && channelCount <= MAX_HPF_CH;
         final boolean doDuck = targetDuck < -0.1f && channelCount <= MAX_HPF_CH;
-        final boolean doGain = targetGain > 1.005f;
+        final boolean doGain = targetExtraGain > 1.005f
+                || Math.abs(targetSrcGain - 1.0f) > 0.008f
+                || Math.abs(appliedSourceGainLin - 1.0f) > 0.008f;
 
         // 后台听歌/游戏时：直通零计算（0% FFT/PCM/EQ 分析开销，手机彻底降温不抢游戏帧率！）
         if (!doFft && !doRms && !doHpf && !doLpf && !doDuck && !doGain) {
@@ -568,7 +595,15 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             final float b0 = hpfB0, b1 = hpfB1, b2 = hpfB2, a1 = hpfA1, a2 = hpfA2;
             final float lb0 = lpfB0, lb1 = lpfB1, lb2 = lpfB2, la1 = lpfA1, la2 = lpfA2;
             final float db0 = mdB0, db1 = mdB1, db2 = mdB2, da1 = mdA1, da2 = mdA2;
+            final float gainSlewAlpha = 1f / Math.max(256f, sampleRateHz * 0.25f);
+            float curSrcGain = appliedSourceGainLin;
             for (int f = 0; f < frameCount; f++) {
+                if (Math.abs(targetSrcGain - curSrcGain) > 0.0005f) {
+                    curSrcGain += (targetSrcGain - curSrcGain) * gainSlewAlpha;
+                } else {
+                    curSrcGain = targetSrcGain;
+                }
+                final float effGain = Math.min(2.51f, curSrcGain * targetExtraGain);
                 int baseOff = startPos + f * frameBytes;
                 for (int c = 0; c < channelCount; c++) {
                     float sig = slice.getShort(baseOff + c * 2);
@@ -597,7 +632,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                         sig = dy0;
                     }
                     if (doGain) {
-                        sig *= targetGain;
+                        sig *= effGain;
                     }
                     // 轻量软限幅（仅在过渡滤波或前奏托举激活期介入，超过 0.92 满度温柔压缩防削波）
                     if (sig > 30146f) {
@@ -611,6 +646,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
                     out.putShort((short) iv);
                 }
             }
+            appliedSourceGainLin = curSrcGain;
             inputBuffer.position(inputBuffer.limit());
             out.flip();
         } else {
