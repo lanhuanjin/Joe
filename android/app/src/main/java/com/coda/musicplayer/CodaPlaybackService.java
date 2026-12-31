@@ -321,13 +321,12 @@ public class CodaPlaybackService extends MediaSessionService {
     private LoudnessEnhancer loudnessEnhancer;
     private int loudnessSessionId = C.AUDIO_SESSION_ID_UNSET;
     private boolean loudnessNormEnabled = false;
-    private boolean currentTrackIsBilibili = false;
     private float currentSourceGainDb = 0f;
     private long lastLoudnessCheckMs = 0L;
-    private static final float SOURCE_LOUDNESS_TARGET_DB = -13.5f;
-    private static final float SOURCE_BILI_INIT_GAIN_DB = 3.0f;
-    private static final float SOURCE_GAIN_MIN_DB = -4.5f;
-    private static final float SOURCE_GAIN_MAX_DB = 7.5f;
+    private static final float SOURCE_LOUDNESS_TARGET_DB = -16.0f;
+    private static final float SOURCE_LOUDNESS_MIN_SECONDS = 8.0f;
+    private static final float SOURCE_GAIN_MIN_DB = -6.0f;
+    private static final float SOURCE_GAIN_MAX_DB = 2.0f;
     private PowerManager.WakeLock playbackWakeLock;
     private WifiManager.WifiLock playbackWifiLock;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -810,27 +809,19 @@ public class CodaPlaybackService extends MediaSessionService {
         return delay;
     }
 
-    private static boolean isBilibiliStreamUrl(@Nullable String url, @Nullable String referer) {
-        String u = url != null ? url.toLowerCase() : "";
-        String r = referer != null ? referer.toLowerCase() : "";
-        return u.contains("bilivideo.") || u.contains("hdslb.com") || u.contains("biliapi.")
-                || u.contains("bilibili.com") || r.contains("bilibili.com");
-    }
-
-    /** 切歌瞬间按音源类型重置温和响度补偿：B 站音轨默认给 +3.0dB 柔起并开启实时自适应对齐，避免从商业流媒体切过去突然变轻一半。 */
+    /** 切歌时统一恢复 0dB 原生默认音量（不再对 B 站等任何音源做自动强增压，杜绝放大底噪与过载失真）。 */
     private void applyInitialSourceLoudness(@Nullable String url, @Nullable String referer) {
-        currentTrackIsBilibili = isBilibiliStreamUrl(url, referer);
-        currentSourceGainDb = currentTrackIsBilibili ? SOURCE_BILI_INIT_GAIN_DB : 0f;
+        currentSourceGainDb = 0f;
         lastLoudnessCheckMs = 0L;
         if (mainSpectrumProcessor != null) {
-            mainSpectrumProcessor.resetSourceGain(currentSourceGainDb);
+            mainSpectrumProcessor.resetSourceGain(0f);
         }
     }
 
-    /** 基于真 PCM 长期积分响度（~EBU R128 近似）动态微调跨音源响度均衡（软限幅保护，零爆音）。 */
+    /** 仅在用户主动开启「响度均衡 (Sound Check)」时运行：采满 8s 稳态后温和对齐至 -16dBFS，且正增益严格受峰值余量保护绝不削波。 */
     private void updateAdaptiveSourceLoudness() {
         if (mainSpectrumProcessor == null) return;
-        if (!loudnessNormEnabled && !currentTrackIsBilibili) {
+        if (!loudnessNormEnabled) {
             if (Math.abs(currentSourceGainDb) > 0.08f) {
                 currentSourceGainDb = 0f;
                 mainSpectrumProcessor.setSourceGainDb(0f);
@@ -838,21 +829,27 @@ public class CodaPlaybackService extends MediaSessionService {
             return;
         }
         long now = System.currentTimeMillis();
-        if (now - lastLoudnessCheckMs < 550L) return;
+        if (now - lastLoudnessCheckMs < 650L) return;
         lastLoudnessCheckMs = now;
         if (!mainSpectrumProcessor.isActiveStreaming()) return;
-        if (mainSpectrumProcessor.getIntegratedSeconds() < 1.5f) return;
-        // PCM16 已由 SpectrumAudioProcessor 精确均衡，关掉固定 +2.2dB 的系统 LoudnessEnhancer 避免双重叠加！
+        if (mainSpectrumProcessor.getIntegratedSeconds() < SOURCE_LOUDNESS_MIN_SECONDS) return;
+        // PCM16 已由 SpectrumAudioProcessor 温和均衡，关掉固定 +2.2dB 的系统 LoudnessEnhancer 避免叠加失真
         if (loudnessEnhancer != null) {
             releaseLoudnessEnhancer();
         }
         float integratedDb = mainSpectrumProcessor.getIntegratedRmsDb();
         if (integratedDb <= -48f) return;
-        float desiredDb = SOURCE_LOUDNESS_TARGET_DB - integratedDb;
-        float minDb = loudnessNormEnabled ? SOURCE_GAIN_MIN_DB : 0f;
-        desiredDb = Math.max(minDb, Math.min(SOURCE_GAIN_MAX_DB, desiredDb));
-        float blended = currentSourceGainDb * 0.65f + desiredDb * 0.35f;
-        if (Math.abs(blended - currentSourceGainDb) >= 0.22f) {
+        float desiredDb = Math.max(SOURCE_GAIN_MIN_DB, Math.min(SOURCE_GAIN_MAX_DB, SOURCE_LOUDNESS_TARGET_DB - integratedDb));
+        // 峰值安全余量保护：正增益严禁把近期峰值推过 0.88 (-1.1 dBFS)，彻底杜绝撞进 tanh 软限幅发杂发炸
+        if (desiredDb > 0f) {
+            float peak = mainSpectrumProcessor.getRecentPeakLin();
+            if (peak > 0.05f) {
+                float maxSafeDb = (float) (20.0 * Math.log10(0.88f / peak));
+                desiredDb = Math.min(desiredDb, Math.max(0f, maxSafeDb));
+            }
+        }
+        float blended = currentSourceGainDb * 0.75f + desiredDb * 0.25f;
+        if (Math.abs(blended - currentSourceGainDb) >= 0.25f) {
             currentSourceGainDb = blended;
             mainSpectrumProcessor.setSourceGainDb(currentSourceGainDb);
         }
@@ -861,7 +858,7 @@ public class CodaPlaybackService extends MediaSessionService {
     private void syncSpectrumProcessorState() {
         boolean isPlayingNow = exoPlayer != null && isPlayerEffectivelyPlaying(exoPlayer);
         boolean fftOn = isPlayingNow && appInForeground && visualizerRequested;
-        boolean rmsOn = isPlayingNow && (fftOn || (smartTransitionSec == -1) || loudnessNormEnabled || currentTrackIsBilibili);
+        boolean rmsOn = isPlayingNow && (fftOn || (smartTransitionSec == -1) || loudnessNormEnabled);
         if (mainSpectrumProcessor != null) {
             mainSpectrumProcessor.setFftEnabled(fftOn);
             mainSpectrumProcessor.setRmsEnabled(rmsOn);
@@ -3606,7 +3603,7 @@ public class CodaPlaybackService extends MediaSessionService {
                 boolean enabled = intent.getBooleanExtra("enabled", false);
                 loudnessNormEnabled = enabled;
                 setLoudnessNormPref(this, enabled);
-                if (!enabled && !currentTrackIsBilibili) {
+                if (!enabled) {
                     currentSourceGainDb = 0f;
                     if (mainSpectrumProcessor != null) mainSpectrumProcessor.setSourceGainDb(0f);
                 }

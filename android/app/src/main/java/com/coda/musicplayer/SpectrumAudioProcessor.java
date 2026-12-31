@@ -172,6 +172,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     // 跨音源温和响度均衡（如 B 站视频/MV 音轨补偿 + Sound Check 实测响度对齐，与 AutoMix 前奏托举独立叠加且平滑斜坡无爆音）
     private volatile float targetSourceGainLin = 1.0f;
     private volatile float appliedSourceGainLin = 1.0f;
+    private volatile float recentPeakLin = 0f;
 
     /** AutoMix 3.0：设置 1.65kHz 中频人声动态避让（-5.5dB..0dB，>= -0.1dB 自动直通零音染）。 */
     public void setMidDuckDb(float db) {
@@ -189,17 +190,17 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         this.extraGainLin = (float) Math.pow(10.0, clamped / 20.0);
     }
 
-    /** 设置跨音源响度均衡增益（-6.0..+7.5dB），与前奏托举独立叠加并逐采样平滑过渡防咔哒声。 */
+    /** 设置温和响度均衡增益（-6.0..+2.0dB），配合峰值余量防削波保护，杜绝底噪放大与过载失真。 */
     public void setSourceGainDb(float db) {
         if (Math.abs(db) <= 0.08f) {
             this.targetSourceGainLin = 1.0f;
             return;
         }
-        float clamped = Math.max(-6.0f, Math.min(7.5f, db));
+        float clamped = Math.max(-6.0f, Math.min(2.0f, db));
         this.targetSourceGainLin = (float) Math.pow(10.0, clamped / 20.0);
     }
 
-    /** 立即重置跨音源响度均衡增益（切歌/释放时调用，避免上一首 B 站增益瞬时带到下一首商业母带）。 */
+    /** 立即重置响度均衡增益（切歌/关闭开关时归零恢复原声）。 */
     public void resetSourceGain(float initialDb) {
         setSourceGainDb(initialDb);
         this.appliedSourceGainLin = this.targetSourceGainLin;
@@ -208,6 +209,11 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
     /** 已参与长期响度积分的有效音频秒数（供自适应响度补偿门控）。 */
     public float getIntegratedSeconds() {
         return sampleRateHz > 0 ? (float) (integratedSamples / (double) sampleRateHz) : 0f;
+    }
+
+    /** 近期输入波形峰值（0..1，慢衰减），用于正增益前检查防削波余量。 */
+    public float getRecentPeakLin() {
+        return recentPeakLin;
     }
 
     /** 最近一次侦测到强鼓点起拍的墙上时钟（ms），供相位对齐踩拍切入 */
@@ -366,6 +372,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         currentRmsDb = -60f;
         integratedRmsDb = -20f;
         integratedSamples = 0L;
+        recentPeakLin = 0f;
         activeStreaming = false;
         hpfCutoffHz = 0f;
         lpfCutoffHz = 0f;
@@ -455,13 +462,17 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
         double sumSq = 0.0;
         double bassSq = 0.0;
         double midSq = 0.0;
+        float blockPeak = 0f;
         final float lpfAlpha = (float) Math.min(0.45, (2.0 * Math.PI * 190.0) / Math.max(8000, sampleRateHz));
         if (doFft) {
             for (int f = 0; f < frameCount; f++) {
                 int offset = startPos + f * frameBytes;
                 float mono = 0f;
                 for (int c = 0; c < channelCount; c++) {
-                    mono += slice.getShort(offset + c * 2) / 32768f;
+                    float smp = slice.getShort(offset + c * 2) / 32768f;
+                    float absS = Math.abs(smp);
+                    if (absS > blockPeak) blockPeak = absS;
+                    mono += smp;
                 }
                 mono /= channelCount;
                 sumSq += mono * mono;
@@ -474,12 +485,18 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             }
             samplesSinceEmit += frameCount;
         } else if (doRms) {
-            // 仅 AutoMix 需要 RMS + BPM 节拍分析时按 4 帧步长轻量化采样，零环形写、零 FFT
+            // 仅 AutoMix / Sound Check 需要 RMS + 峰值时按 4 帧步长轻量化采样，零环形写、零 FFT
             int sampled = 0;
             final float lpfStepAlpha = Math.min(0.65f, lpfAlpha * 4f);
             for (int f = 0; f < frameCount; f += 4) {
                 int offset = startPos + f * frameBytes;
                 float mono = slice.getShort(offset) / 32768f;
+                float absS = Math.abs(mono);
+                if (absS > blockPeak) blockPeak = absS;
+                if (channelCount > 1) {
+                    float absR = Math.abs(slice.getShort(offset + 2) / 32768f);
+                    if (absR > blockPeak) blockPeak = absR;
+                }
                 sumSq += mono * mono;
                 bassLpfState += lpfStepAlpha * (mono - bassLpfState);
                 float highResid = mono - bassLpfState;
@@ -501,6 +518,7 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             float midRms = (float) Math.sqrt(midSq / frameCount);
             float db = (float) (20.0 * Math.log10(Math.max(1e-5, rms)));
             currentRmsDb = activeStreaming ? (currentRmsDb * 0.72f + db * 0.28f) : db;
+            recentPeakLin = Math.max(blockPeak, recentPeakLin * 0.996f);
             activeStreaming = true;
 
             lastBassRms = lastBassRms * 0.70f + bassRms * 0.30f;

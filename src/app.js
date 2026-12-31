@@ -239,7 +239,7 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.13', versionCode: 51, isWebPreview: true };
+      return { versionName: '1.0.13', versionCode: 52, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
