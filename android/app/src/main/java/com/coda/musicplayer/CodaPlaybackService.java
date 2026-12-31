@@ -18,6 +18,8 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.media.audiofx.LoudnessEnhancer;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -759,6 +761,47 @@ public class CodaPlaybackService extends MediaSessionService {
     }
 
     private float crossfadeMatchGain = 1f;
+    private volatile int cachedAudioOutputDelayMs = 850;
+    private volatile long lastAudioRouteCheckMs = 0L;
+
+    /**
+     * 线程安全估算当前硬件音频管线输出延迟（供前端 A/V 延迟对齐环形缓冲将频谱与歌词能量精准对准耳朵出声毫秒）：
+     * - 本机扬声器 / 有线耳机：DefaultAudioSink 入口超前实测约 850ms
+     * - 蓝牙 A2DP / BLE Audio：额外编码缓冲，约 1020ms
+     */
+    private int estimateAudioOutputDelayMs() {
+        long now = System.currentTimeMillis();
+        if (now - lastAudioRouteCheckMs < 2500L) {
+            return cachedAudioOutputDelayMs;
+        }
+        lastAudioRouteCheckMs = now;
+        int delay = 850;
+        try {
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                AudioDeviceInfo[] outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS);
+                if (outputs != null) {
+                    for (AudioDeviceInfo dev : outputs) {
+                        if (dev == null) continue;
+                        int t = dev.getType();
+                        boolean isBt = (t == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                                || t == AudioDeviceInfo.TYPE_BLUETOOTH_SCO);
+                        if (!isBt && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            isBt = (t == AudioDeviceInfo.TYPE_BLE_HEADSET
+                                    || t == AudioDeviceInfo.TYPE_BLE_SPEAKER);
+                        }
+                        if (isBt) {
+                            delay = 1020;
+                            break;
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        cachedAudioOutputDelayMs = delay;
+        return delay;
+    }
 
     private void syncSpectrumProcessorState() {
         boolean isPlayingNow = exoPlayer != null && isPlayerEffectivelyPlaying(exoPlayer);
@@ -2144,7 +2187,8 @@ public class CodaPlaybackService extends MediaSessionService {
         mainSpectrumProcessor = nextSpectrumProcessor;
         nextSpectrumProcessor = null;
         if (mainSpectrumProcessor != null) {
-            mainSpectrumProcessor.setListener(CodaMediaPlugin::dispatchSpectrumFrame);
+            mainSpectrumProcessor.setListener((bands, rmsDb) ->
+                    CodaMediaPlugin.dispatchSpectrumFrame(bands, rmsDb, estimateAudioOutputDelayMs()));
         }
         syncSpectrumProcessorState();
 
@@ -3297,7 +3341,8 @@ public class CodaPlaybackService extends MediaSessionService {
                 .build();
 
         mainSpectrumProcessor = new SpectrumAudioProcessor();
-        mainSpectrumProcessor.setListener(CodaMediaPlugin::dispatchSpectrumFrame);
+        mainSpectrumProcessor.setListener((bands, rmsDb) ->
+                CodaMediaPlugin.dispatchSpectrumFrame(bands, rmsDb, estimateAudioOutputDelayMs()));
         appInForeground = sAppInForeground;
         visualizerRequested = sVisualizerRequested;
         syncSpectrumProcessorState();

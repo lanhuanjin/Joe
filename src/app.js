@@ -239,13 +239,13 @@ const nativeBridge = {
   async getAppVersion() {
     const plugin = this.getPlugin();
     if (!plugin || typeof plugin.getAppVersion !== 'function') {
-      return { versionName: '1.0.13', versionCode: 25, isWebPreview: true };
+      return { versionName: '1.0.13', versionCode: 50, isWebPreview: true };
     }
     try {
       const res = await plugin.getAppVersion();
       return {
         versionName: (res && res.versionName) || '1.0.13',
-        versionCode: Number((res && res.versionCode) || 25),
+        versionCode: Number((res && res.versionCode) || 50),
         isWebPreview: false
       };
     } catch (_) {
@@ -434,6 +434,9 @@ const nativeBridge = {
           tencentMid: String(t.tencentMid || ''),
           kuwoId: String(t.kuwoId || ''),
           kugouId: String(t.kugouId || ''),
+          kugouSqId: String(t.kugouSqId || ''),
+          kugouHqId: String(t.kugouHqId || ''),
+          kugou128Id: String(t.kugou128Id || ''),
           kugouMixId: String(t.kugouMixId || ''),
           bvid: String(t.bvid || ''),
           audioUrl: (t.audioUrl && /^https?:\/\//.test(t.audioUrl)) ? t.audioUrl : '',
@@ -449,16 +452,18 @@ const nativeBridge = {
         ? (accounts.find((a) => a && a.id === 'kugou_concept' && a.connected && a.localToken)
           || accounts.find((a) => a && a.id === 'kugou' && a.connected && a.localToken))
         : null;
-      const kgAuthObj = (kgAcc && typeof parseKugouLocalAuth === 'function') ? parseKugouLocalAuth(kgAcc.localToken) : null;
+      const kgAuthObj = (kgAcc && typeof parseKugouLocalAuth === 'function') ? parseKugouLocalAuth(kgAcc.localToken, kgAcc.id) : null;
+      const kgIsLite = kgAuthObj ? (kgAuthObj.isLite !== false) : (kgAcc ? kgAcc.id === 'kugou_concept' : true);
       const kgAuthJson = (kgAuthObj && kgAuthObj.token && kgAuthObj.userid)
         ? JSON.stringify({
             userid: String(kgAuthObj.userid),
             token: String(kgAuthObj.token),
-            appid: String(kgAuthObj.appid || (kgAuthObj.isLite !== false ? 3116 : 1005)),
-            clientver: String(kgAuthObj.clientver || (kgAuthObj.isLite !== false ? 11440 : 12029)),
+            appid: String(kgAuthObj.appid || (kgIsLite ? 3116 : 1005)),
+            clientver: String(kgAuthObj.clientver || (kgIsLite ? 11440 : 12029)),
             mid: String(kgAuthObj.mid || ''),
-            dfid: String(kgAuthObj.dfid || '-'),
-            isLite: kgAuthObj.isLite !== false
+            dfid: String((kgAuthObj.dfid && kgAuthObj.dfid !== '-') ? kgAuthObj.dfid : ((typeof cachedKugouDfid === 'string' && cachedKugouDfid) ? cachedKugouDfid : '-')),
+            vipType: kgAuthObj.vipType != null ? String(kgAuthObj.vipType) : '6',
+            isLite: kgIsLite
           })
         : '';
       const payload = JSON.stringify({
@@ -1708,6 +1713,10 @@ function syncLikedFlagsAcrossLists() {
       if (Array.isArray(parsedDisc) && parsedDisc.length >= 3) {
         state.discoverList = parsedDisc;
       }
+    }
+    const savedDiscTs = Number(localStorage.getItem('joefree_discover_cache_ts_v1') || 0);
+    if (isFinite(savedDiscTs) && savedDiscTs > 0) {
+      state.discoverCacheTs = savedDiscTs;
     }
     syncLikedFlagsAcrossLists();
   } catch (_) {}
@@ -4718,6 +4727,12 @@ async function syncRealNeteaseUserPlaylists(acc) {
         acc.vipLabel = vt >= 11 ? '黑胶 VIP' : (vt > 0 ? 'VIP 会员' : '普通用户');
         saveAccountsToLocal();
         renderAccountsAndPlugins();
+      } else if (accJson && (accJson.code === 301 || (!acc.uid && accJson.code === 200))) {
+        acc.vipLabel = '登录已过期';
+        saveAccountsToLocal();
+        renderAccountsAndPlugins();
+        showMiniNotice('网易云登录已过期，请在设置 → 账号中重新登录');
+        return;
       }
     }
     if (!uid) return;
@@ -4951,7 +4966,7 @@ async function openPlaylistDetail(playlistId) {
         }
       });
     } else if (!pl.tracks && (accId === 'kugou' || accId === 'kugou_concept')) {
-      const authObj = parseKugouLocalAuth(acc ? acc.localToken : '');
+      const authObj = parseKugouLocalAuth(acc ? acc.localToken : '', accId);
       const gcid = pl.globalCollectionId || pl.id;
       fetchKugouByGlobalCollectionId(gcid, pl.title, pl.cover, authObj).then((loaded) => {
         if (loaded && loaded.tracks.length) {
@@ -6426,6 +6441,9 @@ function dedupeArtistTopSongs(songs) {
       const merged = Object.assign({}, t, {
         neteaseId: t.neteaseId || prev.neteaseId,
         kugouId: t.kugouId || prev.kugouId,
+        kugouSqId: t.kugouSqId || prev.kugouSqId,
+        kugouHqId: t.kugouHqId || prev.kugouHqId,
+        kugou128Id: t.kugou128Id || prev.kugou128Id,
         kugouMixId: t.kugouMixId || prev.kugouMixId,
         kuwoId: t.kuwoId || prev.kuwoId,
         tencentMid: t.tencentMid || prev.tencentMid,
@@ -8383,7 +8401,10 @@ const DEFAULT_SOURCE_MANIFEST = {
   updatedAt: '2026-12-25T12:00:00Z',
   gdApiBases: ['https://music-api.gdstudio.xyz/api.php'],
   vkeysBases: ['https://api.vkeys.cn/v2/music'],
-  metingBases: ['https://api.injahow.cn/meting/'],
+  metingBases: [
+    'https://api.injahow.cn/meting/',
+    'https://api.qijieya.cn/meting/'
+  ],
   providerOrder: ['joox', 'migu', 'kuwo', 'netease', 'kugou', 'tencent', 'bilibili', 'audius']
 };
 const REMOTE_SOURCE_MANIFEST_URL = 'https://raw.githubusercontent.com/lanhuanjin/Joe/main/sources-manifest.json';
@@ -8455,7 +8476,7 @@ async function refreshRemoteSourceManifest(forceUserToast) {
   let fetched = null;
   let sourceLabel = '';
   try {
-    const remoteRes = await smartFetchJson(REMOTE_SOURCE_MANIFEST_URL + '?t=' + Date.now(), 5000);
+    const remoteRes = await smartFetchJson(REMOTE_SOURCE_MANIFEST_URL + '?t=' + Date.now(), 2600);
     if (remoteRes && remoteRes.ok && remoteRes.data && Array.isArray(remoteRes.data.gdApiBases)) {
       fetched = remoteRes.data;
       sourceLabel = '远端清单 v' + Number(fetched.version || 1) + ' · 已同步';
@@ -8817,7 +8838,7 @@ async function resolveNeteaseAuthenticatedUrl(neteaseId, preferredBr) {
     } catch (_) {}
   }
 
-  if (hadAnyValidResponse && (sawAuthExpired || sawTrialOnly)) {
+  if (hadAnyValidResponse && sawAuthExpired) {
     neAcc._cookieExpired = true;
     const nowTs = Date.now();
     if (nowTs - lastNeteaseExpiredNoticeTs > 5 * 60 * 1000) {
@@ -9085,116 +9106,235 @@ async function resolveKuwoPublicTrackUrl(rawId) {
   if (!rawId) return null;
   const rid = String(rawId).trim().replace(/^MUSIC_/i, '');
   if (!rid) return null;
-  const targetUrl = 'https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_' + encodeURIComponent(rid) + '&format=mp3&response=url';
-  try {
-    let text = '';
+  const fetchText = async (url) => {
     if (nativeBridge.isNativeAndroid()) {
-      const r = await nativeBridge.httpGet(targetUrl, 6000, { Referer: 'https://www.kuwo.cn/' });
-      if (r && r.ok && r.body) text = String(r.body).trim();
-    } else {
-      const isLocalDev = (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.protocol === 'http:';
-      const fetchTarget = isLocalDev ? ('/__dev_proxy?url=' + encodeURIComponent(targetUrl)) : targetUrl;
-      const r = await fetchWithTimeout(fetchTarget, 5500);
-      if (r && r.ok) text = (await r.text()).trim();
+      const r = await nativeBridge.httpGet(url, 5500, { Referer: 'https://www.kuwo.cn/' });
+      return (r && r.ok && r.body) ? String(r.body).trim() : '';
     }
-    if (text && /^https?:\/\//i.test(text)) {
-      markProviderHealthy('kuwo');
-      return {
-        url: text.replace(/^http:\/\//i, 'https://'),
-        br: 192,
-        size: 0,
-        source: 'kuwo-public',
-        referer: 'https://www.kuwo.cn/'
-      };
+    const isLocalDev = (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost') && window.location.protocol === 'http:';
+    const fetchTarget = isLocalDev ? ('/__dev_proxy?url=' + encodeURIComponent(url)) : url;
+    const r = await fetchWithTimeout(fetchTarget, 5500);
+    return (r && r.ok) ? (await r.text()).trim() : '';
+  };
+  const candidates = [];
+  // 1) JSON 新式 convert_url3 接口
+  try {
+    const t3 = await fetchText('https://antiserver.kuwo.cn/anti.s?type=convert_url3&rid=' + encodeURIComponent(rid) + '&format=mp3');
+    if (t3) {
+      const j = JSON.parse(t3);
+      if (j && typeof j.url === 'string' && /^https?:\/\//i.test(j.url.trim())) {
+        candidates.push(j.url.trim());
+      }
     }
   } catch (_) {}
+  // 2) 纯文本经典 convert_url 兜底
+  try {
+    const t1 = await fetchText('https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_' + encodeURIComponent(rid) + '&format=mp3&response=url');
+    if (t1 && /^https?:\/\//i.test(t1) && candidates.indexOf(t1) === -1) {
+      candidates.push(t1);
+    }
+  } catch (_) {}
+
+  for (let i = 0; i < candidates.length; i++) {
+    const playUrl = candidates[i].replace(/^http:\/\//i, 'https://');
+    let sizeBytes = 0;
+    try {
+      if (nativeBridge.isNativeAndroid()) {
+        const probe = await nativeBridge.httpRequest({ url: playUrl, method: 'HEAD', timeoutMs: 4200, headers: { Referer: 'https://www.kuwo.cn/' } });
+        sizeBytes = Number((probe && probe.contentLength) || 0);
+      }
+    } catch (_) {}
+    // 拦掉酷我受限歌曲返回的约 181KB“请开通会员”提示音频
+    if (sizeBytes > 0 && sizeBytes < 600000) continue;
+    markProviderHealthy('kuwo');
+    return {
+      url: playUrl,
+      br: sizeBytes > 6500000 ? 320 : 192,
+      size: sizeBytes,
+      source: 'kuwo-public',
+      referer: 'https://www.kuwo.cn/'
+    };
+  }
   return null;
+}
+
+let cachedKugouDfid = '';
+let kugouDfidCooldownUntil = 0;
+try {
+  const savedKgDfid = localStorage.getItem('joefree_kugou_dfid_v1');
+  if (savedKgDfid && savedKgDfid !== '-' && savedKgDfid.length > 4) cachedKugouDfid = savedKgDfid;
+} catch (_) {}
+
+async function ensureKugouDfid(mid, isLite) {
+  if (cachedKugouDfid && cachedKugouDfid !== '-') return cachedKugouDfid;
+  if (Date.now() < kugouDfidCooldownUntil) return '-';
+  try {
+    const appid = isLite ? '3116' : '1005';
+    const clientver = isLite ? '11440' : '12029';
+    const bodyStr = 'e30=';
+    const params = {
+      appid: appid,
+      platid: '4',
+      clientver: clientver,
+      clienttime: String(Math.floor(Date.now() / 1000)),
+      mid: mid,
+      uuid: mid,
+      dfid: '-'
+    };
+    params.signature = kugouSignWeb(params, bodyStr);
+    const url = 'https://userservice.kugou.com/risk/v1/r_register_dev?' + kugouBuildQuery(params);
+    if (nativeBridge.isNativeAndroid()) {
+      const res = await nativeBridge.httpRequest({
+        url: url,
+        method: 'POST',
+        body: bodyStr,
+        timeoutMs: 4200,
+        headers: { 'Content-Type': 'text/plain', Referer: 'https://www.kugou.com/' }
+      });
+      if (res && res.ok && res.body) {
+        const j = JSON.parse(res.body);
+        const df = j && j.data && j.data.dfid ? String(j.data.dfid).trim() : '';
+        if (df && df !== '-' && df.length > 4) {
+          cachedKugouDfid = df;
+          try { localStorage.setItem('joefree_kugou_dfid_v1', df); } catch (_) {}
+          return df;
+        }
+      }
+    }
+  } catch (_) {}
+  kugouDfidCooldownUntil = Date.now() + 10 * 60 * 1000;
+  return '-';
 }
 
 async function resolveKugouTrackUrl(trackOrHash, overrideBr) {
   let hash = '';
+  let sqHash = '';
+  let hqHash = '';
+  let lowHash = '';
   let mixSongId = '';
   let expectedDur = 0;
   if (typeof trackOrHash === 'string') {
     hash = trackOrHash.trim();
   } else if (trackOrHash && typeof trackOrHash === 'object') {
     hash = String(trackOrHash.kugouId || (trackOrHash.provider === 'kugou' ? trackOrHash.providerTrackId : '') || trackOrHash.hash || '').trim();
+    sqHash = String(trackOrHash.kugouSqId || '').trim();
+    hqHash = String(trackOrHash.kugouHqId || '').trim();
+    lowHash = String(trackOrHash.kugou128Id || '').trim();
     mixSongId = String(trackOrHash.kugouMixId || trackOrHash.mixSongId || '').trim();
     expectedDur = Number(trackOrHash.originDuration || trackOrHash.duration || 0);
   }
-  if (!hash || !/^[0-9a-f]{24,40}$/i.test(hash)) return null;
-  const hashLower = hash.toLowerCase();
+  const primaryHash = (hash || hqHash || lowHash || sqHash).trim();
+  if (!primaryHash || !/^[0-9a-f]{24,40}$/i.test(primaryHash)) return null;
   const pref = String(overrideBr || state.preferredQuality || '320');
-  const cacheKey = 'kugou:' + hashLower + ':' + pref;
+  const cacheKey = 'kugou:' + primaryHash.toLowerCase() + ':' + pref;
   const cached = sourceCache.url.get(cacheKey);
   if (cached && (Date.now() - cached.ts) < 12 * 60 * 1000) {
     return cached.value;
   }
 
-  // 优先读取已登录的酷狗概念版 / 酷狗标准版凭证，未登录时走概念版公开免费直连签名
+  // 优先读取已登录的酷狗概念版 / 酷狗标准版凭证，严格区分 appid (3116 vs 1005) 与签名盐
   const kgAcc = Array.isArray(state.accounts)
     ? (state.accounts.find(function (a) { return a && a.id === 'kugou_concept' && a.connected && a.localToken; })
       || state.accounts.find(function (a) { return a && a.id === 'kugou' && a.connected && a.localToken; }))
     : null;
-  const auth = kgAcc ? parseKugouLocalAuth(kgAcc.localToken) : null;
+  const auth = kgAcc ? parseKugouLocalAuth(kgAcc.localToken, kgAcc.id) : null;
   const isLite = auth ? (auth.isLite !== false) : true;
   const appid = String((auth && auth.appid) || (isLite ? 3116 : 1005));
   const clientver = String((auth && auth.clientver) || (isLite ? 11440 : 12029));
   const userid = String((auth && auth.userid) || '0');
   const token = String((auth && auth.token) || '');
   const mid = String((auth && auth.mid) || joefreeMd5('joefree-kg-device-v1'));
-  const dfid = String((auth && auth.dfid) || '-');
+  let dfid = String((auth && auth.dfid) || cachedKugouDfid || '-');
+  if (!dfid || dfid === '-') {
+    dfid = await ensureKugouDfid(mid, isLite);
+  }
   const pid = isLite ? '411' : '2';
-  const vipType = token ? '6' : '0';
+  const authVipType = (auth && auth.vipType != null && String(auth.vipType) !== '') ? String(auth.vipType) : (token ? '6' : '0');
+  const vipTypesToTry = (token && authVipType !== '0') ? [authVipType, '0'] : [authVipType];
   const keySalt = isLite ? '185672dd44712f60bb1736df5a377e82' : '57ae12eb6890223e355ccfcb74edf70d';
-  const qualityList = token
-    ? (Number(pref) >= 320 ? ['320', '128'] : ['128'])
-    : ['128'];
 
-  for (let qi = 0; qi < qualityList.length; qi++) {
-    try {
-      const qLevel = qualityList[qi];
-      const kgKey = joefreeMd5(hashLower + keySalt + appid + mid + userid);
-      const params = {
-        album_audio_id: mixSongId || '0',
-        area_code: '1',
-        behavior: 'play',
-        cmd: '26',
-        hash: hashLower,
-        key: kgKey,
-        mid: mid,
-        pid: pid,
-        pidversion: '3001',
-        quality: qLevel,
-        userid: userid,
-        version: clientver,
-        vipType: vipType,
-        appid: appid,
-        clientver: clientver,
-        clienttime: String(Math.floor(Date.now() / 1000)),
-        dfid: dfid
-      };
-      if (token) params.token = token;
-      params.signature = kugouSignAndroid(params, '', isLite);
-      const reqUrl = 'https://trackercdn.kugou.com/v5/url?' + kugouBuildQuery(params);
-      const headers = {
-        'User-Agent': 'Android12-AndroidPhone-' + clientver + '-201-0-playlist-wifi',
-        'x-router': 'trackercdn.kugou.com',
-        'Referer': 'https://www.kugou.com/'
-      };
-      const res = await smartFetchJson(reqUrl, 4800, headers);
-      if (res && res.ok && res.data && Array.isArray(res.data.url) && res.data.url.length > 0) {
-        const rawPlayUrl = String(res.data.url[0] || '').trim();
-        if (!rawPlayUrl || !/^https?:\/\//i.test(rawPlayUrl)) continue;
+  const normalizeHash = function (h) {
+    const clean = String(h || '').trim().toLowerCase();
+    return /^[0-9a-f]{24,40}$/.test(clean) ? clean : '';
+  };
+  const sqClean = normalizeHash(sqHash);
+  const hqClean = normalizeHash(hqHash) || normalizeHash(primaryHash);
+  const lowClean = normalizeHash(lowHash) || normalizeHash(primaryHash);
+  const qualityAttempts = [];
+  if (token && Number(pref) >= 740) {
+    if (sqClean) qualityAttempts.push({ q: 'flac', h: sqClean });
+    if (hqClean) qualityAttempts.push({ q: '320', h: hqClean });
+    if (lowClean) qualityAttempts.push({ q: '128', h: lowClean });
+  } else if (token && Number(pref) >= 320) {
+    if (hqClean) qualityAttempts.push({ q: '320', h: hqClean });
+    if (lowClean) qualityAttempts.push({ q: '128', h: lowClean });
+  } else {
+    if (lowClean) qualityAttempts.push({ q: '128', h: lowClean });
+    if (hqClean && hqClean !== lowClean) qualityAttempts.push({ q: '128', h: hqClean });
+  }
+
+  for (let qi = 0; qi < qualityAttempts.length; qi++) {
+    const attempt = qualityAttempts[qi];
+    const hashLower = attempt.h;
+    const qLevel = attempt.q;
+    for (let vi = 0; vi < vipTypesToTry.length; vi++) {
+      try {
+        const vipType = vipTypesToTry[vi];
+        const kgKey = joefreeMd5(hashLower + keySalt + appid + mid + userid);
+        const params = {
+          album_audio_id: mixSongId || '0',
+          area_code: '1',
+          behavior: 'play',
+          cmd: '26',
+          hash: hashLower,
+          key: kgKey,
+          mid: mid,
+          pid: pid,
+          pidversion: '3001',
+          quality: qLevel,
+          userid: userid,
+          version: clientver,
+          vipType: vipType,
+          appid: appid,
+          clientver: clientver,
+          clienttime: String(Math.floor(Date.now() / 1000)),
+          dfid: dfid
+        };
+        if (token) params.token = token;
+        params.signature = kugouSignAndroid(params, '', isLite);
+        const reqUrl = 'https://trackercdn.kugou.com/v5/url?' + kugouBuildQuery(params);
+        const headers = {
+          'User-Agent': 'Android12-AndroidPhone-' + clientver + '-201-0-playlist-wifi',
+          'x-router': 'trackercdn.kugou.com',
+          'Referer': 'https://www.kugou.com/'
+        };
+        if (token && userid && userid !== '0') {
+          headers['Cookie'] = 'KugooID=' + userid + '; t=' + token + '; dfid=' + dfid + '; mid=' + mid;
+        }
+        const res = await smartFetchJson(reqUrl, 4800, headers);
+        if (!res || !res.ok || !res.data) continue;
         const sizeBytes = Number(res.data.fileSize || 0);
         const durSec = Number(res.data.timeLength || 0) || Math.round(Number(res.data.std_hash_time || 0) / 1000);
         const isTrial = !!(res.data.is_free_part === 1 || (durSec > 0 && durSec < 45 && expectedDur > 90) || (sizeBytes > 0 && sizeBytes < 1100000 && expectedDur > 90));
         if (isTrial) continue;
+        const candidateUrls = [];
+        if (Array.isArray(res.data.url)) candidateUrls.push.apply(candidateUrls, res.data.url);
+        if (Array.isArray(res.data.backup_url)) candidateUrls.push.apply(candidateUrls, res.data.backup_url);
+        let pickedUrl = '';
+        for (let ui = 0; ui < candidateUrls.length; ui++) {
+          const u = String(candidateUrls[ui] || '').trim();
+          if (/^https?:\/\//i.test(u)) {
+            pickedUrl = u;
+            break;
+          }
+        }
+        if (!pickedUrl) continue;
         const rawBr = Number(res.data.bitRate || 0);
-        const brKbps = rawBr >= 1000 ? Math.round(rawBr / 1000) : (rawBr > 0 ? rawBr : Number(qLevel || 128));
+        const fallbackBr = qLevel === 'flac' ? 999 : (Number(qLevel) || 128);
+        const brKbps = rawBr >= 1000 ? Math.round(rawBr / 1000) : (rawBr > 0 ? rawBr : fallbackBr);
         markProviderHealthy('kugou');
         const resolvedObj = {
-          url: rawPlayUrl.replace(/^http:\/\//i, 'https://'),
+          url: pickedUrl.replace(/^http:\/\//i, 'https://'),
           br: brKbps || 128,
           size: sizeBytes,
           duration: durSec,
@@ -9204,8 +9344,8 @@ async function resolveKugouTrackUrl(trackOrHash, overrideBr) {
         };
         sourceCache.url.set(cacheKey, { ts: Date.now(), value: resolvedObj });
         return resolvedObj;
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
   }
   return null;
 }
@@ -9277,14 +9417,16 @@ async function resolveGdTrackUrl(source, trackId, overrideBr) {
     return null;
   }
 
-  // 网易云高可用公共 Meting 备用直链节点（支持热更新清单 + 严格校验 Content-Length >= 1.5MB）
-  if (source === 'netease' && /^\d+$/.test(String(trackId))) {
-    try {
-      const metingBase = (activeSourceManifest && Array.isArray(activeSourceManifest.metingBases) && activeSourceManifest.metingBases[0])
-        ? activeSourceManifest.metingBases[0]
-        : METING_BASE;
-      const metingUrl = metingBase + '?server=netease&type=url&id=' + encodeURIComponent(String(trackId));
-      if (nativeBridge.isNativeAndroid()) {
+  // 网易云高可用公共 Meting 多节点备用直链（支持热更新清单故障转移 + 严格校验 Content-Length >= 1.5MB）
+  if (source === 'netease' && /^\d+$/.test(String(trackId)) && nativeBridge.isNativeAndroid()) {
+    const metingList = (activeSourceManifest && Array.isArray(activeSourceManifest.metingBases) && activeSourceManifest.metingBases.length)
+      ? activeSourceManifest.metingBases
+      : [METING_BASE];
+    for (let mi = 0; mi < metingList.length; mi++) {
+      try {
+        const base = String(metingList[mi] || '').trim();
+        if (!/^https?:\/\//i.test(base)) continue;
+        const metingUrl = base + '?server=netease&type=url&id=' + encodeURIComponent(String(trackId));
         const probe = await nativeBridge.httpRequest({ url: metingUrl, method: 'HEAD', timeoutMs: 5500 });
         const cl = Number((probe && probe.contentLength) || 0);
         const finalUrl = (probe && probe.finalUrl && probe.finalUrl.startsWith('http')) ? probe.finalUrl : '';
@@ -9295,8 +9437,8 @@ async function resolveGdTrackUrl(source, trackId, overrideBr) {
           sourceCache.url.set(cacheKey, { ts: Date.now(), value: result });
           return result;
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
   }
   return null;
 }
@@ -10089,6 +10231,7 @@ function selectLyricTargetLang(lang) {
 async function fetchRealLyricsIfNeeded(track) {
   if (!track || track.lyricsFetched) return;
   track.lyricsFetched = true;
+  track._lyricsProv = String(track.provider || '');
 
   if (isInstrumentalTrack(track)) {
     track.lyrics = [];
@@ -10260,9 +10403,15 @@ async function fetchRealLyricsIfNeeded(track) {
         const romaStr = (r.data.romalrc && r.data.romalrc.lyric) ? r.data.romalrc.lyric : '';
         const yrcStr = hasYrc ? r.data.yrc.lyric : '';
         if (applyParsedLyrics(hasLrc ? r.data.lrc.lyric : '', tStr, romaStr, yrcStr)) {
-          track.lyricMatchedDur = getEffectiveWantDur();
+          const effDur = getEffectiveWantDur();
+          const lastLrcT = (Array.isArray(track.lyrics) && track.lyrics.length)
+            ? Number(track.lyrics[track.lyrics.length - 1].time || 0)
+            : 0;
+          const severeMismatch = !!(track.provider && track.provider !== 'netease' && effDur > 35 && lastLrcT > effDur + 10);
+          track.lyricMatchedDur = effDur;
           track.lyricSourceLabel = track.hasWordTiming ? '网易云 YRC' : '网易云 LRC';
-          if (track.hasWordTiming) return;
+          track._lyricsProv = String(track.provider || 'netease');
+          if (track.hasWordTiming && !severeMismatch) return;
         }
       }
     }
@@ -10303,6 +10452,10 @@ async function fetchRealLyricsIfNeeded(track) {
       const normTitle = normalizeMusicText(track.title);
       const normArt = normalizeMusicText(primaryArtist);
       const wantDur = getEffectiveWantDur();
+      // 尚未拿到真实播放时长且已有歌词时，禁止盲目跨源搜网易云覆盖（避免误配剪辑/现场版错位）
+      if (wantDur <= 25 && prevLyrics.length >= 3) {
+        songs.length = 0;
+      }
       let matchedId = '';
       let matchedDur = 0;
       let bestNeDiff = 999;
@@ -10621,6 +10774,26 @@ async function resolveBilibiliDirectAudio(title, artist, skipUrls) {
     }
   }
   return null;
+}
+
+function hasActiveNeteaseVip() {
+  const acc = state.accounts.find((a) => a.id === 'netease' && a.connected && a.localToken && !a._cookieExpired);
+  if (!acc) return false;
+  const lbl = String(acc.vipLabel || '');
+  if (lbl === '普通用户' || lbl === '登录已过期') return false;
+  return true;
+}
+
+function hasActiveQqVip() {
+  const acc = state.accounts.find((a) => a.id === 'qqmusic' && a.connected && a.localToken && !a._cookieExpired);
+  if (!acc) return false;
+  const lbl = String(acc.vipLabel || '');
+  if (lbl === '非会员' || lbl === '登录已过期') return false;
+  return true;
+}
+
+function hasActiveKugouAuth() {
+  return state.accounts.some((a) => (a.id === 'kugou_concept' || a.id === 'kugou') && a.connected && a.localToken);
 }
 
 async function hydrateTrackAudioIfNeeded(track, forceRetry) {
@@ -10975,6 +11148,9 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
           mapped = kgList.map((c) => ({
             id: String(c.kugouId || c.providerTrackId || ''),
             kugouId: String(c.kugouId || c.providerTrackId || ''),
+            kugouSqId: String(c.kugouSqId || ''),
+            kugouHqId: String(c.kugouHqId || ''),
+            kugou128Id: String(c.kugou128Id || ''),
             kugouMixId: String(c.kugouMixId || ''),
             title: c.title || '',
             artist: c.artist || '',
@@ -11002,6 +11178,9 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
               if (strictProv === 'kuwo') track.kuwoId = item.id;
               if (strictProv === 'kugou') {
                 track.kugouId = item.id;
+                if (item.kugouSqId) track.kugouSqId = item.kugouSqId;
+                if (item.kugouHqId) track.kugouHqId = item.kugouHqId;
+                if (item.kugou128Id) track.kugou128Id = item.kugou128Id;
                 if (item.kugouMixId) track.kugouMixId = item.kugouMixId;
               }
               track.source = (strictProv === 'kuwo' ? '酷我 ' : '酷狗 ') + formatQualityBadge(resolved.br);
@@ -11046,6 +11225,16 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
   const markHealedIfSwitched = (newProv) => {
     if (origProviderAtStart && newProv && origProviderAtStart !== newProv) {
       track._autoHealedNotice = '原音源无完整可用版，已自动切至 ' + (track.source || newProv) + ' 原唱';
+      // 换源后允许重新校准 1 次歌词（避免一直用旧源的剪辑/不同母带歌词导致对不上）
+      if (track.lyricsFetched && track._lyricsProv && track._lyricsProv !== newProv && !track._lyricsRealignedForSwitch) {
+        track._lyricsRealignedForSwitch = true;
+        track.lyricsFetched = false;
+        if (state.queue[state.currentIndex] === track) {
+          setTimeout(() => {
+            if (state.queue[state.currentIndex] === track) fetchRealLyricsIfNeeded(track);
+          }, 80);
+        }
+      }
     }
   };
 
@@ -11119,6 +11308,26 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
     if (track.provider === 'bilibili' && track.providerTrackId) directCandidates.push({ prov: 'bilibili', id: track.providerTrackId });
   }
 
+  // 非网易云 VIP 用户自动将免 VIP 完整源（JOOX / 已登录酷狗 / 酷我 / 有绿钻的 QQ）排在网易云之前，减少撞 VIP 墙与手动切源
+  const neVipActive = hasActiveNeteaseVip();
+  const qqVipActive = hasActiveQqVip();
+  const kgAuthActive = hasActiveKugouAuth();
+  if (!neVipActive && directCandidates.length > 1) {
+    const pinnedFirst = (track.pinnedProvider && track.pinnedTrackId) ? directCandidates.shift() : null;
+    const rankOf = (prov) => {
+      if (prov === 'kugou' && kgAuthActive) return 0;
+      if (prov === 'joox') return 0;
+      if (prov === 'kuwo') return 1;
+      if (prov === 'kugou') return 2;
+      if (prov === 'tencent') return qqVipActive ? 0 : 4;
+      if (prov === 'netease') return 5;
+      if (prov === 'bilibili') return 6;
+      return 7;
+    };
+    directCandidates.sort((a, b) => rankOf(a.prov) - rankOf(b.prov));
+    if (pinnedFirst) directCandidates.unshift(pinnedFirst);
+  }
+
   const expectedFullDur = Number(track.originDuration || track.duration || 0);
   const triedDirect = new Set();
   for (let d = 0; d < directCandidates.length; d++) {
@@ -11130,7 +11339,15 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
     const resolved = cand.prov === 'tencent'
       ? await resolveTencentTrackUrl(track)
       : (cand.prov === 'kugou'
-          ? await resolveKugouTrackUrl({ kugouId: cand.id, kugouMixId: track.kugouMixId || '', duration: track.duration, originDuration: track.originDuration })
+          ? await resolveKugouTrackUrl({
+              kugouId: cand.id,
+              kugouSqId: track.kugouSqId || '',
+              kugouHqId: track.kugouHqId || '',
+              kugou128Id: track.kugou128Id || '',
+              kugouMixId: track.kugouMixId || '',
+              duration: track.duration,
+              originDuration: track.originDuration
+            })
           : await resolveGdTrackUrl(cand.prov, cand.id));
     const isShortPreview = !!(resolved && (resolved.isPreview || (resolved.duration > 0 && resolved.duration < 45 && expectedFullDur > 90)));
     if (resolved && resolved.url && !deadUrlSet[resolved.url] && !isShortPreview) {
@@ -11169,7 +11386,7 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
 
   const customHealPlugins = (state.plugins || []).filter((p) => p && p.enabled && p.isCustomPlugin && runtimePlugins.has(p.id));
   if (customHealPlugins.length > 0 && !failedProviders['custom-heal']) {
-    for (let cp = 0; cp < Math.min(4, customHealPlugins.length); cp++) {
+    for (let cp = 0; cp < Math.min(12, customHealPlugins.length); cp++) {
       const p = customHealPlugins[cp];
       try {
         const mod = runtimePlugins.get(p.id);
@@ -11266,6 +11483,9 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
         return kgList.map((c) => ({
           id: String(c.kugouId || c.providerTrackId || ''),
           kugouId: String(c.kugouId || c.providerTrackId || ''),
+          kugouSqId: String(c.kugouSqId || ''),
+          kugouHqId: String(c.kugouHqId || ''),
+          kugou128Id: String(c.kugou128Id || ''),
           kugouMixId: String(c.kugouMixId || ''),
           title: c.title,
           artist: c.artist,
@@ -11298,7 +11518,8 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
 
   const racedBuckets = await Promise.all(raceTasks);
   const scoredPool = [];
-  const neConnected = state.accounts.some((a) => a.id === 'netease' && a.connected && a.localToken);
+  const neConnected = hasActiveNeteaseVip();
+  const qqVipNow = hasActiveQqVip();
   for (let b = 0; b < racedBuckets.length; b++) {
     const arr = racedBuckets[b];
     if (!Array.isArray(arr)) continue;
@@ -11308,11 +11529,11 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
       if (c.duration > 0 && c.duration < 45 && expectedFullDur > 90) continue;
       let sc = scoreOriginalMatchPair(c, track.title, primaryArtist, track.album, track.duration);
       if (sc < 24) continue;
-      if (c.provider === 'netease' && neConnected) sc += 12;
-      else if (c.provider === 'tencent' && qqConnected) sc += 14;
-      else if (c.provider === 'joox') sc += 8;
-      else if (c.provider === 'kuwo') sc += 5;
-      else if (c.provider === 'kugou') sc += 5;
+      if (c.provider === 'netease') sc += (neConnected ? 14 : -10);
+      else if (c.provider === 'tencent') sc += (qqVipNow ? 14 : 0);
+      else if (c.provider === 'joox') sc += (neConnected ? 8 : 14);
+      else if (c.provider === 'kuwo') sc += (neConnected ? 5 : 10);
+      else if (c.provider === 'kugou') sc += (kgAuthActive ? 15 : (neConnected ? 5 : 10));
       sc += getProviderHealthScore(c.provider);
       scoredPool.push({ cand: c, score: sc });
     }
@@ -11347,6 +11568,16 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
       const qqRes = await resolveTencentTrackUrl(Object.assign({}, track, { tencentMid: item.tencentMid, tencentId: item.tencentId }));
       if (qqRes && qqRes.url && !deadUrlSet[qqRes.url] && !qqRes.isPreview) {
         return { item: item, resolved: qqRes, url: qqRes.url };
+      }
+      return null;
+    }
+    if (item.provider === 'kugou') {
+      const kgRes = await resolveKugouTrackUrl(Object.assign({}, item, {
+        duration: item.duration || track.duration,
+        originDuration: track.originDuration || item.duration || track.duration
+      }));
+      if (kgRes && kgRes.url && !deadUrlSet[kgRes.url] && !kgRes.isPreview) {
+        return { item: item, resolved: kgRes, url: kgRes.url };
       }
       return null;
     }
@@ -11399,6 +11630,9 @@ async function hydrateTrackAudioIfNeeded(track, forceRetry) {
         pinResolvedSourceToTrack(track, 'kuwo', item.id, resolved.br, resolved.size, false);
       } else if (item.provider === 'kugou') {
         track.kugouId = item.id;
+        if (item.kugouSqId) track.kugouSqId = item.kugouSqId;
+        if (item.kugouHqId) track.kugouHqId = item.kugouHqId;
+        if (item.kugou128Id) track.kugou128Id = item.kugou128Id;
         if (item.kugouMixId) track.kugouMixId = item.kugouMixId;
         track.source = '酷狗音乐 ' + formatQualityBadge(resolved.br);
         if (item.duration > 35) { track.duration = item.duration; track.originDuration = item.duration; }
@@ -12039,6 +12273,8 @@ const lyricPhysics = {
   clockTime: 0,
   lastRawTime: 0,
   vocalEnergy: 0.45,
+  vocalBrilliance: 0.30,
+  vocalPresenceGate: 0.65,
   activeEntry: null,      // { idx, node, text, data }
   retiringEntries: [],    // 刚唱完的上一行保留 ~950ms 让尾词完成弹簧水面回落与余韵消散
   preTokenizedMap: {},    // 提前在空档帧预分词接下来 2 行，切行瞬间零 innerHTML 卡顿！
@@ -12063,6 +12299,9 @@ function resetLyricPhysicsState() {
   lyricPhysics.waveNodes = [];
   lyricPhysics.lastActiveIdx = -1;
   lyricPhysics.idleSettled = false;
+  if (typeof resetAlignedSpectrumBuffer === 'function') {
+    resetAlignedSpectrumBuffer();
+  }
 }
 
 function schedulePreTokenizeUpcoming(stage, track, activeIdx) {
@@ -12142,12 +12381,22 @@ function buildLineWordTimings(lineObj, nextT) {
     }
   }
 
-  // 2. 行级 LRC：按每个词/字的真实视觉宽度归一化为 [normStart, normEnd]，由单一恒速连续游标丝滑横扫（零顿挫、零节拍器跳步）
+  // 2. 行级 LRC：语言学音节韵律 + 标点真实停顿空档建模（英语按元音团估音节、句中逗号/破折号/省略号生成真实呼吸空档，句尾字自然延音）
   const tokens = rawText.match(/[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]|[^\s\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]+\s*|\s+/g) || [rawText];
   if (tokens.length > 96) return null;
 
+  const countEnglishSyllables = function (word) {
+    const clean = String(word || '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!clean) return 1;
+    if (clean.length <= 3) return 1;
+    const stripped = clean.replace(/(?:[^laeiouy]es|ed|[^laeiouy]e)$/, '').replace(/^y/, '');
+    const groups = stripped.match(/[aeiouy]{1,2}/g);
+    return Math.max(1, groups ? groups.length : 1);
+  };
+
   const vocalDur = estimateVocalDurationSec(rawText, gapSpan);
   const weights = [];
+  const pauseAfterWeights = [];
   const isPunctArr = [];
   let totalWeight = 0;
 
@@ -12157,17 +12406,34 @@ function buildLineWordTimings(lineObj, nextT) {
     const isPunct = !trimmed || /^[,，。.!！?？、~—\-…·:;：；"'()（）]+$/.test(trimmed);
     isPunctArr.push(isPunct);
     let w = 1.0;
+    let pauseAfter = 0;
     if (isPunct) {
-      w = /[,，。.!！?？…~—\-]/.test(trimmed) ? 0.42 : 0.22;
+      if (/[—\-…~]/.test(trimmed)) {
+        w = 0.14;
+        pauseAfter = 0.95; // 长破折号 / 省略号留出真实呼吸停顿空档
+      } else if (/[,，;；:：!！?？。.]/.test(trimmed)) {
+        w = 0.12;
+        pauseAfter = 0.62; // 句中逗号/叹号真实气口
+      } else if (/\s{2,}/.test(tok)) {
+        w = 0.10;
+        pauseAfter = 0.55; // 多空格分句停顿
+      } else {
+        w = 0.16;
+      }
     } else if (/^[\u4e00-\u9fa5\u3040-\u30ff\uac00-\ud7af]$/.test(trimmed)) {
       const nextTok = tokens[i + 1] ? tokens[i + 1].trim() : '';
-      const isClauseTail = i === tokens.length - 1 || /^[,，。.!！?？…~—\-]$/.test(nextTok);
-      w = isClauseTail ? 1.18 : 1.0;
+      const isLineEnd = i === tokens.length - 1;
+      const isClauseTail = isLineEnd || /^[,，。.!！?？…~—\-;；:：]$/.test(nextTok);
+      const isOpenExclaim = /^[啊呀哦喔噢呢吧呀吗啦哇哈唉呜嗯]$/.test(trimmed);
+      w = isLineEnd ? 1.42 : (isClauseTail ? 1.24 : (isOpenExclaim ? 1.15 : 1.0));
     } else {
-      w = Math.max(0.68, Math.min(4.2, trimmed.length * 0.52));
+      const syl = countEnglishSyllables(trimmed);
+      const isLastWord = i === tokens.length - 1;
+      w = Math.max(0.72, Math.min(4.2, syl * 0.88 + (isLastWord ? 0.35 : 0)));
     }
     weights.push(w);
-    totalWeight += w;
+    pauseAfterWeights.push(pauseAfter);
+    totalWeight += w + pauseAfter;
   }
 
   if (totalWeight <= 0) totalWeight = 1;
@@ -12177,6 +12443,7 @@ function buildLineWordTimings(lineObj, nextT) {
     const nStart = acc / totalWeight;
     acc += weights[i];
     const nEnd = acc / totalWeight;
+    acc += pauseAfterWeights[i]; // 停顿空档计入时间轴推进，但不划给任何字的扫光区间
     const wStart = startT + nStart * vocalDur;
     const wDur = Math.max(0.06, (nEnd - nStart) * vocalDur);
     out.push({
@@ -12192,17 +12459,25 @@ function buildLineWordTimings(lineObj, nextT) {
   return { items: out, isExactWordSync: false, lineStart: startT, vocalDur: vocalDur };
 }
 
-/* 实时人声频段音量采样（250Hz–3.5kHz）：驱动字词亮度与抬起幅度随演唱响度呼吸，不再开关式干瘪切换 */
+/* 实时人声频段音量 + 高音泛音亮度 + 换气静默门控（优先消费 A/V 延迟对齐后的 32 段真 PCM，杜绝快 0.85s 抢拍！） */
 function sampleLiveVocalEnergy(now, dtSec, lineProgress) {
   let rawEnergy = 0.48;
+  let rawBrilliance = 0.28;
+  let rawGate = 0.72;
   if (state.isPlaying) {
-    if ((now - lastNativeSpectrumTs) < 500) {
-      // Android ExoPlayer 1024-pt 原生 32 段 PCM 人声中频带 (bands 6..21 ≈ 250Hz–3.5kHz) + RMS 响度
+    const aligned = (typeof sampleAlignedNativeAudio === 'function') ? sampleAlignedNativeAudio(now) : null;
+    if (aligned && aligned.active) {
+      // A/V 延迟对齐后的 32 段真 PCM：中频人声主带 (6..21 ≈ 250Hz–3.5kHz) + 高音泛音带 (16..24 ≈ 1.2k–4.5kHz)
       let midSum = 0;
-      for (let b = 6; b <= 21; b++) midSum += liveNativeBands[b] || 0;
+      for (let b = 6; b <= 21; b++) midSum += aligned.bands[b] || 0;
+      let hiVocalSum = 0;
+      for (let b = 16; b <= 24; b++) hiVocalSum += aligned.bands[b] || 0;
       const midAvg = midSum / 16;
-      const rmsNorm = Math.max(0.22, Math.min(1.15, (liveNativeRmsDb + 44) / 30));
-      rawEnergy = Math.max(0.18, Math.min(1.0, midAvg * 1.45 * rmsNorm));
+      const hiAvg = hiVocalSum / 9;
+      const rmsNorm = Math.max(0.16, Math.min(1.18, (aligned.rmsDb + 46) / 30));
+      rawEnergy = Math.max(0.12, Math.min(1.0, midAvg * 1.48 * rmsNorm));
+      rawBrilliance = Math.max(0.0, Math.min(1.0, hiAvg * 1.65 * rmsNorm));
+      rawGate = lyricSmoothstep(-49, -35, aligned.rmsDb) * lyricSmoothstep(0.04, 0.22, midAvg);
     } else if (webAudioReady && webAudioAnalyser && webAudioFreqData && ((audioEl && !audioEl.paused) || synthEngine.active)) {
       try {
         webAudioAnalyser.getByteFrequencyData(webAudioFreqData);
@@ -12210,14 +12485,26 @@ function sampleLiveVocalEnergy(now, dtSec, lineProgress) {
         const binHz = sr / webAudioAnalyser.fftSize;
         const i0 = Math.max(2, Math.floor(240 / binHz));
         const i1 = Math.min(webAudioFreqData.length - 1, Math.ceil(3400 / binHz));
+        const h0 = Math.max(i0, Math.floor(1200 / binHz));
+        const h1 = Math.min(webAudioFreqData.length - 1, Math.ceil(4500 / binHz));
         let sum = 0;
         let cnt = 0;
+        let hSum = 0;
+        let hCnt = 0;
         for (let k = i0; k <= i1; k++) {
-          sum += webAudioFreqData[k] || 0;
+          const val = webAudioFreqData[k] || 0;
+          sum += val;
           cnt++;
         }
+        for (let k = h0; k <= h1; k++) {
+          hSum += webAudioFreqData[k] || 0;
+          hCnt++;
+        }
         const avg = cnt ? (sum / (cnt * 255)) : 0;
-        rawEnergy = Math.max(0.20, Math.min(1.0, avg * 1.65));
+        const hAvg = hCnt ? (hSum / (hCnt * 255)) : 0;
+        rawEnergy = Math.max(0.16, Math.min(1.0, avg * 1.65));
+        rawBrilliance = Math.max(0.0, Math.min(1.0, hAvg * 1.85));
+        rawGate = lyricSmoothstep(0.03, 0.20, avg);
       } catch (_) {}
     } else {
       // 跨域音频无法读取 PCM 时的乐句声乐响度包络（柔和起声 → 句中情绪饱满 → 尾音轻收呼吸）
@@ -12225,17 +12512,24 @@ function sampleLiveVocalEnergy(now, dtSec, lineProgress) {
       const phraseArch = 0.48 + 0.34 * Math.sin(Math.max(0, Math.min(1, lineProgress || 0.5)) * Math.PI);
       const breath = 0.10 * Math.sin(t * 2.4) + 0.06 * Math.sin(t * 5.1);
       rawEnergy = Math.max(0.28, Math.min(0.95, phraseArch + breath));
+      rawBrilliance = Math.max(0.20, Math.min(0.85, phraseArch * 0.85));
+      rawGate = 0.85;
     }
   } else {
-    rawEnergy = 0.32;
+    rawEnergy = 0.26;
+    rawBrilliance = 0.15;
+    rawGate = 0;
   }
-  const rate = rawEnergy > lyricPhysics.vocalEnergy ? 0.30 : 0.11;
-  const blend = Math.min(1, rate * Math.max(0.5, (dtSec || 0.016) * 60));
-  lyricPhysics.vocalEnergy += (rawEnergy - lyricPhysics.vocalEnergy) * blend;
+  const dt = Math.max(0.004, Math.min(0.045, dtSec || 0.016));
+  const atk = 1 - Math.exp(-22 * dt);
+  const rel = 1 - Math.exp(-7.5 * dt);
+  lyricPhysics.vocalEnergy += (rawEnergy - lyricPhysics.vocalEnergy) * (rawEnergy > lyricPhysics.vocalEnergy ? atk : rel);
+  lyricPhysics.vocalBrilliance += (rawBrilliance - lyricPhysics.vocalBrilliance) * (rawBrilliance > lyricPhysics.vocalBrilliance ? atk : rel);
+  lyricPhysics.vocalPresenceGate += (rawGate - lyricPhysics.vocalPresenceGate) * (rawGate > lyricPhysics.vocalPresenceGate ? atk : rel);
   return lyricPhysics.vocalEnergy;
 }
 
-/* 60/120fps 精准音频采样锁定歌词时钟（HTML5 直读 audioEl.currentTime 消除 250ms 台阶抖动，ExoPlayer 平滑伺服无忽快忽慢） */
+/* 帧率无关 PLL 锁相环歌词时钟（60Hz / 90Hz / 120Hz / 144Hz 屏幕阻尼收敛曲线严格一致，杜绝高刷屏过冲抖动） */
 function advanceSmoothLyricClock(dtSec, forceSnap) {
   let rawT = Number(state.currentTime || 0);
   if (!state.nativeExoActive && synthEngine.active && isFinite(synthEngine.virtualTime)) {
@@ -12260,14 +12554,16 @@ function advanceSmoothLyricClock(dtSec, forceSnap) {
   }
   lyricPhysics.lastRawTime = rawT;
   const prevClock = lyricPhysics.clockTime;
-  const step = Math.min(0.045, Math.max(0, dtSec || 0.016));
+  const step = Math.min(0.045, Math.max(0.002, dtSec || 0.016));
   let nextClock = prevClock + step;
   const drift = rawT - nextClock;
-  if (drift < -0.08) {
-    // 歌词时钟略微跑在音频前面时温柔微刹回拉，避免抢拍后硬跳停顿
-    nextClock = prevClock + step * 0.55 + drift * 0.14;
-  } else if (Math.abs(drift) > 0.012) {
-    nextClock += drift * 0.22;
+  if (drift < -0.065) {
+    // 歌词时钟略微跑在音频前面时按帧率无关连续指数阻尼轻刹回拉，避免 120Hz 屏过冲硬顿
+    const brakeAlpha = 1 - Math.exp(-8.5 * step);
+    nextClock = prevClock + step * 0.58 + drift * brakeAlpha;
+  } else if (Math.abs(drift) > 0.010) {
+    const pullAlpha = 1 - Math.exp(-12.0 * step);
+    nextClock += drift * pullAlpha;
   }
   lyricPhysics.clockTime = Math.max(prevClock, nextClock);
   return Math.max(0, lyricPhysics.clockTime);
@@ -12454,12 +12750,33 @@ function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetirin
       bgxTarget = (1 - u) * 100;
 
       if (!w.isPunct && u > 0.001 && u < 0.999) {
-        // Apple Music Sing 韵律抬起：普通字轻盈浮起（-2.0px / 1.036×），长音延音字（>=0.42s）额外舒展至 -2.8px / 1.052×
-        const arch = Math.sin(u * Math.PI);
-        const clampedGain = Math.max(0.84, Math.min(1.18, vocalGain));
-        const sustainBonus = (w.dur >= 0.42) ? Math.min(0.42, (w.dur - 0.38) * 0.65) : 0;
-        liftTarget = arch * clampedGain * (1.0 + sustainBonus);
-        swellTarget = arch * clampedGain * (1.0 + sustainBonus * 0.85);
+        // 声乐 ADSR 包络 + 高音泛音托举：
+        // - 普通短字：偏左敏捷起音（u≈0.36 达峰），紧扣歌手辅音开口
+        // - 长高音/拖腔字 (>=0.42s)：Attack(0..18%)快起 -> Sustain(18%..78%)高位稳态悬停+高频泛音微颤 -> Release(78%..100%)轻落水面
+        const brilliance = Math.max(0, Math.min(1, Number(lyricPhysics.vocalBrilliance || 0)));
+        const presenceGate = Math.max(0, Math.min(1, Number(lyricPhysics.vocalPresenceGate || 0.75)));
+        let env = 0;
+        if (w.dur >= 0.42) {
+          if (u < 0.18) {
+            env = Math.sin((u / 0.18) * Math.PI * 0.5);
+          } else if (u <= 0.78) {
+            const susP = (u - 0.18) / 0.60;
+            // 悬停高位微拱 + 飙高音泛音托举
+            env = 0.96 + 0.14 * Math.sin(susP * Math.PI) + 0.16 * brilliance;
+          } else {
+            env = Math.cos(((u - 0.78) / 0.22) * Math.PI * 0.5);
+          }
+        } else {
+          // 偏左敏捷拱形（避免对称正弦开口偏慢）
+          const skewU = Math.pow(u, 0.74);
+          env = Math.sin(skewU * Math.PI);
+        }
+        const clampedGain = Math.max(0.84, Math.min(1.22, vocalGain));
+        const sustainBonus = (w.dur >= 0.42) ? Math.min(0.48, (w.dur - 0.38) * 0.62 + brilliance * 0.16) : 0;
+        // 普通 LRC 在换气静默时柔性收敛浮起幅度，真开口发声即刻舒展
+        const lrcBreathMod = isExact ? 1.0 : (0.52 + 0.48 * presenceGate);
+        liftTarget = env * clampedGain * (1.0 + sustainBonus) * lrcBreathMod;
+        swellTarget = env * clampedGain * (1.0 + sustainBonus * 0.85) * lrcBreathMod;
       } else {
         liftTarget = 0;
         swellTarget = 0;
@@ -12490,11 +12807,12 @@ function stepWordPhysicsForEntry(entry, calibratedT, dtSec, vocalGain, isRetirin
       }
     }
 
-    const liftPx = Math.max(-2.90, Math.min(0.14, -st.lift.x * 1.92));
-    const scaleVal = Math.max(0.999, Math.min(1.054, 1 + st.swell.x * 0.036));
+    const liftPx = Math.max(-3.25, Math.min(0.14, -st.lift.x * 1.96));
+    const scaleVal = Math.max(0.999, Math.min(1.058, 1 + st.swell.x * 0.036));
     const isSustainEl = !w.isPunct && Number(w.dur || 0) >= 0.42;
+    const brillianceNow = Math.max(0, Math.min(1, Number(lyricPhysics.vocalBrilliance || 0)));
     const glowVal = (!isRetiring && isSustainEl && !reducedMotion)
-      ? Math.max(0, Math.min(0.68, st.lift.x * 0.56))
+      ? Math.max(0, Math.min(0.82, st.lift.x * (0.48 + 0.34 * brillianceNow)))
       : 0;
 
     // 活跃窗口 DOM 写入剔除：已完成字 (0%) 与未唱字 (100%) 零冗余 style.setProperty 调用！
@@ -13266,6 +13584,7 @@ function seekToTime(sec) {
   const clamped = Math.max(0, Math.min(state.duration || 30, sec));
   state.currentTime = clamped;
   advanceSmoothLyricClock(0, true);
+  if (typeof resetAlignedSpectrumBuffer === 'function') resetAlignedSpectrumBuffer();
   lyricsUserScrollIntentUntil = 0;
   if (state.nativeExoActive) {
     nativeBridge.seekNativeTo(clamped);
@@ -13958,12 +14277,41 @@ function computeSpectrumBarLayout(cssW) {
 }
 
 let liveNativeRmsDb = -24;
+let liveNativeAudioDelayMs = 850;
+const NATIVE_SPEC_RING_CAP = 96;
+const nativeSpectrumRing = [];
+let nativeSpecRingHead = 0;
+let nativeSpecRingCount = 0;
+const alignedNativeBandsOut = new Float32Array(32);
+const alignedNativeSampleOut = { active: false, bands: alignedNativeBandsOut, rmsDb: -60 };
+const specPrevLowBins1 = new Float32Array(11);
+const specPrevLowBins2 = new Float32Array(11);
+let lastBeatPulseWritten = -1;
+
+for (let _ri = 0; _ri < NATIVE_SPEC_RING_CAP; _ri++) {
+  nativeSpectrumRing.push({ ts: 0, rmsDb: -60, delayMs: 850, bands: new Float32Array(32) });
+}
+
+function resetAlignedSpectrumBuffer() {
+  nativeSpecRingHead = 0;
+  nativeSpecRingCount = 0;
+  lastNativeSpectrumTs = 0;
+  for (let i = 0; i < 11; i++) {
+    specPrevLowBins1[i] = 0;
+    specPrevLowBins2[i] = 0;
+  }
+}
+
 function onNativeSpectrumFrame(evt) {
   if (!evt || !Array.isArray(evt.bands)) return;
+  const nowTs = performance.now();
   const srcLen = evt.bands.length;
+  const slot = nativeSpectrumRing[nativeSpecRingHead];
   if (srcLen >= 32) {
     for (let i = 0; i < 32; i++) {
-      liveNativeBands[i] = Math.max(0, Math.min(1, Number(evt.bands[i] || 0)));
+      const v = Math.max(0, Math.min(1, Number(evt.bands[i] || 0)));
+      liveNativeBands[i] = v;
+      slot.bands[i] = v;
     }
   } else if (srcLen > 0) {
     for (let i = 0; i < 32; i++) {
@@ -13971,14 +14319,77 @@ function onNativeSpectrumFrame(evt) {
       const i0 = Math.floor(pos);
       const i1 = Math.min(srcLen - 1, i0 + 1);
       const mu = pos - i0;
-      const v = Number(evt.bands[i0] || 0) * (1 - mu) + Number(evt.bands[i1] || 0) * mu;
-      liveNativeBands[i] = Math.max(0, Math.min(1, v));
+      const v = Math.max(0, Math.min(1, Number(evt.bands[i0] || 0) * (1 - mu) + Number(evt.bands[i1] || 0) * mu));
+      liveNativeBands[i] = v;
+      slot.bands[i] = v;
     }
   }
   if (typeof evt.rmsDb === 'number' && isFinite(evt.rmsDb)) {
     liveNativeRmsDb = evt.rmsDb;
   }
-  lastNativeSpectrumTs = performance.now();
+  if (typeof evt.audioDelayMs === 'number' && isFinite(evt.audioDelayMs) && evt.audioDelayMs >= 120) {
+    const targetD = Math.max(120, Math.min(1500, evt.audioDelayMs));
+    liveNativeAudioDelayMs = liveNativeAudioDelayMs * 0.85 + targetD * 0.15;
+  }
+  slot.ts = nowTs;
+  slot.rmsDb = liveNativeRmsDb;
+  slot.delayMs = liveNativeAudioDelayMs;
+  nativeSpecRingHead = (nativeSpecRingHead + 1) % NATIVE_SPEC_RING_CAP;
+  if (nativeSpecRingCount < NATIVE_SPEC_RING_CAP) nativeSpecRingCount++;
+  lastNativeSpectrumTs = nowTs;
+}
+
+/* A/V 唇音同步延迟补偿采样：从 1.9s 环形缓冲里按 targetTs = now - audioDelayMs 线性插值取出「此刻扬声器正出声的精确帧」 */
+function sampleAlignedNativeAudio(now) {
+  alignedNativeSampleOut.active = false;
+  if (!state.isPlaying || nativeSpecRingCount <= 0 || (now - lastNativeSpectrumTs) > 650) {
+    return alignedNativeSampleOut;
+  }
+  const latestIdx = (nativeSpecRingHead - 1 + NATIVE_SPEC_RING_CAP) % NATIVE_SPEC_RING_CAP;
+  const oldestIdx = (nativeSpecRingHead - nativeSpecRingCount + NATIVE_SPEC_RING_CAP) % NATIVE_SPEC_RING_CAP;
+  const latest = nativeSpectrumRing[latestIdx];
+  const oldest = nativeSpectrumRing[oldestIdx];
+  // 留出 35ms 视觉呈现余量（显示提交耗时），精确对准扬声器/蓝牙耳机发声点
+  const effDelay = Math.max(0, liveNativeAudioDelayMs - 35);
+  const targetTs = now - effDelay;
+
+  if (nativeSpecRingCount === 1 || targetTs <= oldest.ts) {
+    // 刚起播缓冲尚未蓄满 0.85s 时，柔和跟进最旧有效帧（不黑屏不动）
+    for (let i = 0; i < 32; i++) alignedNativeBandsOut[i] = oldest.bands[i];
+    alignedNativeSampleOut.rmsDb = oldest.rmsDb;
+    alignedNativeSampleOut.active = true;
+    return alignedNativeSampleOut;
+  }
+  if (targetTs >= latest.ts) {
+    for (let i = 0; i < 32; i++) alignedNativeBandsOut[i] = latest.bands[i];
+    alignedNativeSampleOut.rmsDb = latest.rmsDb;
+    alignedNativeSampleOut.active = true;
+    return alignedNativeSampleOut;
+  }
+
+  // 从新往旧线性定位包裹 targetTs 的相邻两帧并做线性插值
+  let curIdx = latestIdx;
+  let prevIdx = (curIdx - 1 + NATIVE_SPEC_RING_CAP) % NATIVE_SPEC_RING_CAP;
+  for (let step = 0; step < nativeSpecRingCount - 1; step++) {
+    const fNew = nativeSpectrumRing[curIdx];
+    const fOld = nativeSpectrumRing[prevIdx];
+    if (targetTs >= fOld.ts && targetTs <= fNew.ts) {
+      const span = Math.max(1, fNew.ts - fOld.ts);
+      const t = Math.max(0, Math.min(1, (targetTs - fOld.ts) / span));
+      for (let b = 0; b < 32; b++) {
+        alignedNativeBandsOut[b] = fOld.bands[b] + (fNew.bands[b] - fOld.bands[b]) * t;
+      }
+      alignedNativeSampleOut.rmsDb = fOld.rmsDb + (fNew.rmsDb - fOld.rmsDb) * t;
+      alignedNativeSampleOut.active = true;
+      return alignedNativeSampleOut;
+    }
+    curIdx = prevIdx;
+    prevIdx = (curIdx - 1 + NATIVE_SPEC_RING_CAP) % NATIVE_SPEC_RING_CAP;
+  }
+  for (let i = 0; i < 32; i++) alignedNativeBandsOut[i] = oldest.bands[i];
+  alignedNativeSampleOut.rmsDb = oldest.rmsDb;
+  alignedNativeSampleOut.active = true;
+  return alignedNativeSampleOut;
 }
 
 function updateLyricsSpectrumToggleUI() {
@@ -14165,35 +14576,41 @@ function renderLyricsSpectrumFrame(now) {
   if (!ctx) return;
 
   const isLightTheme = state.theme === 'light';
-  const hasNativePcm = state.isPlaying && (now - lastNativeSpectrumTs) < 420;
+  const alignedNative = sampleAlignedNativeAudio(now);
+  const hasNativePcm = !!(state.isPlaying && alignedNative && alignedNative.active);
   const rawBars = new Float32Array(SPECTRUM_BAR_COUNT);
   let lowTarget = 0;
   let midTarget = 0;
   let highTarget = 0;
   let frameMax = 0;
+  let noiseGate = 1.0;
 
   if (state.isPlaying) {
     spectrumNeedsDecay = true;
     if (hasNativePcm) {
-      // Android 原生 1024-pt ExoPlayer PCM 32 段独立真频谱：按对数频率 40Hz → 15kHz 映射至 38 根雕塑音柱
+      // A/V 延迟对齐后的 1024-pt ExoPlayer PCM 32 段独立真频谱：按对数频率 40Hz → 15kHz 映射至 38 根雕塑音柱
+      const srcBands = alignedNative.bands;
+      const srcRmsDb = alignedNative.rmsDb;
+      // 静音噪声门（-50dB 以下平滑归零，让间奏静谧、鼓点进场干脆利落）
+      noiseGate = lyricSmoothstep(-50, -37, srcRmsDb);
       let nativeMax = 0;
       for (let b = 0; b < 32; b++) {
-        if (liveNativeBands[b] > nativeMax) nativeMax = liveNativeBands[b];
+        if (srcBands[b] > nativeMax) nativeMax = srcBands[b];
       }
       if (nativeMax > spectrumAgcPeak) {
         spectrumAgcPeak = spectrumAgcPeak * 0.42 + nativeMax * 0.58;
       } else {
         spectrumAgcPeak = Math.max(0.32, spectrumAgcPeak * 0.992);
       }
-      const rmsFactor = Math.max(0.24, Math.min(1.16, (liveNativeRmsDb + 46) / 32));
+      const rmsFactor = Math.max(0.24, Math.min(1.16, (srcRmsDb + 46) / 32));
       let lowS = 0, lowC = 0, midS = 0, midC = 0, highS = 0, highC = 0;
       for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
         const pos = (i / (SPECTRUM_BAR_COUNT - 1)) * 31;
         const b0 = Math.floor(pos);
         const b1 = Math.min(31, b0 + 1);
         const mu = pos - b0;
-        const raw = liveNativeBands[b0] * (1 - mu) + liveNativeBands[b1] * mu;
-        const norm = Math.min(1, Math.pow((raw / spectrumAgcPeak) * rmsFactor, 1.22));
+        const raw = srcBands[b0] * (1 - mu) + srcBands[b1] * mu;
+        const norm = Math.min(1, Math.pow((raw / spectrumAgcPeak) * rmsFactor, 1.22)) * noiseGate;
         rawBars[i] = norm;
         if (norm > frameMax) frameMax = norm;
         if (i <= 10) { lowS += norm; lowC++; }
@@ -14207,13 +14624,14 @@ function renderLyricsSpectrumFrame(now) {
       // Web / 桌面端真 Web Audio AnalyserNode FFT（支持 CORS 音频与 synthEngine）
       const wa = readWebAudioPerBarFft(rawBars);
       frameMax = wa.maxVal;
+      noiseGate = lyricSmoothstep(0.012, 0.055, frameMax);
       if (frameMax > 0.008) {
         if (frameMax > spectrumAgcPeak) {
           spectrumAgcPeak = spectrumAgcPeak * 0.42 + frameMax * 0.58;
         } else {
           spectrumAgcPeak = Math.max(0.32, spectrumAgcPeak * 0.994);
         }
-        const agcScale = 1 / Math.max(0.32, spectrumAgcPeak);
+        const agcScale = (1 / Math.max(0.32, spectrumAgcPeak)) * noiseGate;
         for (let i = 0; i < SPECTRUM_BAR_COUNT; i++) {
           rawBars[i] = Math.min(1, rawBars[i] * agcScale);
         }
@@ -14224,20 +14642,38 @@ function renderLyricsSpectrumFrame(now) {
     }
   }
 
-  // 动态鼓点瞬态检测（40–150Hz Spectral Flux + AGC）+ 人声响度存在感（260Hz–3.4kHz + AGC）
-  const kickFlux = Math.max(0, lowTarget - specKickPrevLow);
-  specKickPrevLow = specKickPrevLow * 0.62 + lowTarget * 0.38;
-  const rawKickHit = kickFlux * 2.1 + lowTarget * 0.42;
-  if (rawKickHit > specKickAgcPeak) {
-    specKickAgcPeak = specKickAgcPeak * 0.55 + rawKickHit * 0.45;
-  } else {
-    specKickAgcPeak = Math.max(0.20, specKickAgcPeak * 0.992);
+  // MIR 超流谱通量 SuperFlux（3 帧最大值滤波）：剔除持续贝斯线与低音 Pad 伪触发，精准捕捉每一脚真底鼓瞬态！
+  let superFluxSum = 0;
+  for (let i = 0; i <= 10; i++) {
+    const curB = rawBars[i];
+    const refMax = Math.max(specPrevLowBins1[i], specPrevLowBins2[i]);
+    const diff = curB - refMax;
+    if (diff > 0) superFluxSum += diff;
+    specPrevLowBins2[i] = specPrevLowBins1[i];
+    specPrevLowBins1[i] = curB;
   }
-  const normKick = state.isPlaying ? Math.min(1.0, rawKickHit / Math.max(0.20, specKickAgcPeak)) : 0;
+  const superFluxAvg = superFluxSum / 11;
+  specKickPrevLow = specKickPrevLow * 0.62 + lowTarget * 0.38;
+  const rawKickHit = superFluxAvg * 3.1 + lowTarget * 0.34;
+  if (rawKickHit > specKickAgcPeak) {
+    specKickAgcPeak = specKickAgcPeak * 0.50 + rawKickHit * 0.50;
+  } else {
+    specKickAgcPeak = Math.max(0.18, specKickAgcPeak * 0.990);
+  }
+  const normKick = state.isPlaying ? Math.min(1.0, (rawKickHit / Math.max(0.18, specKickAgcPeak)) * noiseGate) : 0;
   specKickSurge = normKick > specKickSurge
-    ? (specKickSurge + (normKick - specKickSurge) * 0.58)
-    : (specKickSurge * 0.84 + normKick * 0.16);
+    ? (specKickSurge + (normKick - specKickSurge) * 0.72)
+    : (specKickSurge * 0.80 + normKick * 0.20);
   if (!state.isPlaying && specKickSurge < 0.003) specKickSurge = 0;
+
+  // 将延迟对齐后的低频 SuperFlux 鼓点脉冲写入 CSS --beat-pulse（全屏且非 30fps 省电态联动封面微呼吸）
+  const beatPulseVal = (state.isPlaying && state.fullPlayerOpen && state.fpsMode !== '30')
+    ? Math.max(0, Math.min(1, specKickSurge * 0.85))
+    : 0;
+  if (Math.abs(beatPulseVal - lastBeatPulseWritten) >= 0.015 || (beatPulseVal === 0 && lastBeatPulseWritten !== 0)) {
+    lastBeatPulseWritten = beatPulseVal;
+    document.documentElement.style.setProperty('--beat-pulse', beatPulseVal.toFixed(3));
+  }
 
   if (midTarget > specVocalAgcPeak) {
     specVocalAgcPeak = specVocalAgcPeak * 0.60 + midTarget * 0.40;
@@ -14308,9 +14744,11 @@ function renderLyricsSpectrumFrame(now) {
       }
     }
     const cur = spectrumFrontBars[i];
-    const decayFactor = i <= 10 ? 0.70 : 0.75;
+    // 三频段物理角色解耦：低频底鼓快起脆落(0.82/0.64)、中频人声顺滑连贯(0.70/0.76)、高频镲片清脆短闪(0.86/0.56)
+    const attackFactor = i <= 10 ? 0.82 : (i <= 27 ? 0.70 : 0.86);
+    const decayFactor = i <= 10 ? 0.64 : (i <= 27 ? 0.76 : 0.56);
     let nextVal = shaped > cur
-      ? (cur + (shaped - cur) * 0.66)
+      ? (cur + (shaped - cur) * attackFactor)
       : (cur * decayFactor + shaped * (1 - decayFactor));
     if (!state.isPlaying && nextVal < 0.0025) nextVal = 0;
     spectrumFrontBars[i] = nextVal;
@@ -19287,7 +19725,7 @@ async function runMoreSourcesSearch() {
     tasks.push(searchYtMusicInnerTube(q, 6).catch(function () { return []; }));
   }
 
-  const settled = await Promise.allSettled(tasks);
+  const settled = await awaitTasksWithDeadline(tasks, 3200);
   if (seq !== moreSourceSearchSeq) return;
 
   const seenIdKeys = new Set();
@@ -19383,6 +19821,10 @@ async function lockManualCandidateSource(idx) {
   const candLabel = getHonestProviderLabel(candProv);
   showMiniNotice('正在锁定并起播 · ' + candLabel + '…', 'loading');
 
+  const strictProvKey = (candProv === 'custom-plugin' && cand.customPluginId)
+    ? ('custom:' + cand.customPluginId)
+    : ((candProv === 'ytmusic' || candProv === 'itunes') ? '' : candProv);
+
   const probe = Object.assign({}, track, {
     audioUrl: (cand.audioUrl && /^https?:\/\//i.test(cand.audioUrl)) ? cand.audioUrl : '',
     audioReferer: cand.audioReferer || '',
@@ -19394,16 +19836,21 @@ async function lockManualCandidateSource(idx) {
     tencentMid: cand.tencentMid || '',
     kuwoId: cand.kuwoId || (candProv === 'kuwo' ? String(cand.providerTrackId || '') : ''),
     kugouId: cand.kugouId || (candProv === 'kugou' ? String(cand.providerTrackId || '') : ''),
+    kugouSqId: cand.kugouSqId || '',
+    kugouHqId: cand.kugouHqId || '',
+    kugou128Id: cand.kugou128Id || '',
     kugouMixId: cand.kugouMixId || '',
     jooxId: cand.jooxId || (candProv === 'joox' ? String(cand.providerTrackId || '') : ''),
     bvid: cand.bvid || (candProv === 'bilibili' ? String(cand.providerTrackId || '') : ''),
     customPluginId: cand.customPluginId || '',
+    customRawItem: cand.customRawItem || null,
+    searchQuery: cand.searchQuery || track.searchQuery,
     source: cand.source || candLabel,
     pinnedProvider: '',
     pinnedTrackId: '',
     manualPinned: false,
     _failedProviders: {},
-    _strictSingleProvider: (candProv === 'ytmusic' || candProv === 'itunes') ? '' : candProv,
+    _strictSingleProvider: strictProvKey,
     _pinManualOnSuccess: true
   });
 
@@ -19435,7 +19882,11 @@ async function lockManualCandidateSource(idx) {
     if (probe.tencentMid) track.tencentMid = probe.tencentMid;
     if (probe.kuwoId) track.kuwoId = probe.kuwoId;
     if (probe.kugouId) track.kugouId = probe.kugouId;
+    if (probe.kugouSqId) track.kugouSqId = probe.kugouSqId;
+    if (probe.kugouHqId) track.kugouHqId = probe.kugouHqId;
+    if (probe.kugou128Id) track.kugou128Id = probe.kugou128Id;
     if (probe.kugouMixId) track.kugouMixId = probe.kugouMixId;
+    if (probe.customRawItem) track.customRawItem = probe.customRawItem;
     if (probe.jooxId) track.jooxId = probe.jooxId;
     if (probe.bvid) track.bvid = probe.bvid;
 
@@ -20628,7 +21079,19 @@ async function fetchSpotifyHybridBatch(batchSize) {
   return diversified.slice(0, batchSize || 12);
 }
 
+const DISCOVER_CACHE_TTL_MS = 30 * 60 * 1000;
+let discoverAutoRefreshInFlight = false;
+
 async function runSpotifySmartRecommend(isAutoBoot, scrollToTop) {
+  if (isAutoBoot) {
+    const cacheTs = Number(state.discoverCacheTs || 0);
+    const hasCachedList = Array.isArray(state.discoverList) && state.discoverList.length >= 6;
+    if (hasCachedList && cacheTs > 0 && (Date.now() - cacheTs) < DISCOVER_CACHE_TTL_MS) {
+      return;
+    }
+    if (discoverAutoRefreshInFlight) return;
+    discoverAutoRefreshInFlight = true;
+  }
   const refreshBtn = document.getElementById('spotifyRefreshBtn');
   if (refreshBtn && !isAutoBoot) {
     blurActiveButtonSafe();
@@ -20647,8 +21110,11 @@ async function runSpotifySmartRecommend(isAutoBoot, scrollToTop) {
       } catch (_) {}
     }
   }
-  state.discoverLoadingMore = true;
-  renderDiscoverFooter();
+  const hasVisibleCache = isAutoBoot && Array.isArray(state.discoverList) && state.discoverList.length >= 3;
+  if (!hasVisibleCache) {
+    state.discoverLoadingMore = true;
+    renderDiscoverFooter();
+  }
 
   try {
     const batch = await fetchSpotifyHybridBatch(14);
@@ -20661,11 +21127,14 @@ async function runSpotifySmartRecommend(isAutoBoot, scrollToTop) {
       lastRecommendBatchIds = new Set(freshFirst.map((t) => t.id));
       state.discoverList = freshFirst;
       syncLikedFlagsAcrossLists();
+      const nowTs = Date.now();
+      state.discoverCacheTs = nowTs;
       try {
         localStorage.setItem('joefree_discover_cache_v1', JSON.stringify(freshFirst));
+        localStorage.setItem('joefree_discover_cache_ts_v1', String(nowTs));
       } catch (_) {}
       updateSpotifySummaryText();
-      pendingDiscoverEnterStagger = true;
+      if (!hasVisibleCache) pendingDiscoverEnterStagger = true;
       renderAllLists();
       if (scrollToTop) {
         const scroller = document.getElementById('mainScrollArea');
@@ -20674,8 +21143,11 @@ async function runSpotifySmartRecommend(isAutoBoot, scrollToTop) {
       }
     }
   } finally {
-    state.discoverLoadingMore = false;
-    renderDiscoverFooter();
+    if (isAutoBoot) discoverAutoRefreshInFlight = false;
+    if (!hasVisibleCache) {
+      state.discoverLoadingMore = false;
+      renderDiscoverFooter();
+    }
     if (refreshBtn) {
       setTimeout(function () { refreshBtn.classList.remove('is-refreshing'); }, 320);
     }
@@ -21383,13 +21855,13 @@ async function searchGdSource(source, query, limit, reasonTag) {
 
 async function searchAudiusTracks(query, limit, reasonTag) {
   if (isProviderDegraded('audius')) return [];
-  const res = await smartFetchJson(AUDIUS_BASE + '/tracks/search?query=' + encodeURIComponent(query) + '&app_name=JoeFree', 6500);
+  const res = await smartFetchJson(AUDIUS_BASE + '/tracks/search?query=' + encodeURIComponent(query) + '&app_name=JoeFree', 2800);
   if (res.status === 429) {
     markProviderDegraded('audius', '429', true);
     return [];
   }
   if (!res.ok || !res.data || !Array.isArray(res.data.data)) {
-    if (!res.ok) markProviderDegraded('audius', 'http-' + res.status, false);
+    if (!res.ok) markProviderDegraded('audius', 'http-' + res.status, !res.status);
     return [];
   }
   markProviderHealthy('audius');
@@ -21443,9 +21915,10 @@ function decodeHtmlEntitiesSafe(raw) {
 async function searchBilibiliDirect(query, limit, reasonTag) {
   if (!query) return [];
   const wantCount = Math.max(10, Math.min(30, limit || 24));
-  const searchUrl = 'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=' + encodeURIComponent(query) + '&page=1&page_size=' + wantCount;
+  const musicSearchUrl = 'https://api.bilibili.com/x/web-interface/search/type?search_type=video&tids=3&keyword=' + encodeURIComponent(query) + '&page=1&page_size=' + wantCount;
+  const fullSearchUrl = 'https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=' + encodeURIComponent(query) + '&page=1&page_size=' + wantCount;
   let headers = await getBilibiliHeaders();
-  let sr = await smartFetchJson(searchUrl, 7500, headers);
+  let sr = await smartFetchJson(musicSearchUrl, 7500, headers);
   let list = (sr.ok && sr.data && sr.data.data && Array.isArray(sr.data.data.result)) ? sr.data.data.result : [];
 
   // 若首次被 B 站 412 风控拦截，强制刷新一次 buvid3 指纹 Cookie 重试（PC 预览与真机同步生效！）
@@ -21454,8 +21927,16 @@ async function searchBilibiliDirect(query, limit, reasonTag) {
       biliCookieCache = '';
       biliCookieFetchTs = 0;
       headers = await getBilibiliHeaders();
-      sr = await smartFetchJson(searchUrl, 7500, headers);
+      sr = await smartFetchJson(musicSearchUrl, 7500, headers);
       list = (sr.ok && sr.data && sr.data.data && Array.isArray(sr.data.data.result)) ? sr.data.data.result : [];
+    } catch (_) {}
+  }
+  // 音乐分区结果偏少（< 6 条，例如冷门 Live / OST）时补拉全区并去重合并，既保质量又不漏歌
+  if (list.length < 6) {
+    try {
+      const fbRes = await smartFetchJson(fullSearchUrl, 7500, headers);
+      const fbList = (fbRes.ok && fbRes.data && fbRes.data.data && Array.isArray(fbRes.data.data.result)) ? fbRes.data.data.result : [];
+      if (fbList.length) list = list.concat(fbList);
     } catch (_) {}
   }
   if (!list.length) return [];
@@ -21471,12 +21952,13 @@ async function searchBilibiliDirect(query, limit, reasonTag) {
     const parts = String(v.duration || '3:30').split(':').map(Number);
     const sec = parts.length === 2 ? (parts[0] * 60 + parts[1]) : (parts.length === 3 ? (parts[0] * 3600 + parts[1] * 60 + parts[2]) : 210);
     const pic = v.pic ? normalizeHttpCover(v.pic) : '';
+    const cleanAuthor = decodeHtmlEntitiesSafe(v.author) || 'UP主';
     out.push({
       id: 'bili-' + v.bvid,
       bvid: v.bvid,
       title: cleanTitle,
-      artist: (decodeHtmlEntitiesSafe(v.author) || 'UP主') + ' · ' + v.bvid,
-      album: 'B站高品音频',
+      artist: cleanAuthor,
+      album: 'B站高品音频 · ' + v.bvid,
       cover: pic || buildFallbackCoverForProvider('bilibili', cleanTitle),
       tint: '#ec4899',
       source: 'B站音乐',
@@ -21605,6 +22087,16 @@ function createPluginAxiosBridge(baseDefaults) {
         ? ('/__dev_proxy?url=' + encodeURIComponent(finalUrl))
         : finalUrl;
       const fetchOpts = { method: method };
+      const safeWebHeaders = {};
+      Object.keys(headers).forEach(function (hk) {
+        const lk = hk.toLowerCase();
+        if (lk === 'content-type' || lk === 'accept' || lk === 'authorization' || lk === 'accept-language') {
+          safeWebHeaders[hk] = headers[hk];
+        }
+      });
+      if (Object.keys(safeWebHeaders).length > 0) {
+        fetchOpts.headers = safeWebHeaders;
+      }
       if (method !== 'GET' && method !== 'HEAD' && body) {
         fetchOpts.body = body;
       }
@@ -21623,7 +22115,13 @@ function createPluginAxiosBridge(baseDefaults) {
       if (merged.responseType !== 'text') {
         try { parsed = JSON.parse(txt); } catch (_) {}
       }
-      responseObj = { status: r.status, data: parsed, headers: { 'set-cookie': [] }, config: merged };
+      const webResHeaders = { 'set-cookie': [] };
+      try {
+        if (r.headers && typeof r.headers.forEach === 'function') {
+          r.headers.forEach(function (val, key) { webResHeaders[String(key).toLowerCase()] = val; });
+        }
+      } catch (_) {}
+      responseObj = { status: r.status, data: parsed, headers: webResHeaders, config: merged };
       if (!r.ok || r.status >= 400) {
         const httpErr = new Error('Request failed with status code ' + r.status);
         httpErr.isAxiosError = true;
@@ -22183,7 +22681,7 @@ async function searchSingleCustomPlugin(pluginId, query, limit) {
   try {
     const res = await invokeCustomPluginSafe(mod, 'search', [query, 1, 'music']);
     const arr = res && Array.isArray(res.data) ? res.data : (Array.isArray(res) ? res : []);
-    return arr.slice(0, limit || 24).map((item, idx) => {
+    return arr.slice(0, limit || 36).map((item, idx) => {
       if (!item || !item.title) return null;
       const sec = Number(item.duration || 210);
       return {
@@ -22220,7 +22718,7 @@ async function searchCustomPlugins(query, limit) {
   if (!customEnabled.length) return results;
 
   await Promise.allSettled(customEnabled.map(async (p) => {
-    const chunk = await searchSingleCustomPlugin(p.id, query, limit || 24);
+    const chunk = await searchSingleCustomPlugin(p.id, query, limit || 36);
     chunk.forEach((it) => results.push(it));
   }));
   return results;
@@ -22344,15 +22842,16 @@ async function searchKugouDirect(query, limit, reasonTag) {
       ? (state.accounts.find(function (a) { return a && a.id === 'kugou_concept' && a.connected && a.localToken; })
         || state.accounts.find(function (a) { return a && a.id === 'kugou' && a.connected && a.localToken; }))
       : null;
-    const auth = kgAcc ? parseKugouLocalAuth(kgAcc.localToken) : null;
+    const auth = kgAcc ? parseKugouLocalAuth(kgAcc.localToken, kgAcc.id) : null;
     const mid = String((auth && auth.mid) || joefreeMd5('joefree-kg-device-v1'));
+    const dfid = String((auth && auth.dfid && auth.dfid !== '-') ? auth.dfid : (cachedKugouDfid || '-'));
     const params = {
       srcappid: '2919',
       clientver: '1000',
       clienttime: String(Date.now()),
       mid: mid,
       uuid: mid,
-      dfid: String((auth && auth.dfid) || '-'),
+      dfid: dfid,
       keyword: q,
       page: '1',
       pagesize: String(lim),
@@ -22390,9 +22889,12 @@ async function searchKugouDirect(query, limit, reasonTag) {
     }
     markProviderHealthy('kugou');
     return finalList
-      .filter((item) => item && (item.HQFileHash || item.FileHash) && item.SongName)
+      .filter((item) => item && (item.SQFileHash || item.HQFileHash || item.FileHash) && item.SongName)
       .map((item) => {
-        const hash = String(item.HQFileHash || item.FileHash || '').trim().toUpperCase();
+        const sqHash = String(item.SQFileHash || '').trim().toUpperCase();
+        const hqHash = String(item.HQFileHash || '').trim().toUpperCase();
+        const lowHash = String(item.FileHash || '').trim().toUpperCase();
+        const hash = hqHash || lowHash || sqHash;
         const mixId = String(item.MixSongID || item.Audioid || '');
         const title = decodeHtmlEntitiesSafe(String(item.SongName || '').replace(/<\/?em>/gi, ''));
         const artistStr = decodeHtmlEntitiesSafe(String(item.SingerName || '未知歌手').replace(/<\/?em>/gi, '').replace(/[、,，]+/g, '/'));
@@ -22412,6 +22914,9 @@ async function searchKugouDirect(query, limit, reasonTag) {
           provider: 'kugou',
           providerTrackId: hash,
           kugouId: hash,
+          kugouSqId: sqHash,
+          kugouHqId: hqHash,
+          kugou128Id: lowHash,
           kugouMixId: mixId,
           lyricId: hash,
           audioUrl: '',
@@ -22487,13 +22992,13 @@ async function searchNeteaseDirect(query, limit, reasonTag) {
 async function searchDeezerGlobal(query, limit, reasonTag) {
   if (isProviderDegraded('deezer')) return [];
   const url = 'https://api.deezer.com/search?q=' + encodeURIComponent(query) + '&limit=' + (limit || 15);
-  const res = await smartFetchJson(url, 6000);
+  const res = await smartFetchJson(url, 2800);
   if (res.status === 429) {
     markProviderDegraded('deezer', '429', true);
     return [];
   }
   if (!res.ok) {
-    markProviderDegraded('deezer', 'http-' + res.status, false);
+    markProviderDegraded('deezer', 'http-' + res.status, !res.status);
     return [];
   }
   markProviderHealthy('deezer');
@@ -22735,6 +23240,7 @@ async function fetchItunesArtistBundle(artistName) {
 
 /* Apple iTunes 全球全曲库元数据补齐（优先 TW/US 解决国内区隐藏周杰伦/王力宏/蔡徐坤/Michael Jackson/Justin Bieber 等歌手曲目） */
 async function searchItunesCatalog(query, limit, reasonTag) {
+  if (isProviderDegraded('itunes')) return [];
   const q = String(query || '').trim();
   if (!q) return [];
   const lim = Math.max(8, Math.min(28, limit || 18));
@@ -22755,13 +23261,22 @@ async function searchItunesCatalog(query, limit, reasonTag) {
   for (let i = 0; i < attempts.length; i++) {
     try {
       const url = 'https://itunes.apple.com/search?term=' + encodeURIComponent(attempts[i].term) + '&entity=song&limit=' + lim + '&country=' + attempts[i].country;
-      const r = await smartFetchJson(url, 4800);
-      const arr = (r && r.ok && r.data && Array.isArray(r.data.results)) ? r.data.results : [];
+      const r = await smartFetchJson(url, 2600);
+      if (!r || (!r.ok && !r.status)) {
+        // 无 VPN 直连超时/断连时立即熔断终止串行重试（防止 4×4.8s=19s 卡死搜索）
+        markProviderDegraded('itunes', 'timeout', true);
+        break;
+      }
+      markProviderHealthy('itunes');
+      const arr = (r.ok && r.data && Array.isArray(r.data.results)) ? r.data.results : [];
       if (arr.length) {
         rawResults = arr;
         break;
       }
-    } catch (_) {}
+    } catch (_) {
+      markProviderDegraded('itunes', 'error', true);
+      break;
+    }
   }
   if (!rawResults.length) return [];
   return rawResults
@@ -22910,6 +23425,26 @@ async function searchYtMusicInnerTube(query, limit) {
   }
 }
 
+function awaitTasksWithDeadline(tasks, deadlineMs) {
+  const ms = Math.max(800, Number(deadlineMs || 3200));
+  return Promise.allSettled((tasks || []).map(function (t) {
+    let timer = null;
+    const timeoutP = new Promise(function (resolve) {
+      timer = setTimeout(function () { resolve([]); }, ms);
+    });
+    return Promise.race([
+      Promise.resolve(t).then(function (val) {
+        if (timer) clearTimeout(timer);
+        return val;
+      }, function () {
+        if (timer) clearTimeout(timer);
+        return [];
+      }),
+      timeoutP
+    ]);
+  }));
+}
+
 async function fetchMultiSourceTracks(query, limit, reasonTag, region, options) {
   const q = String(query || '').trim();
   if (!q) return [];
@@ -22968,8 +23503,8 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region, options) 
       return searchGdSource('bilibili', q, 18, reasonTag);
     }));
   }
-  // 7. 用户自行安装的第三方多协议音源插件（每插件独立召回 24 首不截断）
-  tasks.push(searchCustomPlugins(q, 24));
+  // 7. 用户自行安装的第三方多协议音源插件（每插件独立召回 36 首不截断）
+  tasks.push(searchCustomPlugins(q, 36));
   // 8. Apple iTunes 全球全曲库目录补齐（优先 TW/US 解决周杰伦/王力宏/欧美/小众曲目隐藏，播放自动跨源完整起播）
   tasks.push(searchItunesCatalog(q, 20, reasonTag));
   // 9. 可选 YouTube Music (InnerTube) 扩展源（仅用户手动开启时参与检索）
@@ -22981,7 +23516,7 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region, options) 
     tasks.push(searchVkeysNetease(q, 14, reasonTag));
   }
 
-  const settled = await Promise.allSettled(tasks);
+  const settled = await awaitTasksWithDeadline(tasks, 3200);
   const allItems = [];
   const channelPools = {};
   const pushToPool = (poolKey, item) => {
@@ -23035,7 +23570,11 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region, options) 
     if (item.tencentMid && !existing.tencentMid) existing.tencentMid = item.tencentMid;
     if (item.kuwoId && !existing.kuwoId) existing.kuwoId = item.kuwoId;
     if (item.kugouId && !existing.kugouId) existing.kugouId = item.kugouId;
+    if (item.kugouSqId && !existing.kugouSqId) existing.kugouSqId = item.kugouSqId;
+    if (item.kugouHqId && !existing.kugouHqId) existing.kugouHqId = item.kugouHqId;
+    if (item.kugou128Id && !existing.kugou128Id) existing.kugou128Id = item.kugou128Id;
     if (item.kugouMixId && !existing.kugouMixId) existing.kugouMixId = item.kugouMixId;
+    if (item.bvid && !existing.bvid) existing.bvid = item.bvid;
     if (Number(item.pop || 0) > Number(existing.pop || 0)) existing.pop = Number(item.pop || 0);
     if (isPlaceholderCover(existing.cover) && !isPlaceholderCover(item.cover)) existing.cover = item.cover;
     if ((existing.duration === 225 || existing.duration === 210) && item.duration > 60 && item.duration !== 225) {
@@ -23050,6 +23589,9 @@ async function fetchMultiSourceTracks(query, limit, reasonTag, region, options) 
         tencentMid: existing.tencentMid || item.tencentMid,
         kuwoId: existing.kuwoId || item.kuwoId,
         kugouId: existing.kugouId || item.kugouId,
+        kugouSqId: existing.kugouSqId || item.kugouSqId,
+        kugouHqId: existing.kugouHqId || item.kugouHqId,
+        kugou128Id: existing.kugou128Id || item.kugou128Id,
         kugouMixId: existing.kugouMixId || item.kugouMixId,
         pop: Math.max(Number(existing.pop || 0), Number(item.pop || 0)),
         cover: !isPlaceholderCover(item.cover) ? item.cover : existing.cover
@@ -23941,9 +24483,11 @@ const PLATFORM_AUTH_URLS = {
 let qrCountdownInterval = null;
 let qrPollTimer = null;
 let qrRemainSec = 120;
+let qrExpiresAt = 0;
 let qrSessionToken = 0;
 let activeNeteaseQr = { unikey: '', cookie: '', nickname: '', token: 0 };
 let activeKugouQr = { qrcode: '', appid: 3116, clientver: 11440, mid: '', isLite: true, accId: '', token: 0 };
+let activeQqQr = { qrsig: '', ptqrtoken: 0, token: 0 };
 let lastRenderedQrPayload = '';
 let lastRenderedQrImageBase64 = '';
 
@@ -24043,16 +24587,40 @@ function kugouBuildQuery(paramsObj) {
   return Object.keys(paramsObj).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(String(paramsObj[k]))).join('&');
 }
 
-function parseKugouLocalAuth(rawToken) {
+function parseKugouLocalAuth(rawToken, accIdHint) {
   if (!rawToken) return null;
+  const hintLite = accIdHint === 'kugou' ? false : (accIdHint === 'kugou_concept' ? true : null);
   try {
     const parsed = JSON.parse(rawToken);
-    if (parsed && parsed.token && parsed.userid) return parsed;
+    if (parsed && parsed.token && parsed.userid) {
+      const derivedLite = typeof parsed.isLite === 'boolean'
+        ? parsed.isLite
+        : (Number(parsed.appid) === 1005 ? false : (hintLite != null ? hintLite : true));
+      return Object.assign({}, parsed, {
+        isLite: derivedLite,
+        appid: parsed.appid || (derivedLite ? 3116 : 1005),
+        clientver: parsed.clientver || (derivedLite ? 11440 : 12029),
+        dfid: (parsed.dfid && parsed.dfid !== '-') ? parsed.dfid : (cachedKugouDfid || '-')
+      });
+    }
   } catch (_) {}
-  const tM = String(rawToken).match(/token=([^;\s]+)/i);
-  const uM = String(rawToken).match(/userid=(\d+)/i);
+  const str = String(rawToken);
+  const tM = str.match(/(?:^|;\s*)(?:token|t)=([^;\s]+)/i);
+  const uM = str.match(/(?:^|;\s*)(?:userid|KugooID)=(\d+)/i);
+  const dfidM = str.match(/(?:^|;\s*)dfid=([^;\s]+)/i);
+  const midM = str.match(/(?:^|;\s*)mid=([^;\s]+)/i);
   if (tM && uM) {
-    return { token: tM[1], userid: Number(uM[1]), appid: 3116, clientver: 11440, isLite: true, mid: String(Date.now()), dfid: '-' };
+    const useLite = hintLite != null ? hintLite : true;
+    const cookieDfid = (dfidM && dfidM[1] && dfidM[1] !== '-') ? dfidM[1] : (cachedKugouDfid || '-');
+    return {
+      token: tM[1],
+      userid: Number(uM[1]),
+      appid: useLite ? 3116 : 1005,
+      clientver: useLite ? 11440 : 12029,
+      isLite: useLite,
+      mid: (midM && midM[1]) ? midM[1] : joefreeMd5('joefree-kg-device-v1'),
+      dfid: cookieDfid
+    };
   }
   return null;
 }
@@ -24136,22 +24704,28 @@ function stopQrCountdown() {
     qrPollTimer = null;
   }
   qrSessionToken++;
+  qrExpiresAt = 0;
   activeNeteaseQr = { unikey: '', cookie: '', nickname: '', token: 0 };
   activeKugouQr = { qrcode: '', appid: 3116, clientver: 11440, mid: '', isLite: true, accId: '', token: 0 };
+  activeQqQr = { qrsig: '', ptqrtoken: 0, token: 0 };
+}
+
+function syncQrCountdownDisplay() {
+  if (!qrExpiresAt) return true;
+  qrRemainSec = Math.max(0, Math.ceil((qrExpiresAt - Date.now()) / 1000));
+  const cdEl = document.getElementById('qrCountdownText');
+  if (cdEl) cdEl.textContent = qrRemainSec + 's';
+  return qrRemainSec > 0;
 }
 
 function startQrCountdown() {
   if (qrCountdownInterval) clearInterval(qrCountdownInterval);
-  qrRemainSec = 120;
-  const cdEl = document.getElementById('qrCountdownText');
-  if (cdEl) cdEl.textContent = qrRemainSec + 's';
+  qrExpiresAt = Date.now() + 120000;
+  syncQrCountdownDisplay();
   qrCountdownInterval = setInterval(() => {
-    qrRemainSec--;
-    if (qrRemainSec <= 0) {
+    if (!syncQrCountdownDisplay()) {
       refreshAccountQr();
-      return;
     }
-    if (cdEl) cdEl.textContent = qrRemainSec + 's';
   }, 1000);
 }
 
@@ -24210,15 +24784,27 @@ async function pollNeteaseQrStatus(unikey, myToken) {
   }
 }
 
-// 用户切到本机网易云 / 酷狗概念版 App 点完确认再切回 JoeFree 时，立刻主动触发一次状态校验（绝不卡死）
+// 用户切到本机网易云 / QQ / 酷狗概念版 App 点完确认再切回 JoeFree 时：未过期绝不乱刷新二维码，立即校准倒计时并主动触发一次状态校验
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    const hasActiveQr =
+      (activeNeteaseQr.unikey && activeNeteaseQr.token === qrSessionToken) ||
+      (activeKugouQr.qrcode && activeKugouQr.token === qrSessionToken) ||
+      (activeQqQr.qrsig && activeQqQr.token === qrSessionToken);
+    if (!hasActiveQr) return;
+    if (qrExpiresAt > 0 && !syncQrCountdownDisplay()) {
+      refreshAccountQr();
+      return;
+    }
     if (activeNeteaseQr.unikey && activeNeteaseQr.token === qrSessionToken) {
       if (qrPollTimer) { clearTimeout(qrPollTimer); qrPollTimer = null; }
       pollNeteaseQrStatus(activeNeteaseQr.unikey, activeNeteaseQr.token);
     } else if (activeKugouQr.qrcode && activeKugouQr.token === qrSessionToken) {
       if (qrPollTimer) { clearTimeout(qrPollTimer); qrPollTimer = null; }
       pollKugouQrStatus(activeKugouQr.token);
+    } else if (activeQqQr.qrsig && activeQqQr.token === qrSessionToken) {
+      if (qrPollTimer) { clearTimeout(qrPollTimer); qrPollTimer = null; }
+      pollQqQrStatus(activeQqQr.qrsig, activeQqQr.ptqrtoken, activeQqQr.token);
     }
   }
 });
@@ -24260,6 +24846,8 @@ async function pollKugouQrStatus(myToken) {
           setQrStatusUI('已扫码，请在' + acc.name + '中点击确认登录', 'warn');
         } else if (st === 4 && d.token && d.userid) {
           const nick = d.nickname || (acc.name + '用户');
+          const realDfid = await ensureKugouDfid(activeKugouQr.mid, activeKugouQr.isLite);
+          const realVipType = d.vip_type != null ? Number(d.vip_type) : (d.is_vip ? 6 : 0);
           const authPayload = JSON.stringify({
             token: d.token,
             userid: Number(d.userid),
@@ -24269,7 +24857,8 @@ async function pollKugouQrStatus(myToken) {
             clientver: activeKugouQr.clientver,
             isLite: activeKugouQr.isLite,
             mid: activeKugouQr.mid,
-            dfid: '-'
+            vipType: realVipType,
+            dfid: realDfid || '-'
           });
           setQrStatusUI(acc.name + '官方授权成功（' + nick + '）！', 'ok');
           confirmConnectAccount('qr', authPayload, nick);
@@ -24405,6 +24994,7 @@ async function pollQqQrStatus(qrsig, ptqrtoken, myToken) {
           setQrStatusUI('QQ 官方码就绪（请用手机 QQ 扫码）', 'ok');
           if (guideEl) guideEl.textContent = '注意：此码需用「手机 QQ」扫一扫（非 QQ 音乐 App）；若用微信登录请切右侧「Cookie 本地凭证直连 → 官方网页登录」或直接用歌单链接导入';
           if (confirmBtn) confirmBtn.textContent = '打开本机 QQ / QQ音乐（并保存二维码）';
+          activeQqQr = { qrsig: qrsig, ptqrtoken: ptqrtoken, token: myToken };
           qrPollTimer = setTimeout(() => pollQqQrStatus(qrsig, ptqrtoken, myToken), 2000);
           return;
         }
@@ -24559,6 +25149,9 @@ async function launchOfficialWebAuth() {
     showMiniNotice('未检测到登录凭证，请确认已登录后再点右上角「我已登录·导入」');
     return;
   }
+  if (res.autoDetected) {
+    showMiniNotice('已自动检测到 ' + acc.name + ' 登录成功，正在同步歌单');
+  }
   confirmConnectAccount('cookie', cookieStr, acc.name + '官方授权用户');
 }
 
@@ -24685,6 +25278,13 @@ async function syncRealPlatformPlaylists(acc) {
         });
         if (res && res.ok && res.body) {
           const j = JSON.parse(res.body);
+          if (j && (j.code === 1000 || j.code === -1000 || j.code === 200002)) {
+            acc.vipLabel = '登录已过期';
+            saveAccountsToLocal();
+            renderAccountsAndPlugins();
+            showMiniNotice('QQ 音乐登录已过期，请在设置 → 账号中重新登录');
+            return;
+          }
           const creator = j && j.data && j.data.creator;
           if (creator) {
             if (creator.nick) acc.user = String(creator.nick).replace(/&#\d+;/g, '');
@@ -24761,7 +25361,7 @@ async function kugouHttpJson(url, opts) {
 }
 
 async function syncRealKugouUserPlaylists(acc) {
-  const auth = parseKugouLocalAuth(acc && acc.localToken);
+  const auth = parseKugouLocalAuth(acc && acc.localToken, acc && acc.id);
   if (!auth || !auth.token || !auth.userid) return false;
   try {
     const isLite = acc.id === 'kugou_concept' || !!auth.isLite;
@@ -25870,6 +26470,51 @@ const GITHUB_DEFAULT_APK_URL = 'https://github.com/lanhuanjin/Joe/releases/lates
 
 let latestRemoteRelease = null;
 let autoUpdateDownloading = false;
+const UPDATE_CHECK_CACHE_KEY = 'joefree_update_check_cache_v1';
+const UPDATE_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
+
+function setUpdateDotState(hasNewer, remoteName) {
+  const root = document.getElementById('appRoot');
+  if (root) root.setAttribute('data-has-update', hasNewer ? '1' : '0');
+  const gearBtn = document.getElementById('mineSettingsGearBtn');
+  if (gearBtn) gearBtn.setAttribute('aria-label', hasNewer ? ('打开设置（发现新版本 V' + (remoteName || '') + '）') : '打开设置');
+  const badge = document.getElementById('aboutVersionBadge');
+  if (badge && hasNewer && remoteName) {
+    badge.title = '发现新版本 V' + remoteName;
+  } else if (badge) {
+    badge.removeAttribute('title');
+  }
+}
+
+async function checkGithubUpdateSilent() {
+  if (!nativeBridge.isNativeAndroid()) return;
+  try {
+    const local = await syncLocalVersionLabels();
+    try {
+      const raw = localStorage.getItem(UPDATE_CHECK_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.ts && (Date.now() - Number(parsed.ts)) < UPDATE_CHECK_TTL_MS && parsed.remoteCode) {
+          setUpdateDotState(Number(parsed.remoteCode) > Number(local.versionCode || 0), String(parsed.remoteName || ''));
+          return;
+        }
+      }
+    } catch (_) {}
+    for (let i = 0; i < GITHUB_VERSION_MANIFESTS.length; i++) {
+      const r = await smartFetchJson(GITHUB_VERSION_MANIFESTS[i] + '?t=' + Date.now(), 6000);
+      if (r.ok && r.data && (r.data.versionCode || r.data.versionName)) {
+        const rc = Number(r.data.versionCode || 0);
+        const rn = String(r.data.versionName || '');
+        latestRemoteRelease = r.data;
+        setUpdateDotState(rc > Number(local.versionCode || 0), rn);
+        try {
+          localStorage.setItem(UPDATE_CHECK_CACHE_KEY, JSON.stringify({ ts: Date.now(), remoteCode: rc, remoteName: rn }));
+        } catch (_) {}
+        return;
+      }
+    }
+  } catch (_) {}
+}
 
 async function syncLocalVersionLabels() {
   const info = await nativeBridge.getAppVersion();
@@ -25935,6 +26580,10 @@ async function checkGithubUpdate(manual) {
   const remoteName = String(manifest.versionName || '1.0.5');
   const buildTag = manifest.buildNumber ? (' · 构建 #' + manifest.buildNumber) : '';
   const hasNewer = remoteCode > local.versionCode;
+  setUpdateDotState(hasNewer, remoteName);
+  try {
+    localStorage.setItem(UPDATE_CHECK_CACHE_KEY, JSON.stringify({ ts: Date.now(), remoteCode: remoteCode, remoteName: remoteName }));
+  } catch (_) {}
 
   if (hasNewer) {
     setUpdateStatusUI(
@@ -26619,7 +27268,7 @@ async function importMusicFreeSubscriptionUrl() {
   const existingUrls = new Set((state.plugins || []).map(function (p) { return String((p && p.url) || '').trim().toLowerCase(); }).filter(Boolean));
   let importedCount = 0;
   let activeCount = 0;
-  for (let i = 0; i < list.length && importedCount < 15; i++) {
+  for (let i = 0; i < list.length && importedCount < 40; i++) {
     const item = list[i];
     const pUrl = String((item && item.url) || '').trim();
     if (!pUrl || !/^https?:\/\//i.test(pUrl)) continue;
@@ -26698,7 +27347,7 @@ async function syncOfficialMusicFreePlugins(manualTrigger) {
       return false;
     };
 
-    const selected = list.filter(matchesAllowlist).slice(0, 22);
+    const selected = list.filter(matchesAllowlist).slice(0, 32);
     const existingUrls = new Set((state.plugins || []).map(function (p) { return String((p && p.url) || '').trim().toLowerCase(); }).filter(Boolean));
     const existingNames = new Set((state.plugins || []).map(function (p) { return normalizeMusicText((p && p.name) || ''); }).filter(Boolean));
 
@@ -28013,6 +28662,12 @@ function bootCodaApp() {
           track.duration = Math.round(durSec);
           track.originDuration = track.duration;
           track.isPreview = false;
+          // 真实硬件播放时长到达后，若之前歌词匹配的时长偏差 > 3.5s，仅解锁重拉 1 次精确对齐版本
+          if (track.lyricsFetched && !track._lyricsRealignedForDur && track.lyricMatchedDur > 20 && Math.abs(durSec - track.lyricMatchedDur) > 3.5) {
+            track._lyricsRealignedForDur = true;
+            track.lyricsFetched = false;
+            fetchRealLyricsIfNeeded(track);
+          }
         }
         const totEl = document.getElementById('seekTotalTime');
         if (totEl) totEl.textContent = formatTime(durSec);
@@ -28172,6 +28827,7 @@ function bootCodaApp() {
     updateMineListeningInsightTiles();
   } catch (_) {}
   try { syncTrackMetaToUI(); } catch (_) {}
+  try { renderAllLists(); renderDiscoverFooter(); } catch (_) {}
   try { initDesktopHorizontalDragScroll(); } catch (_) {}
   if (window.visualViewport) {
     try {
@@ -28351,34 +29007,41 @@ function bootCodaApp() {
     });
   }
 
-  const firstTrack = state.queue[0];
+  const firstTrack = state.queue[state.currentIndex] || state.queue[0];
   if (firstTrack) {
-    fetchRealLyricsIfNeeded(firstTrack);
+    setTimeout(() => {
+      fetchRealLyricsIfNeeded(firstTrack);
+    }, 900);
   }
 
-  // 主流音乐 App 风格：每次重新打开软件立即在后台静默刷新一批全新的原唱推荐歌单
+  // 秒开优先：本地缓存 0ms 已直出；仅在推荐缓存缺失或超过 30 分钟时才在后台静默刷新
   setTimeout(() => {
     runSpotifySmartRecommend(true, false);
-  }, 120);
+  }, 900);
 
-  // M1/M2：后台静默同步远端音源清单 + 初始化设置页稳态状态 + 4大榜单瞬时取色 + 拖拽物理 + 默认精选官方插件冷启引导
+  // M1/M2：初始化设置页稳态状态 + 同步应用本地榜单缓存/色板（避免冷启动重复联网取色） + 拖拽物理
   syncSettingsResilienceUI();
   initHomeChartsCarousel();
   initQualitySegDragPhysics();
   initLibrarySegLongPressDrag();
-  hydrateCurrentChartCardPalettesFromDom();
+  const chartCacheState = hydrateHomeChartCoversFromCacheSync();
   setTimeout(() => {
     prewarmFullPlayerGpuAssets();
-  }, 180);
-  setTimeout(() => {
-    refreshHomeChartCoversAuto();
-  }, 220);
+  }, 350);
+  if (!chartCacheState.isFresh) {
+    setTimeout(() => {
+      refreshHomeChartCoversAuto(false);
+    }, 650);
+  }
   setTimeout(() => {
     refreshRemoteSourceManifest(false);
-  }, 1400);
+  }, 1800);
   setTimeout(() => {
     ensureDefaultMusicFreePluginsBootstrapped();
-  }, 2200);
+  }, 2600);
+  setTimeout(() => {
+    checkGithubUpdateSilent();
+  }, 3500);
 }
 
 /* 首页 4 大实时榜单滑动提示 + 每日自动刷新真实热榜封面（6小时本地缓存，彻底告别静态冻图！） */
@@ -28675,6 +29338,51 @@ function extractCoverDominantColorSafe(imgUrl) {
     };
     img.src = sampleSrc;
   });
+}
+
+function hydrateHomeChartCoversFromCacheSync() {
+  const CACHE_KEY = 'joefree_chart_covers_v3';
+  const TTL_MS = 30 * 60 * 1000;
+  const imgIdMap = {
+    global: 'globalChartThumbImg',
+    chinese: 'chineseChartThumbImg',
+    jpop: 'jpopChartThumbImg',
+    kpop: 'kpopChartThumbImg'
+  };
+  let hasAllCovers = false;
+  let hasAllPalettes = false;
+  let isFresh = false;
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.covers && typeof parsed.covers === 'object') {
+        const cachedPals = (parsed.palettes && typeof parsed.palettes === 'object') ? parsed.palettes : {};
+        const keys = ['global', 'chinese', 'jpop', 'kpop'];
+        let coverHits = 0;
+        let palHits = 0;
+        keys.forEach(function (k) {
+          const u = parsed.covers[k];
+          if (u && !isPlaceholderCover(u)) {
+            coverHits++;
+            const el = document.getElementById(imgIdMap[k]);
+            const crispUrl = upgradeCoverUrlForDisplay(u, 240);
+            if (el && crispUrl && el.getAttribute('src') !== crispUrl) {
+              el.src = crispUrl;
+            }
+          }
+          if (cachedPals[k]) {
+            palHits++;
+            applyChartCardPalette(imgIdMap[k], cachedPals[k]);
+          }
+        });
+        hasAllCovers = coverHits === keys.length;
+        hasAllPalettes = palHits === keys.length;
+        isFresh = !!(parsed.ts && (Date.now() - Number(parsed.ts)) < TTL_MS && hasAllCovers && hasAllPalettes);
+      }
+    }
+  } catch (_) {}
+  return { hasAllCovers: hasAllCovers, hasAllPalettes: hasAllPalettes, isFresh: isFresh };
 }
 
 function hydrateCurrentChartCardPalettesFromDom() {

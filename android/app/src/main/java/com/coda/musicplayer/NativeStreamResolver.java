@@ -34,7 +34,10 @@ import java.util.TreeMap;
 public final class NativeStreamResolver {
     private static final String DEFAULT_GD_API_BASE = "https://music-api.gdstudio.xyz/api.php";
     private static final String DEFAULT_VKEYS_BASE = "https://api.vkeys.cn/v2/music";
-    private static final String DEFAULT_METING_BASE = "https://api.injahow.cn/meting/";
+    private static final List<String> DEFAULT_METING_BASES = Arrays.asList(
+            "https://api.injahow.cn/meting/",
+            "https://api.qijieya.cn/meting/"
+    );
     private static final String MANIFEST_PREFS = "joefree_source_manifest_prefs";
     private static final String KEY_MANIFEST_JSON = "manifest_json";
     private static final String DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36";
@@ -45,7 +48,7 @@ public final class NativeStreamResolver {
     private static volatile long sGdTrippedUntilMs = 0L;
     private static volatile List<String> sGdApiBases = Collections.singletonList(DEFAULT_GD_API_BASE);
     private static volatile List<String> sVkeysBases = Collections.singletonList(DEFAULT_VKEYS_BASE);
-    private static volatile List<String> sMetingBases = Collections.singletonList(DEFAULT_METING_BASE);
+    private static volatile List<String> sMetingBases = DEFAULT_METING_BASES;
     private static volatile List<String> sProviderOrder = Arrays.asList("joox", "netease", "tencent", "kuwo", "kugou", "bilibili", "audius");
 
     private static boolean isGdTripped() {
@@ -139,7 +142,7 @@ public final class NativeStreamResolver {
 
     private static String getMetingBase() {
         List<String> list = sMetingBases;
-        return (list != null && !list.isEmpty()) ? list.get(0) : DEFAULT_METING_BASE;
+        return (list != null && !list.isEmpty()) ? list.get(0) : DEFAULT_METING_BASES.get(0);
     }
 
     public static final class NativeTrackInfo {
@@ -157,6 +160,9 @@ public final class NativeStreamResolver {
         public String tencentMid = "";
         public String kuwoId = "";
         public String kugouId = "";
+        public String kugouSqId = "";
+        public String kugouHqId = "";
+        public String kugou128Id = "";
         public String kugouMixId = "";
         public String bvid = "";
         public String audioUrl = "";
@@ -184,6 +190,9 @@ public final class NativeStreamResolver {
             t.tencentMid = o.optString("tencentMid", "");
             t.kuwoId = o.optString("kuwoId", "");
             t.kugouId = o.optString("kugouId", "");
+            t.kugouSqId = o.optString("kugouSqId", "");
+            t.kugouHqId = o.optString("kugouHqId", "");
+            t.kugou128Id = o.optString("kugou128Id", "");
             t.kugouMixId = o.optString("kugouMixId", "");
             t.bvid = o.optString("bvid", "");
             t.audioUrl = o.optString("audioUrl", "");
@@ -354,9 +363,12 @@ public final class NativeStreamResolver {
         if ("kugou".equals(prov)) {
             String gid = !track.kugouId.isEmpty() ? track.kugouId
                     : ("kugou".equals(track.provider) ? track.providerTrackId : "");
-            if (!gid.isEmpty()) {
+            if (!gid.isEmpty() || !track.kugouSqId.isEmpty() || !track.kugouHqId.isEmpty() || !track.kugou128Id.isEmpty()) {
                 long expDurSec = track.durationMs > 1000L ? (track.durationMs / 1000L) : 0L;
-                ResolvedStream kgDirect = resolveKugouDirect(gid, track.kugouMixId, expDurSec, kugouAuthJson, pref);
+                ResolvedStream kgDirect = resolveKugouDirect(
+                        gid, track.kugouSqId, track.kugouHqId, track.kugou128Id,
+                        track.kugouMixId, expDurSec, kugouAuthJson, pref
+                );
                 if (kgDirect != null) return kgDirect;
             }
             return null;
@@ -779,54 +791,106 @@ public final class NativeStreamResolver {
         if (rawId == null || rawId.trim().isEmpty()) return null;
         try {
             String rid = rawId.trim().replaceFirst("^MUSIC_", "");
-            String url = "https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_"
-                    + URLEncoder.encode(rid, "UTF-8") + "&format=mp3&response=url";
             Map<String, String> h = new HashMap<>();
             h.put("Referer", "https://www.kuwo.cn/");
-            String resp = httpText("GET", url, null, h, 6000);
-            if (resp != null) {
-                String trimmed = resp.trim();
-                if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-                    return new ResolvedStream(trimmed.replaceFirst("^http://", "https://"), "https://www.kuwo.cn/", MOBILE_UA, "kuwo-public");
+            List<String> candidates = new ArrayList<>();
+            // 1) JSON convert_url3
+            try {
+                String r3 = httpText("GET", "https://antiserver.kuwo.cn/anti.s?type=convert_url3&rid="
+                        + URLEncoder.encode(rid, "UTF-8") + "&format=mp3", null, h, 5500);
+                if (r3 != null && r3.trim().startsWith("{")) {
+                    JSONObject obj = new JSONObject(r3.trim());
+                    String u = obj.optString("url", "").trim();
+                    if (u.startsWith("http://") || u.startsWith("https://")) candidates.add(u);
                 }
+            } catch (Throwable ignored) {
+            }
+            // 2) Legacy text convert_url
+            try {
+                String r1 = httpText("GET", "https://antiserver.kuwo.cn/anti.s?type=convert_url&rid=MUSIC_"
+                        + URLEncoder.encode(rid, "UTF-8") + "&format=mp3&response=url", null, h, 5500);
+                if (r1 != null) {
+                    String trimmed = r1.trim();
+                    if ((trimmed.startsWith("http://") || trimmed.startsWith("https://")) && !candidates.contains(trimmed)) {
+                        candidates.add(trimmed);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            for (String cand : candidates) {
+                String playUrl = cand.replaceFirst("^http://", "https://");
+                long cl = headContentLength(playUrl, "https://www.kuwo.cn/");
+                // 过滤酷我受限曲返回的约 181KB“请开通会员”提示音频
+                if (cl > 0L && cl < 600_000L) continue;
+                return new ResolvedStream(playUrl, "https://www.kuwo.cn/", MOBILE_UA, "kuwo-public");
             }
         } catch (Throwable ignored) {
         }
         return null;
     }
 
-    @Nullable
-    private static ResolvedStream resolveMetingNetease(String neteaseId) {
-        if (neteaseId == null || !neteaseId.matches("\\d+")) return null;
+    private static long headContentLength(String targetUrl, String referer) {
         HttpURLConnection conn = null;
         try {
-            String cur = getMetingBase() + "?server=netease&type=url&id=" + URLEncoder.encode(neteaseId, "UTF-8");
-            for (int r = 0; r < 6; r++) {
-                URL u = new URL(cur);
-                conn = (HttpURLConnection) u.openConnection();
-                conn.setRequestMethod("HEAD");
-                conn.setConnectTimeout(5500);
-                conn.setReadTimeout(5500);
-                conn.setInstanceFollowRedirects(false);
-                conn.setRequestProperty("User-Agent", MOBILE_UA);
-                int st = conn.getResponseCode();
-                if (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) {
-                    String loc = conn.getHeaderField("Location");
-                    conn.disconnect();
-                    if (loc == null || loc.isEmpty()) break;
-                    cur = new URL(u, loc).toString();
-                    continue;
-                }
-                long cl = conn.getContentLengthLong();
-                if (st >= 200 && st < 300 && cl >= 1500000L && cur.startsWith("http")) {
-                    return new ResolvedStream(cur, "", "", "meting-netease");
-                }
-                break;
+            URL u = new URL(targetUrl);
+            conn = (HttpURLConnection) u.openConnection();
+            conn.setRequestMethod("HEAD");
+            conn.setConnectTimeout(4200);
+            conn.setReadTimeout(4200);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", MOBILE_UA);
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
+            int st = conn.getResponseCode();
+            if (st >= 200 && st < 300) {
+                return conn.getContentLengthLong();
             }
         } catch (Throwable ignored) {
         } finally {
             if (conn != null) {
                 try { conn.disconnect(); } catch (Exception ignored) {}
+            }
+        }
+        return -1L;
+    }
+
+    @Nullable
+    private static ResolvedStream resolveMetingNetease(String neteaseId) {
+        if (neteaseId == null || !neteaseId.matches("\\d+")) return null;
+        List<String> bases = sMetingBases != null && !sMetingBases.isEmpty() ? sMetingBases : DEFAULT_METING_BASES;
+        for (String base : bases) {
+            if (base == null || !base.startsWith("http")) continue;
+            HttpURLConnection conn = null;
+            try {
+                String cur = base + "?server=netease&type=url&id=" + URLEncoder.encode(neteaseId, "UTF-8");
+                for (int r = 0; r < 6; r++) {
+                    URL u = new URL(cur);
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setRequestMethod("HEAD");
+                    conn.setConnectTimeout(5500);
+                    conn.setReadTimeout(5500);
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setRequestProperty("User-Agent", MOBILE_UA);
+                    int st = conn.getResponseCode();
+                    if (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) {
+                        String loc = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        if (loc == null || loc.isEmpty()) break;
+                        cur = new URL(u, loc).toString();
+                        continue;
+                    }
+                    long cl = conn.getContentLengthLong();
+                    if (st >= 200 && st < 300 && cl >= 1500000L && cur.startsWith("http")) {
+                        return new ResolvedStream(cur, "", "", "meting-netease");
+                    }
+                    break;
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                if (conn != null) {
+                    try { conn.disconnect(); } catch (Exception ignored) {}
+                }
             }
         }
         return null;
@@ -1084,13 +1148,23 @@ public final class NativeStreamResolver {
     @Nullable
     private static ResolvedStream resolveKugouDirect(
             String hash,
+            @Nullable String sqHash,
+            @Nullable String hqHash,
+            @Nullable String lowHash,
             @Nullable String mixSongId,
             long expDurSec,
             @Nullable String kugouAuthJson,
             @Nullable String prefBr
     ) {
-        if (hash == null || hash.trim().length() < 24) return null;
-        String hashLower = hash.trim().toLowerCase(Locale.ROOT);
+        String primaryHash = (hash != null && hash.trim().length() >= 24) ? hash.trim().toLowerCase(Locale.ROOT)
+                : ((hqHash != null && hqHash.trim().length() >= 24) ? hqHash.trim().toLowerCase(Locale.ROOT)
+                : ((lowHash != null && lowHash.trim().length() >= 24) ? lowHash.trim().toLowerCase(Locale.ROOT)
+                : ((sqHash != null && sqHash.trim().length() >= 24) ? sqHash.trim().toLowerCase(Locale.ROOT) : "")));
+        if (primaryHash.isEmpty()) return null;
+        String sqClean = (sqHash != null && sqHash.trim().length() >= 24) ? sqHash.trim().toLowerCase(Locale.ROOT) : "";
+        String hqClean = (hqHash != null && hqHash.trim().length() >= 24) ? hqHash.trim().toLowerCase(Locale.ROOT) : primaryHash;
+        String lowClean = (lowHash != null && lowHash.trim().length() >= 24) ? lowHash.trim().toLowerCase(Locale.ROOT) : primaryHash;
+
         boolean isLite = true;
         String appid = "3116";
         String clientver = "11440";
@@ -1098,6 +1172,7 @@ public final class NativeStreamResolver {
         String token = "";
         String mid = md5Hex("joefree-kg-device-v1");
         String dfid = "-";
+        String authVipType = "";
         if (kugouAuthJson != null && !kugouAuthJson.trim().isEmpty()) {
             try {
                 JSONObject auth = new JSONObject(kugouAuthJson);
@@ -1113,71 +1188,102 @@ public final class NativeStreamResolver {
                     if (!m.isEmpty()) mid = m;
                     String d = auth.optString("dfid", "-").trim();
                     if (!d.isEmpty()) dfid = d;
+                    String vt = auth.optString("vipType", "").trim();
+                    if (!vt.isEmpty()) authVipType = vt;
                 }
             } catch (Throwable ignored) {
             }
         }
         String pid = isLite ? "411" : "2";
-        String vipType = !token.isEmpty() ? "6" : "0";
+        String defaultVip = !authVipType.isEmpty() ? authVipType : (!token.isEmpty() ? "6" : "0");
+        String[] vipTypes = (!token.isEmpty() && !"0".equals(defaultVip)) ? new String[]{defaultVip, "0"} : new String[]{defaultVip};
         String keySalt = isLite ? "185672dd44712f60bb1736df5a377e82" : "57ae12eb6890223e355ccfcb74edf70d";
-        String[] qualities = (!token.isEmpty() && "320".equals(prefBr))
-                ? new String[]{"320", "128"}
-                : new String[]{"128"};
+        int prefNum = 128;
+        try {
+            if (prefBr != null && !prefBr.trim().isEmpty()) prefNum = Integer.parseInt(prefBr.trim());
+        } catch (Throwable ignored) {
+        }
 
-        for (String qLevel : qualities) {
-            try {
-                String key = md5Hex(hashLower + keySalt + appid + mid + userid);
-                TreeMap<String, String> p = new TreeMap<>();
-                p.put("album_audio_id", (mixSongId != null && !mixSongId.trim().isEmpty()) ? mixSongId.trim() : "0");
-                p.put("appid", appid);
-                p.put("area_code", "1");
-                p.put("behavior", "play");
-                p.put("clienttime", String.valueOf(System.currentTimeMillis() / 1000L));
-                p.put("clientver", clientver);
-                p.put("cmd", "26");
-                p.put("dfid", dfid);
-                p.put("hash", hashLower);
-                p.put("key", key);
-                p.put("mid", mid);
-                p.put("pid", pid);
-                p.put("pidversion", "3001");
-                p.put("quality", qLevel);
-                if (!token.isEmpty()) p.put("token", token);
-                p.put("userid", userid);
-                p.put("version", clientver);
-                p.put("vipType", vipType);
-                String sig = kugouSignParams(p, isLite ? "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA" : "OIlwieks28dk2k092lksi2UIkp");
-                p.put("signature", sig);
+        List<String[]> qualityAttempts = new ArrayList<>();
+        if (!token.isEmpty() && prefNum >= 740) {
+            if (!sqClean.isEmpty()) qualityAttempts.add(new String[]{"flac", sqClean});
+            qualityAttempts.add(new String[]{"320", hqClean});
+            qualityAttempts.add(new String[]{"128", lowClean});
+        } else if (!token.isEmpty() && prefNum >= 320) {
+            qualityAttempts.add(new String[]{"320", hqClean});
+            qualityAttempts.add(new String[]{"128", lowClean});
+        } else {
+            qualityAttempts.add(new String[]{"128", lowClean});
+            if (!hqClean.equals(lowClean)) qualityAttempts.add(new String[]{"128", hqClean});
+        }
 
-                Map<String, String> headers = new HashMap<>();
-                headers.put("User-Agent", isLite
-                        ? "Android12-AndroidPhone-11440-201-0-playlist-wifi"
-                        : "Android12-AndroidPhone-12029-201-0-playlist-wifi");
-                headers.put("x-router", "trackercdn.kugou.com");
-                headers.put("Referer", "https://www.kugou.com/");
+        for (String[] attempt : qualityAttempts) {
+            String qLevel = attempt[0];
+            String hashLower = attempt[1];
+            for (String vipType : vipTypes) {
+                try {
+                    String key = md5Hex(hashLower + keySalt + appid + mid + userid);
+                    TreeMap<String, String> p = new TreeMap<>();
+                    p.put("album_audio_id", (mixSongId != null && !mixSongId.trim().isEmpty()) ? mixSongId.trim() : "0");
+                    p.put("appid", appid);
+                    p.put("area_code", "1");
+                    p.put("behavior", "play");
+                    p.put("clienttime", String.valueOf(System.currentTimeMillis() / 1000L));
+                    p.put("clientver", clientver);
+                    p.put("cmd", "26");
+                    p.put("dfid", dfid);
+                    p.put("hash", hashLower);
+                    p.put("key", key);
+                    p.put("mid", mid);
+                    p.put("pid", pid);
+                    p.put("pidversion", "3001");
+                    p.put("quality", qLevel);
+                    if (!token.isEmpty()) p.put("token", token);
+                    p.put("userid", userid);
+                    p.put("version", clientver);
+                    p.put("vipType", vipType);
+                    String sig = kugouSignParams(p, isLite ? "LnT6xpN3khm36zse0QzvmgTZ3waWdRSA" : "OIlwieks28dk2k092lksi2UIkp");
+                    p.put("signature", sig);
 
-                String body = httpText("GET", "https://trackercdn.kugou.com/v5/url?" + kugouBuildQuery(p), null, headers, 6000);
-                if (body == null || body.isEmpty()) continue;
-                JSONObject obj = new JSONObject(body);
-                JSONArray urls = obj.optJSONArray("url");
-                if (urls == null || urls.length() == 0) continue;
-                String playUrl = urls.optString(0, "").trim();
-                if (!playUrl.startsWith("http")) continue;
-                long fileSize = obj.optLong("fileSize", 0L);
-                long durSec = obj.optLong("timeLength", 0L);
-                if (durSec <= 0L) durSec = obj.optLong("std_hash_time", 0L) / 1000L;
-                if (obj.optInt("is_free_part", 0) == 1) continue;
-                if (expDurSec > 90L && ((durSec > 0L && durSec < 45L) || (fileSize > 0L && fileSize < 1_100_000L))) {
-                    continue;
+                    Map<String, String> headers = new HashMap<>();
+                    headers.put("User-Agent", "Android12-AndroidPhone-" + clientver + "-201-0-playlist-wifi");
+                    headers.put("x-router", "trackercdn.kugou.com");
+                    headers.put("Referer", "https://www.kugou.com/");
+                    if (!token.isEmpty() && !"0".equals(userid)) {
+                        headers.put("Cookie", "KugooID=" + userid + "; t=" + token + "; dfid=" + dfid + "; mid=" + mid);
+                    }
+
+                    String body = httpText("GET", "https://trackercdn.kugou.com/v5/url?" + kugouBuildQuery(p), null, headers, 6000);
+                    if (body == null || body.isEmpty()) continue;
+                    JSONObject obj = new JSONObject(body);
+                    long fileSize = obj.optLong("fileSize", 0L);
+                    long durSec = obj.optLong("timeLength", 0L);
+                    if (durSec <= 0L) durSec = obj.optLong("std_hash_time", 0L) / 1000L;
+                    if (obj.optInt("is_free_part", 0) == 1) continue;
+                    if (expDurSec > 90L && ((durSec > 0L && durSec < 45L) || (fileSize > 0L && fileSize < 1_100_000L))) {
+                        continue;
+                    }
+                    String playUrl = pickFirstHttpUrl(obj.optJSONArray("url"));
+                    if (playUrl.isEmpty()) playUrl = pickFirstHttpUrl(obj.optJSONArray("backup_url"));
+                    if (playUrl.isEmpty()) continue;
+                    if (playUrl.startsWith("http://")) {
+                        playUrl = "https://" + playUrl.substring(7);
+                    }
+                    return new ResolvedStream(playUrl, "https://www.kugou.com/", MOBILE_UA, "kugou");
+                } catch (Throwable ignored) {
                 }
-                if (playUrl.startsWith("http://")) {
-                    playUrl = "https://" + playUrl.substring(7);
-                }
-                return new ResolvedStream(playUrl, "https://www.kugou.com/", MOBILE_UA, "kugou");
-            } catch (Throwable ignored) {
             }
         }
         return null;
+    }
+
+    private static String pickFirstHttpUrl(@Nullable JSONArray arr) {
+        if (arr == null) return "";
+        for (int i = 0; i < arr.length(); i++) {
+            String u = arr.optString(i, "").trim();
+            if (u.startsWith("http://") || u.startsWith("https://")) return u;
+        }
+        return "";
     }
 
     @Nullable
@@ -1191,12 +1297,28 @@ public final class NativeStreamResolver {
     ) {
         try {
             String mid = md5Hex("joefree-kg-device-v1");
+            String dfid = "-";
+            String userid = "0";
+            String token = "";
+            if (kugouAuthJson != null && !kugouAuthJson.trim().isEmpty()) {
+                try {
+                    JSONObject auth = new JSONObject(kugouAuthJson);
+                    String m = auth.optString("mid", "").trim();
+                    if (!m.isEmpty()) mid = m;
+                    String d = auth.optString("dfid", "-").trim();
+                    if (!d.isEmpty()) dfid = d;
+                    String u = auth.optString("userid", "0").trim();
+                    if (!u.isEmpty()) userid = u;
+                    token = auth.optString("token", "").trim();
+                } catch (Throwable ignored) {
+                }
+            }
             TreeMap<String, String> p = new TreeMap<>();
             p.put("appid", "1014");
             p.put("bitrate", "0");
             p.put("clienttime", String.valueOf(System.currentTimeMillis()));
             p.put("clientver", "1000");
-            p.put("dfid", "-");
+            p.put("dfid", dfid);
             p.put("filter", "10");
             p.put("inputtype", "0");
             p.put("iscorrection", "1");
@@ -1208,8 +1330,8 @@ public final class NativeStreamResolver {
             p.put("platform", "WebFilter");
             p.put("privilege_filter", "0");
             p.put("srcappid", "2919");
-            p.put("token", "");
-            p.put("userid", "0");
+            p.put("token", token);
+            p.put("userid", userid);
             p.put("uuid", mid);
             String sig = kugouSignParams(p, "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt").toUpperCase(Locale.ROOT);
             p.put("signature", sig);
@@ -1230,15 +1352,17 @@ public final class NativeStreamResolver {
                 if (it == null) continue;
                 String name = it.optString("SongName", "").replaceAll("<[^>]+>", "");
                 String singer = it.optString("SingerName", "").replaceAll("<[^>]+>", "");
-                String hash = it.optString("HQFileHash", "");
-                if (hash.isEmpty()) hash = it.optString("FileHash", "");
+                String sqHash = it.optString("SQFileHash", "");
+                String hqHash = it.optString("HQFileHash", "");
+                String lowHash = it.optString("FileHash", "");
+                String hash = !hqHash.isEmpty() ? hqHash : (!lowHash.isEmpty() ? lowHash : sqHash);
                 if (hash.isEmpty()) continue;
                 String nt = normText(name);
                 String na = normText(singer);
                 if (!targetT.isEmpty() && !nt.contains(targetT) && !targetT.contains(nt)) continue;
                 if (!targetA.isEmpty() && !na.contains(targetA) && !targetA.contains(na)) continue;
                 String mixId = it.optString("MixSongID", "");
-                ResolvedStream rs = resolveKugouDirect(hash, mixId, expDurSec, kugouAuthJson, prefBr);
+                ResolvedStream rs = resolveKugouDirect(hash, sqHash, hqHash, lowHash, mixId, expDurSec, kugouAuthJson, prefBr);
                 if (rs != null) return rs;
             }
         } catch (Throwable ignored) {

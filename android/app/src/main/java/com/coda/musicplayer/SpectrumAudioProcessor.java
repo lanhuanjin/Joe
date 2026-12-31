@@ -23,7 +23,7 @@ import java.nio.ByteOrder;
 public class SpectrumAudioProcessor extends BaseAudioProcessor {
     public static final int BAND_COUNT = 32;
     private static final int FFT_SIZE = 1024;
-    private static final long MIN_EMIT_INTERVAL_MS = 33L; // ~30Hz
+    private static final long MIN_EMIT_INTERVAL_MS = 20L; // ~50Hz 高瞬态采集（配合前端延迟对齐环形缓冲）
     private static final float MIN_FREQ = 40f;
     private static final float MAX_FREQ = 15000f;
 
@@ -662,7 +662,8 @@ public class SpectrumAudioProcessor extends BaseAudioProcessor {
             float lin = Math.max(0f, Math.min(1f, (db + 54f) / 48f));
             float norm = (float) Math.pow(lin, 1.55);
             float prev = smoothedBands[b];
-            float alpha = norm > prev ? 0.90f : 0.48f;
+            // 减轻原生端过度平滑，把真瞬态细节交给前端 60/120Hz SuperFlux 与分频包络渲染
+            float alpha = norm > prev ? 0.96f : 0.68f;
             smoothedBands[b] = prev + (norm - prev) * alpha;
             out[b] = smoothedBands[b];
         }

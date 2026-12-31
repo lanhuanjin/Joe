@@ -16,6 +16,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -59,6 +61,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -177,6 +180,10 @@ public class CodaMediaPlugin extends Plugin {
     }
 
     public static void dispatchSpectrumFrame(float[] bands, float rmsDb) {
+        dispatchSpectrumFrame(bands, rmsDb, 850);
+    }
+
+    public static void dispatchSpectrumFrame(float[] bands, float rmsDb, int audioDelayMs) {
         if (!CodaPlaybackService.isAppForegroundStatic()) return;
         CodaMediaPlugin inst = activeInstance;
         if (inst == null || bands == null) return;
@@ -190,6 +197,7 @@ public class CodaMediaPlugin extends Plugin {
             double safeRms = Math.round(rmsDb * 10f) / 10.0;
             payload.put("bands", arr);
             payload.put("rmsDb", Double.isFinite(safeRms) ? safeRms : -60.0);
+            payload.put("audioDelayMs", Math.max(120, Math.min(1600, audioDelayMs)));
             inst.notifyListeners("spectrumFrame", payload, false);
         } catch (Exception ignored) {
         }
@@ -1323,6 +1331,26 @@ public class CodaMediaPlugin extends Plugin {
                 cm.setAcceptCookie(true);
                 cm.setAcceptThirdPartyCookies(authWebView, true);
 
+                // 记录打开前 Cookie 鉴权签名，防止残留旧账号 Cookie 触发弹窗瞬间误判秒关
+                final String initialMerged = mergeCookies(
+                        cookieDomain != null ? cm.getCookie(cookieDomain) : "",
+                        cm.getCookie(loginUrl)
+                );
+                final String initialAuthSig = extractAuthCookieSignature(
+                        initialMerged,
+                        (cookieDomain != null ? cookieDomain : "") + " " + loginUrl
+                );
+
+                root.addView(authWebView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+                dialog.setContentView(root);
+
+                final boolean[] settled = {false};
+                final boolean[] autoCheckActive = {true};
+                final Handler authPollHandler = new Handler(Looper.getMainLooper());
+                final Runnable tryAutoFinish = () -> tryAutoFinishWebAuth(
+                        call, dialog, cm, authWebView, cookieDomain, loginUrl, initialAuthSig, settled, autoCheckActive, authPollHandler
+                );
+
                 authWebView.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -1339,13 +1367,36 @@ public class CodaMediaPlugin extends Plugin {
                         }
                         return true;
                     }
+
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        super.onPageFinished(view, url);
+                        if (!settled[0] && autoCheckActive[0]) {
+                            authPollHandler.postDelayed(tryAutoFinish, 300L);
+                        }
+                    }
+
+                    @Override
+                    public void onPageCommitVisible(WebView view, String url) {
+                        super.onPageCommitVisible(view, url);
+                        if (!settled[0] && autoCheckActive[0]) {
+                            authPollHandler.postDelayed(tryAutoFinish, 250L);
+                        }
+                    }
                 });
 
-                root.addView(authWebView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-                dialog.setContentView(root);
+                final Runnable[] periodicHolder = new Runnable[1];
+                periodicHolder[0] = () -> {
+                    if (settled[0] || !autoCheckActive[0] || !dialog.isShowing()) return;
+                    tryAutoFinish.run();
+                    if (!settled[0] && autoCheckActive[0] && dialog.isShowing()) {
+                        authPollHandler.postDelayed(periodicHolder[0], 1400L);
+                    }
+                };
 
-                final boolean[] settled = {false};
                 cancelBtn.setOnClickListener(v -> {
+                    autoCheckActive[0] = false;
+                    authPollHandler.removeCallbacksAndMessages(null);
                     if (!settled[0]) {
                         settled[0] = true;
                         JSObject ret = new JSObject();
@@ -1357,24 +1408,14 @@ public class CodaMediaPlugin extends Plugin {
                 });
 
                 doneBtn.setOnClickListener(v -> {
-                    if (!settled[0]) {
-                        settled[0] = true;
-                        cm.flush();
-                        String curUrl = authWebView.getUrl();
-                        String c1 = curUrl != null ? cm.getCookie(curUrl) : "";
-                        String c2 = cookieDomain != null ? cm.getCookie(cookieDomain) : "";
-                        String c3 = cm.getCookie(loginUrl);
-                        String merged = mergeCookies(c1, c2, c3);
-                        JSObject ret = new JSObject();
-                        ret.put("cancelled", false);
-                        ret.put("cookies", merged);
-                        ret.put("finalUrl", curUrl != null ? curUrl : loginUrl);
-                        call.resolve(ret);
-                    }
-                    dialog.dismiss();
+                    autoCheckActive[0] = false;
+                    authPollHandler.removeCallbacksAndMessages(null);
+                    completeWebAuth(call, dialog, cm, authWebView, cookieDomain, loginUrl, settled, false);
                 });
 
                 dialog.setOnDismissListener(d -> {
+                    autoCheckActive[0] = false;
+                    authPollHandler.removeCallbacksAndMessages(null);
                     try {
                         authWebView.stopLoading();
                         authWebView.destroy();
@@ -1391,10 +1432,117 @@ public class CodaMediaPlugin extends Plugin {
 
                 authWebView.loadUrl(loginUrl);
                 dialog.show();
+                authPollHandler.postDelayed(periodicHolder[0], 1600L);
             } catch (Exception e) {
                 call.reject("Web auth failed: " + e.getMessage());
             }
         });
+    }
+
+    private void tryAutoFinishWebAuth(
+            PluginCall call,
+            Dialog dialog,
+            CookieManager cm,
+            WebView authWebView,
+            String cookieDomain,
+            String loginUrl,
+            String initialAuthSig,
+            boolean[] settled,
+            boolean[] autoCheckActive,
+            Handler authPollHandler
+    ) {
+        if (settled[0] || !autoCheckActive[0] || !dialog.isShowing()) return;
+        try {
+            String curUrl = authWebView.getUrl();
+            String c1 = curUrl != null ? cm.getCookie(curUrl) : "";
+            String c2 = cookieDomain != null ? cm.getCookie(cookieDomain) : "";
+            String c3 = cm.getCookie(loginUrl);
+            String merged = mergeCookies(c1, c2, c3);
+            String hint = (curUrl != null ? curUrl : "") + " " + (cookieDomain != null ? cookieDomain : "") + " " + loginUrl;
+            String curSig = extractAuthCookieSignature(merged, hint);
+            if (!curSig.isEmpty() && !curSig.equals(initialAuthSig)) {
+                autoCheckActive[0] = false;
+                authPollHandler.removeCallbacksAndMessages(null);
+                completeWebAuth(call, dialog, cm, authWebView, cookieDomain, loginUrl, settled, true);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void completeWebAuth(
+            PluginCall call,
+            Dialog dialog,
+            CookieManager cm,
+            WebView authWebView,
+            String cookieDomain,
+            String loginUrl,
+            boolean[] settled,
+            boolean autoDetected
+    ) {
+        if (!settled[0]) {
+            settled[0] = true;
+            try { cm.flush(); } catch (Throwable ignored) {}
+            String curUrl = "";
+            String merged = "";
+            try {
+                curUrl = authWebView.getUrl();
+                String c1 = curUrl != null ? cm.getCookie(curUrl) : "";
+                String c2 = cookieDomain != null ? cm.getCookie(cookieDomain) : "";
+                String c3 = cm.getCookie(loginUrl);
+                merged = mergeCookies(c1, c2, c3);
+            } catch (Throwable ignored) {
+            }
+            JSObject ret = new JSObject();
+            ret.put("cancelled", false);
+            ret.put("autoDetected", autoDetected);
+            ret.put("cookies", merged);
+            ret.put("finalUrl", curUrl != null && !curUrl.isEmpty() ? curUrl : loginUrl);
+            call.resolve(ret);
+        }
+        try {
+            if (dialog.isShowing()) dialog.dismiss();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private String extractAuthCookieSignature(String cookieStr, String urlHint) {
+        if (cookieStr == null || cookieStr.trim().isEmpty()) return "";
+        String hint = urlHint != null ? urlHint.toLowerCase(Locale.ROOT) : "";
+        String[] requiredKeys;
+        if (hint.contains("163.com")) {
+            requiredKeys = new String[]{"MUSIC_U"};
+        } else if (hint.contains("qq.com")) {
+            requiredKeys = new String[]{"qqmusic_key", "qm_keyst", "p_skey"};
+        } else if (hint.contains("kugou.com")) {
+            requiredKeys = new String[]{"token", "KugooID"};
+        } else if (hint.contains("douyin.com") || hint.contains("luna")) {
+            requiredKeys = new String[]{"sessionid", "sid_tt"};
+        } else if (hint.contains("spotify.com")) {
+            requiredKeys = new String[]{"sp_dc"};
+        } else {
+            return "";
+        }
+        StringBuilder sig = new StringBuilder();
+        String[] parts = cookieStr.split(";");
+        for (String raw : parts) {
+            String p = raw.trim();
+            int eq = p.indexOf('=');
+            if (eq <= 0 || eq >= p.length() - 1) continue;
+            String k = p.substring(0, eq).trim();
+            String v = p.substring(eq + 1).trim();
+            String vl = v.toLowerCase(Locale.ROOT);
+            if (v.isEmpty() || "deleted".equals(vl) || "null".equals(vl) || "undefined".equals(vl) || "0".equals(vl) || "false".equals(vl)) {
+                continue;
+            }
+            for (String target : requiredKeys) {
+                if (target.equals(k)) {
+                    if (sig.length() > 0) sig.append(';');
+                    sig.append(k).append('=').append(v);
+                    break;
+                }
+            }
+        }
+        return sig.toString();
     }
 
     private String mergeCookies(String... list) {

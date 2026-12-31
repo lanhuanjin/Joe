@@ -8,7 +8,8 @@
     "https://api.vkeys.cn/v2/music"
   ],
   "metingBases": [
-    "https://api.injahow.cn/meting/"
+    "https://api.injahow.cn/meting/",
+    "https://api.qijieya.cn/meting/"
   ],
   "providerOrder": [
     "joox",

@@ -1109,6 +1109,41 @@ html.ime-open .scroll-edge-bottom {
 .floating-settings-btn:active {
   transform: scale(0.88);
 }
+.update-red-dot {
+  display: none;
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: #ff3b30;
+  box-shadow: 0 0 0 1.5px rgba(20, 20, 26, 0.85);
+  pointer-events: none;
+  z-index: 2;
+}
+.android-frame[data-theme="light"] .update-red-dot {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.92);
+}
+.update-red-dot-inline {
+  display: none;
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 9999px;
+  background: #ff3b30;
+  flex-shrink: 0;
+}
+.android-frame[data-has-update="1"] .update-red-dot,
+.android-frame[data-has-update="1"] .update-red-dot-inline {
+  display: inline-block;
+}
+.android-frame[data-has-update="1"] #aboutVersionBadge {
+  color: #ff453a !important;
+  font-weight: 600;
+}
+.android-frame[data-theme="light"][data-has-update="1"] #aboutVersionBadge {
+  color: #e02820 !important;
+}
 /* 进入歌单详情页 / 全屏播放页 / 二级阅读页时自动柔顺隐退，绝不遮挡右上角歌单搜索按钮 */
 .floating-settings-btn.hidden-overlay {
   opacity: 0;

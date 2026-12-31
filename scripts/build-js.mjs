@@ -8,13 +8,14 @@ const polyfills = fs.readFileSync(path.join(root, 'src/polyfills.js'), 'utf8');
 const qrcodeLib = fs.readFileSync(path.join(root, 'node_modules/qrcode-generator/dist/qrcode.js'), 'utf8');
 const source = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
 
-// 适配 Android 10+（Chrome 74+）的稳定转译，避免老旧 WebView 语法报错
+// 适配 Android 10+（Chrome 74+）的稳定转译并开启紧凑压缩（去注释与多余空白，显著降低 WebView 冷解析耗时）
 const result = babel.transformSync(source, {
   babelrc: false,
   configFile: false,
   sourceType: 'script',
-  compact: false,
-  comments: true,
+  compact: true,
+  minified: true,
+  comments: false,
   presets: [
     [
       '@babel/preset-env',
